@@ -32,6 +32,7 @@ export function PlantMap({
   const mapRef = useRef<MapCanvasHandle>(null);
   const html = useMemo(() => buildMapHtml(pins), [pins]);
   const [status, setStatus] = useState({ token: html, ready: false, failed: false });
+  const [webError, setWebError] = useState("");
   if (status.token !== html) {
     setStatus({ token: html, ready: false, failed: false });
   }
@@ -65,7 +66,16 @@ export function PlantMap({
         id?: string;
         ids?: string[];
         reason?: string;
+        level?: string;
+        message?: string;
       };
+      if (message.type === "log" && message.message) {
+        if (__DEV__) {
+          console.error(`[map] ${message.message}`);
+          setWebError(message.message);
+        }
+        return;
+      }
       if (message.type === "ready") setStatus((current) => ({ ...current, ready: true }));
       if (message.type === "error" && message.reason === "library") {
         setStatus((current) => ({ ...current, failed: true }));
@@ -107,6 +117,11 @@ export function PlantMap({
         onMessage={onMessage}
         onError={() => setStatus((current) => ({ ...current, failed: true }))}
       />
+      {__DEV__ && webError ? (
+        <View pointerEvents="none" style={styles.devError}>
+          <AppText kind="caption">{webError}</AppText>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -119,6 +134,15 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
     minHeight: 480,
+  },
+  devError: {
+    position: "absolute",
+    left: 12,
+    right: 12,
+    top: 210,
+    backgroundColor: colors.card,
+    borderRadius: 8,
+    padding: 8,
   },
   fallback: {
     borderRadius: 16,

@@ -47,10 +47,13 @@ export const MapCanvas = forwardRef<
     ref: webRef,
     style: styles.web,
     source: { html, baseUrl: "https://localhost" },
-    // A hardware layer caches this WebView's DOM. Street tiles are WebGL and keep
-    // drawing during a drag, but the pin layer does not, so pins stay on screen
-    // while the map slides under them.
+    // A hardware layer caches this WebView's DOM, so pin transforms never paint
+    // while the WebGL tiles move. "none" lets those transforms repaint.
+    // Pins must not be positioned with left/top: that layout makes the map
+    // container scroll during the touch, and the drag is cancelled.
     androidLayerType: mapWebViewLayerType,
+    overScrollMode: "never",
+    webviewDebuggingEnabled: __DEV__,
     originWhitelist: ["*"],
     onMessage: (event: WebViewMessageEvent) => onMessage(event.nativeEvent.data),
     onError,

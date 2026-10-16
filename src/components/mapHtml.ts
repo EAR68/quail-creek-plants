@@ -1,5 +1,4 @@
 import { clusterTapPlan } from "@/components/clusterTap";
-import { markerScreenPoint } from "@/components/markerAnchor";
 
 export type MapPinInput = {
   id: string;
@@ -25,7 +24,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
   <link href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css" rel="stylesheet" />
   <style>
-    html, body, #map { margin: 0; height: 100%; background: #E7D3B0; }
+    html, body, #map { margin: 0; height: 100%; background: #E7D3B0; overflow: hidden; }
     body { position: relative; }
     .maplibregl-ctrl-attrib { font-size: 14px !important; }
     .maplibregl-ctrl-top-right { top: 88px; right: 8px; z-index: 3; }
@@ -35,8 +34,14 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       height: 48px !important;
       font: 700 16px/48px sans-serif !important;
     }
-    .maplibregl-marker { position: absolute !important; will-change: auto !important; }
-    .pin-wrap { position: absolute; width: 48px; height: 48px; overflow: visible; margin: 0; will-change: auto; }
+    .maplibregl-marker, .pin-wrap {
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
+      margin: 0;
+      will-change: auto !important;
+    }
+    .pin-wrap { width: 48px; height: 48px; overflow: visible; }
     .pin-wrap.selected { width: 60px; height: 60px; z-index: 5; }
     button.pin, button.cluster {
       box-sizing: border-box;
@@ -103,6 +108,31 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
     function fail(reason) {
       post({ type: "error", reason: String(reason || "map") });
     }
+    let lastLog = "";
+    function report(message) {
+      const text = String(message || "").slice(0, 500);
+      if (!text || text === lastLog) return;
+      lastLog = text;
+      post({ type: "log", level: "error", message: text });
+    }
+    window.addEventListener("error", function (event) {
+      report((event && event.message) + " (" + (event.filename || "") + ":" + (event.lineno || 0) + ")");
+    });
+    window.addEventListener("unhandledrejection", function (event) {
+      const reason = event && event.reason;
+      report(reason && reason.message ? reason.message : reason);
+    });
+    const originalConsoleError = console.error;
+    console.error = function () {
+      try {
+        const parts = [];
+        for (let i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
+        report(parts.join(" "));
+      } catch (err) {
+        /* Keep the original console working even if the bridge fails. */
+      }
+      return originalConsoleError.apply(console, arguments);
+    };
     if (!window.maplibregl) {
       fail("library");
     } else {
@@ -166,7 +196,6 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         return Object.keys(groups).map(function (key) { return groups[key]; });
       }
       const clusterTapPlan = ${clusterTapPlan.toString()};
-      const markerScreenPoint = ${markerScreenPoint.toString()};
       window.__chrome = { statusBottom: 0, titleTop: 12, toolsTop: 84, toolsHeight: 104, zoomTop: 88, rightInset: 8 };
       window.setChrome = function (chrome) {
         if (!chrome) return;
@@ -312,39 +341,6 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         });
         return placed;
       }
-      function placeMarker(marker) {
-        let point;
-        try {
-          point = map.project([marker.lng, marker.lat]);
-        } catch (err) {
-          return;
-        }
-        const screen = markerScreenPoint(point.x, point.y, marker.offsetX, marker.offsetY);
-        marker.el.style.left = screen.x + "px";
-        marker.el.style.top = screen.y + "px";
-      }
-      function anchorMarkers() {
-        markerObjs.forEach(placeMarker);
-        if (window.userMarker) placeMarker(window.userMarker);
-      }
-      function mountMarker(el, lng, lat, offsetX, offsetY) {
-        el.style.position = "absolute";
-        el.style.willChange = "auto";
-        el.style.transform = "translate(-50%, -50%)";
-        const marker = {
-          el: el,
-          lng: lng,
-          lat: lat,
-          offsetX: offsetX || 0,
-          offsetY: offsetY || 0,
-          remove: function () {
-            if (el.parentNode) el.parentNode.removeChild(el);
-          }
-        };
-        map.getCanvasContainer().appendChild(el);
-        placeMarker(marker);
-        return marker;
-      }
       function renderMarkers() {
         markerObjs.forEach(function (marker) { marker.remove(); });
         markerObjs = [];
@@ -398,14 +394,17 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         label.textContent = pin.name;
         wrap.appendChild(button);
         wrap.appendChild(label);
-        const marker = mountMarker(
-          wrap,
-          pin.longitude,
-          pin.latitude,
-          offset ? offset[0] : 0,
-          offset ? offset[1] : 0
-        );
-        if (pin.id === selectedId) marker.el.style.zIndex = "5";
+        // MapLibre moves this with a CSS transform on each camera frame.
+        // Setting left/top would change layout during the touch. On Android that
+        // scrolls the map container, MapLibre snaps the scroll back, and the drag dies.
+        const marker = new maplibregl.Marker({
+          element: wrap,
+          anchor: "center",
+          offset: offset || [0, 0]
+        })
+          .setLngLat([pin.longitude, pin.latitude])
+          .addTo(map);
+        if (pin.id === selectedId) marker.getElement().style.zIndex = "5";
         markerObjs.push(marker);
       }
       function addCluster(group) {
@@ -462,7 +461,9 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           });
         });
         wrap.appendChild(button);
-        markerObjs.push(mountMarker(wrap, lon, lat, 0, 0));
+        markerObjs.push(
+          new maplibregl.Marker({ element: wrap, anchor: "center" }).setLngLat([lon, lat]).addTo(map)
+        );
       }
       window.setUserLocation = function (lat, lon) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
@@ -470,7 +471,9 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         const dot = document.createElement("div");
         dot.setAttribute("aria-label", "Your location");
         dot.style.cssText = "width:22px;height:22px;border-radius:11px;background:#1D4E89;border:3px solid #FFFFFF;box-shadow:0 0 0 2px #1D4E89";
-        window.userMarker = mountMarker(dot, lon, lat, 0, 0);
+        window.userMarker = new maplibregl.Marker({ element: dot })
+          .setLngLat([lon, lat])
+          .addTo(map);
         map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
       };
       window.setSelected = function (id) {
@@ -489,8 +492,10 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         }
         renderMarkers();
       };
-      map.on("move", anchorMarkers);
-      map.on("resize", anchorMarkers);
+      map.on("error", function (event) {
+        const err = event && event.error;
+        report(err && err.message ? err.message : "map error");
+      });
       map.on("moveend", renderMarkers);
       map.on("zoomend", renderMarkers);
       let announced = false;
