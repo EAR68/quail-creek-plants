@@ -31,7 +31,7 @@ export default function PlantDetailScreen() {
   const plant = id ? bundledCatalog.getPlant(id) : undefined;
 
   return (
-    <Screen>
+    <Screen header={<View style={styles.headerBar}><BackBar /></View>}>
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
       {plant ? <PlantBody plant={plant} /> : <Missing />}
     </Screen>
@@ -41,7 +41,6 @@ export default function PlantDetailScreen() {
 function Missing() {
   return (
     <View style={styles.column}>
-      <BackBar />
       <AppText kind="title1" accessibilityRole="header">
         Plant not found
       </AppText>
@@ -68,12 +67,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
 
   return (
     <View style={styles.column}>
-      <View style={styles.hero}>
-        <PhotoGallery photos={plant.photos} plantName={plant.commonName} />
-        <View style={styles.back}>
-          <BackBar />
-        </View>
-      </View>
+      <PhotoGallery photos={plant.photos} plantName={plant.commonName} />
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
@@ -86,12 +80,14 @@ function PlantBody({ plant }: { plant: PlantView }) {
       {plant.caution ? <Caution summary={plant.caution.summary} level={plant.caution.level} /> : null}
       {plant.bloomSeason ? <AppText>Blooms: {plant.bloomSeason}</AppText> : null}
       {plant.lifeCycle ? <AppText kind="caption" color={theme.colors.inkMuted}>{plant.lifeCycle}</AppText> : null}
-      <FavoriteButton
-        large
-        saved={favorites.isSaved(plant.id)}
-        plantName={plant.commonName}
-        onPress={() => favorites.toggle(plant.id)}
-      />
+      <View style={styles.buttonInset}>
+        <FavoriteButton
+          large
+          saved={favorites.isSaved(plant.id)}
+          plantName={plant.commonName}
+          onPress={() => favorites.toggle(plant.id)}
+        />
+      </View>
       {prompts.map((entry) => (
         <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} />
       ))}
@@ -169,16 +165,15 @@ function Caution({ summary, level }: { summary: string; level: "danger" | "cauti
 }
 
 const styles = StyleSheet.create({
+  headerBar: {
+    minHeight: theme.size.minTap,
+    justifyContent: "center",
+  },
   column: {
     gap: theme.space.md,
   },
-  hero: {
-    marginHorizontal: -theme.space.lg,
-  },
-  back: {
-    position: "absolute",
-    top: theme.space.sm,
-    left: theme.space.md,
+  buttonInset: {
+    marginHorizontal: theme.space.xs,
   },
   italic: {
     fontStyle: "italic",

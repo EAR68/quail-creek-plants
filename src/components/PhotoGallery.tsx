@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,12 +9,15 @@ import {
   type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from "react-native";
-import { GestureDetector, usePinchGesture } from "react-native-gesture-handler";
+import { GestureDetector, GestureHandlerRootView, usePinchGesture } from "react-native-gesture-handler";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PlantImage, isPlaceholderPhoto } from "@/components/PlantImage";
-import { AppText } from "@/components/ui";
+import { AppButton, AppText } from "@/components/ui";
 import type { PlantPhoto } from "@/data/types";
-import { colors } from "@/theme/colors";
+import { theme } from "@/theme/theme";
+
+const PHOTO_HEIGHT = 220;
 
 export function PhotoGallery({
   photos,
@@ -26,10 +30,156 @@ export function PhotoGallery({
   const frameWidth = useRef(320);
   const [width, setWidth] = useState(320);
   const [index, setIndex] = useState(0);
+  const indexRef = useRef(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
+
+  function rememberIndex(next: number) {
+    const clamped = Math.min(photos.length - 1, Math.max(0, next));
+    indexRef.current = clamped;
+    setIndex(clamped);
+  }
+
+  function go(delta: number) {
+    const next = Math.min(photos.length - 1, Math.max(0, indexRef.current + delta));
+    rememberIndex(next);
+    scroller.current?.scrollTo({ x: frameWidth.current * next, animated: true });
+  }
+
+  function onScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (frameWidth.current <= 0) return;
+    const next = Math.round(event.nativeEvent.contentOffset.x / frameWidth.current);
+    if (next !== indexRef.current) rememberIndex(next);
+  }
+
+  if (photos.length === 0) {
+    return (
+      <View style={styles.empty}>
+        <AppText>No photo yet.</AppText>
+      </View>
+    );
+  }
+
+  const photo = photos[index] ?? photos[0];
+
+  return (
+    <View style={styles.wrap}>
+      <View
+        style={styles.frame}
+        onLayout={(event) => {
+          const nextWidth = Math.max(1, event.nativeEvent.layout.width);
+          frameWidth.current = nextWidth;
+          setWidth(nextWidth);
+        }}
+      >
+        <ScrollView
+          ref={scroller}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${plantName} photos`}
+          accessibilityHint="Swipe sideways for another photo, or use Previous and Next."
+        >
+          {photos.map((item, itemIndex) => (
+            <View key={item.file} style={{ width, height: PHOTO_HEIGHT }}>
+              <PlantImage
+                file={item.file}
+                label={photoAccessLabel(item, plantName, itemIndex, photos.length)}
+                height={PHOTO_HEIGHT}
+              />
+            </View>
+          ))}
+        </ScrollView>
+      </View>
+      <View style={styles.inset}>
+        <View style={styles.pager}>
+          <PagerButton label="Previous photo" text="‹ Prev" disabled={index === 0} onPress={() => go(-1)} />
+          <AppText accessibilityLiveRegion="polite">
+            · {index + 1} of {photos.length} ·
+          </AppText>
+          <PagerButton
+            label="Next photo"
+            text="Next ›"
+            disabled={index >= photos.length - 1}
+            onPress={() => go(1)}
+          />
+        </View>
+        <AppButton
+          label="View full size"
+          tone="secondary"
+          onPress={() => setViewerOpen(true)}
+          accessibilityLabel={`View full size photo of ${plantName}`}
+        />
+      </View>
+      <FullSizeViewer
+        visible={viewerOpen}
+        photo={photo}
+        plantName={plantName}
+        index={index}
+        count={photos.length}
+        onClose={() => setViewerOpen(false)}
+      />
+    </View>
+  );
+}
+
+function photoAccessLabel(photo: PlantPhoto, plantName: string, index: number, count: number) {
+  const position = `Photo ${index + 1} of ${count}. ${plantName}. ${photo.caption}`;
+  if (isPlaceholderPhoto(photo.file)) {
+    return `${position}. This picture is a placeholder, not the real photo.`;
+  }
+  return position;
+}
+
+function PagerButton({
+  label,
+  text,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  text: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.pagerButton, pressed && !disabled && styles.pressed]}
+    >
+      <AppText kind="button" color={disabled ? theme.colors.inkMuted : theme.colors.saguaro}>
+        {text}
+      </AppText>
+    </Pressable>
+  );
+}
+
+function FullSizeViewer({
+  visible,
+  photo,
+  plantName,
+  index,
+  count,
+  onClose,
+}: {
+  visible: boolean;
+  photo: PlantPhoto;
+  plantName: string;
+  index: number;
+  count: number;
+  onClose: () => void;
+}) {
+  const insets = useSafeAreaInsets();
   const [scale, setScale] = useState(1);
   const scaleRef = useRef(1);
   const pinchStart = useRef(1);
-  const indexRef = useRef(0);
+  const [frame, setFrame] = useState({ width: 320, height: 420 });
 
   const pinch = usePinchGesture({
     runOnJS: true,
@@ -50,118 +200,73 @@ export function PhotoGallery({
     setScale(clamped);
   }
 
-  function rememberIndex(next: number) {
-    const clamped = Math.min(photos.length - 1, Math.max(0, next));
-    indexRef.current = clamped;
-    setIndex(clamped);
-  }
-
-  function go(delta: number) {
-    const next = Math.min(photos.length - 1, Math.max(0, indexRef.current + delta));
+  function close() {
     applyScale(1);
     pinchStart.current = 1;
-    rememberIndex(next);
-    scroller.current?.scrollTo({ x: frameWidth.current * next, animated: true });
+    onClose();
   }
-
-  function onScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (frameWidth.current <= 0) return;
-    const next = Math.round(event.nativeEvent.contentOffset.x / frameWidth.current);
-    if (next !== indexRef.current) {
-      applyScale(1);
-      pinchStart.current = 1;
-      rememberIndex(next);
-    }
-  }
-
-  if (photos.length === 0) {
-    return (
-      <View style={styles.empty}>
-        <AppText>No photo yet.</AppText>
-      </View>
-    );
-  }
-
-  const photo = photos[index] ?? photos[0];
-  const placeholder = isPlaceholderPhoto(photo.file);
-  const position = `Photo ${index + 1} of ${photos.length}`;
-  const zoomLabel = scale <= 1.05 ? "Photo fits the frame" : "Zoomed in";
 
   return (
-    <View style={styles.wrap}>
-      <AppText accessibilityLiveRegion="polite">
-        {position}. {photo.caption}. {zoomLabel}.
-        {placeholder ? " This picture is a placeholder, not the real photo." : ""}
-      </AppText>
-      <GestureDetector gesture={pinch}>
-        <View
-          style={styles.frame}
-          onLayout={(event) => {
-            const nextWidth = Math.max(1, event.nativeEvent.layout.width);
-            frameWidth.current = nextWidth;
-            setWidth(nextWidth);
-          }}
-        >
-          <ScrollView
-            ref={scroller}
-            horizontal
-            pagingEnabled
-            scrollEnabled={scale <= 1.05}
-            showsHorizontalScrollIndicator={false}
-            onScroll={onScroll}
-            scrollEventThrottle={32}
-            accessibilityRole="adjustable"
-            accessibilityLabel={`${plantName} photos`}
-            accessibilityHint="Swipe sideways for another photo, or use the Previous and Next buttons."
+    <Modal visible={visible} animationType="slide" onRequestClose={close}>
+      <GestureHandlerRootView style={styles.viewer}>
+        <View style={[styles.viewerHeader, { paddingTop: insets.top + theme.space.sm }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close full size photo"
+            onPress={close}
+            style={styles.close}
           >
-            {photos.map((item) => {
-              const itemPlaceholder = isPlaceholderPhoto(item.file);
-              const label = `${itemPlaceholder ? "Placeholder picture" : "Photo"} of ${plantName}, ${item.caption}`;
-              return (
-                <View key={item.file} style={{ width, height: 280 }}>
-                  <ScrollView
-                    contentContainerStyle={styles.zoomContent}
-                    scrollEnabled={scale > 1.05}
-                    maximumZoomScale={1}
-                  >
-                    <View style={{ width: width * scale, height: 280 * scale }}>
-                      <PlantImage file={item.file} label={label} height={280 * scale} />
-                    </View>
-                  </ScrollView>
-                </View>
-              );
-            })}
-          </ScrollView>
+            <AppText kind="button">✕ Close</AppText>
+          </Pressable>
         </View>
-      </GestureDetector>
-      <AppText>Swipe sideways, or use the buttons. Pinch with two fingers to zoom, or use Zoom in.</AppText>
-      <View style={styles.controls}>
-        <Control label="Previous photo" short="Previous" disabled={index === 0} onPress={() => go(-1)} />
-        <Control label="Next photo" short="Next" disabled={index >= photos.length - 1} onPress={() => go(1)} />
-        <Control label="Zoom in" short="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scaleRef.current + 0.5)} />
-        <Control label="Zoom out" short="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scaleRef.current - 0.5)} />
-        <Control
-          label="Fit the photo to the frame"
-          short="Fit"
-          disabled={scale <= 1.05}
-          onPress={() => {
-            pinchStart.current = 1;
-            applyScale(1);
-          }}
-        />
-      </View>
-    </View>
+        <GestureDetector gesture={pinch}>
+          <View
+            style={styles.viewerFrame}
+            onLayout={(event) => {
+              setFrame({
+                width: Math.max(1, event.nativeEvent.layout.width),
+                height: Math.max(1, event.nativeEvent.layout.height),
+              });
+            }}
+          >
+            <ScrollView
+              contentContainerStyle={styles.zoomContent}
+              scrollEnabled={scale > 1.05}
+              maximumZoomScale={1}
+            >
+              <View style={{ width: frame.width * scale, height: frame.height * scale }}>
+                <PlantImage
+                  file={photo.file}
+                  label={photoAccessLabel(photo, plantName, index, count)}
+                  height={frame.height * scale}
+                />
+              </View>
+            </ScrollView>
+          </View>
+        </GestureDetector>
+        <View style={[styles.viewerControls, { paddingBottom: Math.max(insets.bottom, theme.space.md) }]}>
+          <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scaleRef.current + 0.5)} />
+          <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scaleRef.current - 0.5)} />
+          <ZoomButton
+            label="Fit"
+            disabled={scale <= 1.05}
+            onPress={() => {
+              pinchStart.current = 1;
+              applyScale(1);
+            }}
+          />
+        </View>
+      </GestureHandlerRootView>
+    </Modal>
   );
 }
 
-function Control({
+function ZoomButton({
   label,
-  short,
   disabled,
   onPress,
 }: {
   label: string;
-  short: string;
   disabled?: boolean;
   onPress: () => void;
 }) {
@@ -173,13 +278,13 @@ function Control({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.control,
-        disabled ? styles.controlOff : styles.controlOn,
-        pressed && !disabled && styles.controlPressed,
+        styles.zoomButton,
+        disabled ? styles.zoomOff : styles.zoomOn,
+        pressed && !disabled && styles.pressed,
       ]}
     >
-      <AppText kind="button" color={disabled ? colors.ink : colors.white} style={styles.controlText}>
-        {short}
+      <AppText kind="button" color={disabled ? theme.colors.ink : theme.colors.saguaro}>
+        {label}
       </AppText>
     </Pressable>
   );
@@ -187,55 +292,92 @@ function Control({
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: 12,
+    gap: theme.space.sm,
   },
   empty: {
     minHeight: 120,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.sandDeep,
-    borderRadius: 16,
+    backgroundColor: theme.colors.sandDeep,
+    borderRadius: theme.radius.lg,
   },
   frame: {
-    height: 280,
-    borderRadius: 16,
+    height: PHOTO_HEIGHT,
+    marginHorizontal: -theme.space.lg,
+    backgroundColor: theme.colors.sandDeep,
     overflow: "hidden",
-    backgroundColor: colors.sandDeep,
-    borderWidth: 2,
-    borderColor: colors.ink,
+  },
+  inset: {
+    paddingHorizontal: theme.space.xs,
+    gap: theme.space.sm,
+  },
+  pager: {
+    minHeight: theme.size.minTap,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.space.sm,
+  },
+  pagerButton: {
+    minHeight: theme.size.minTap,
+    minWidth: theme.size.minTap,
+    justifyContent: "center",
+    paddingHorizontal: theme.space.lg,
+  },
+  pressed: {
+    opacity: 0.88,
+  },
+  viewer: {
+    flex: 1,
+    backgroundColor: theme.colors.sand,
+  },
+  viewerHeader: {
+    minHeight: theme.size.minTap,
+    paddingHorizontal: theme.space.lg,
+    paddingBottom: theme.space.sm,
+    justifyContent: "center",
+  },
+  close: {
+    minHeight: theme.size.minTap,
+    minWidth: theme.size.minTap,
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+  },
+  viewerFrame: {
+    flex: 1,
+    overflow: "hidden",
+    backgroundColor: theme.colors.sandDeep,
   },
   zoomContent: {
     alignItems: "center",
     justifyContent: "center",
   },
-  controls: {
+  viewerControls: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
+    gap: theme.space.sm,
+    paddingHorizontal: 20,
+    paddingTop: theme.space.md,
   },
-  control: {
-    minHeight: 52,
-    minWidth: 132,
-    flexGrow: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
+  zoomButton: {
+    flex: 1,
+    minHeight: theme.size.minTap,
+    paddingHorizontal: 20,
+    borderRadius: theme.radius.md,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 3,
+    borderWidth: 2,
   },
-  controlOn: {
-    backgroundColor: colors.sage,
-    borderColor: colors.sage,
+  zoomOn: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.saguaro,
   },
-  controlOff: {
-    backgroundColor: colors.sandDeep,
-    borderColor: colors.sage,
-  },
-  controlPressed: {
-    opacity: 0.88,
-  },
-  controlText: {
-    textAlign: "center",
+  zoomOff: {
+    backgroundColor: theme.colors.sandDeep,
+    borderColor: theme.colors.border,
   },
 });

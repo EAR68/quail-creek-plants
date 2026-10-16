@@ -44,7 +44,7 @@ export default function BrowseScreen() {
       <PlantFilters plants={plants} showClear={false} />
       <View style={styles.countRow}>
         <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
-          {visible.length === 1 ? "1 plant shown" : `${visible.length} plants shown`}
+          {visible.length === 1 ? "1 plant" : `${visible.length} plants`}
         </AppText>
         {active || query.trim().length > 0 ? (
           <Pressable

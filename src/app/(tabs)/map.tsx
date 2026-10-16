@@ -172,7 +172,9 @@ export default function MapScreen() {
                 </AppText>
               ) : null}
               <AppText kind="caption" color={theme.colors.sky}>
-                {selectedMeters === undefined ? "Distance needs location" : `📍 ${distanceLabel(selectedMeters)}`}
+                {selectedMeters === undefined
+                  ? "📍 Turn on location to see distance"
+                  : `📍 ${distanceLabel(selectedMeters)}`}
                 {selected.category ? ` · ${selected.category}` : ""}
               </AppText>
             </View>

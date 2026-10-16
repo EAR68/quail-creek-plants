@@ -32,20 +32,22 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       height: 48px !important;
       font: 700 16px/48px sans-serif !important;
     }
-    .pin-wrap { display: flex; flex-direction: column; align-items: center; }
-    button.pin {
+    .pin-wrap { position: relative; width: 48px; height: 48px; }
+    .pin-wrap.selected { width: 60px; height: 60px; }
+    button.pin, button.cluster {
       width: 48px;
       height: 48px;
       border-radius: 24px;
       border: 3px solid #FFFFFF;
       background: #2F5D3A;
-      font-size: 22px;
-      line-height: 42px;
+      color: #FFFFFF;
+      font: 700 20px/42px sans-serif;
       text-align: center;
       padding: 0;
       cursor: pointer;
       box-shadow: 0 2px 6px rgba(0,0,0,.3);
     }
+    button.cluster { background: #1E5A85; }
     .pin-wrap.selected button.pin {
       width: 60px;
       height: 60px;
@@ -54,15 +56,22 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       line-height: 54px;
     }
     .pin-label {
-      margin-top: 4px;
+      display: none;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 50%;
+      transform: translateX(-50%);
       background: #FFFFFF;
       color: #1F1A17;
-      font: 600 18px/24px sans-serif;
+      font: 600 16px/22px sans-serif;
       padding: 2px 8px;
       border-radius: 8px;
-      max-width: 160px;
+      max-width: 168px;
       text-align: center;
+      white-space: normal;
+      box-shadow: 0 1px 4px rgba(0,0,0,.2);
     }
+    .pin-wrap.show-label .pin-label { display: block; }
   </style>
 </head>
 <body>
@@ -87,7 +96,10 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         style: "https://tiles.openfreemap.org/styles/liberty",
         center: [-110.945, 31.893],
         zoom: 15,
-        attributionControl: true
+        maxZoom: 19,
+        attributionControl: true,
+        fadeDuration: 0,
+        preserveDrawingBuffer: true
       });
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
       const zoomIn = document.querySelector(".maplibregl-ctrl-zoom-in");
@@ -96,8 +108,89 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       if (zoomOut) zoomOut.textContent = "Out";
       const bounds = new maplibregl.LngLatBounds();
       data.pins.forEach(function (pin) {
+        bounds.extend([pin.longitude, pin.latitude]);
+      });
+      let markerObjs = [];
+      let selectedId = null;
+      const LABEL_ZOOM = 16;
+      function clusterItems(items) {
+        const parent = items.map(function (_, index) { return index; });
+        function find(index) {
+          while (parent[index] !== index) {
+            parent[index] = parent[parent[index]];
+            index = parent[index];
+          }
+          return index;
+        }
+        items.forEach(function (item, index) {
+          items.forEach(function (other, otherIndex) {
+            if (otherIndex <= index) return;
+            const dx = item.x - other.x;
+            const dy = item.y - other.y;
+            if (dx * dx + dy * dy < 72 * 72) {
+              parent[find(index)] = find(otherIndex);
+            }
+          });
+        });
+        const groups = {};
+        items.forEach(function (item, index) {
+          const key = String(find(index));
+          if (!groups[key]) groups[key] = [];
+          groups[key].push(item);
+        });
+        return Object.keys(groups).map(function (key) { return groups[key]; });
+      }
+      function keepLabelsOnScreen() {
+        const mapRect = map.getContainer().getBoundingClientRect();
+        const placed = [];
+        document.querySelectorAll(".pin-wrap.show-label .pin-label").forEach(function (label) {
+          label.style.maxWidth = Math.max(96, mapRect.width - 16) + "px";
+          label.style.transform = "translateX(-50%)";
+          const rect = label.getBoundingClientRect();
+          let dx = 0;
+          if (rect.right > mapRect.right - 8) dx -= rect.right - (mapRect.right - 8);
+          if (rect.left + dx < mapRect.left + 8) dx += (mapRect.left + 8) - (rect.left + dx);
+          label.style.transform = "translateX(calc(-50% + " + dx + "px))";
+          const next = label.getBoundingClientRect();
+          const selected = label.parentElement && label.parentElement.classList.contains("selected");
+          const hits = placed.some(function (other) {
+            return !(next.right < other.left || next.left > other.right || next.bottom < other.top || next.top > other.bottom);
+          });
+          if (hits && !selected) {
+            label.parentElement.classList.remove("show-label");
+          } else {
+            placed.push(next);
+          }
+        });
+      }
+      function renderMarkers() {
+        markerObjs.forEach(function (marker) { marker.remove(); });
+        markerObjs = [];
+        let projected = [];
+        try {
+          projected = data.pins.map(function (pin) {
+            const point = map.project([pin.longitude, pin.latitude]);
+            return { pin: pin, x: point.x, y: point.y };
+          });
+        } catch (err) {
+          return;
+        }
+        const zoom = map.getZoom();
+        const loose = projected.filter(function (item) { return item.pin.id !== selectedId; });
+        const chosen = projected.filter(function (item) { return item.pin.id === selectedId; });
+        clusterItems(loose).forEach(function (group) {
+          if (group.length === 1) {
+            addPin(group[0].pin, zoom >= LABEL_ZOOM);
+            return;
+          }
+          addCluster(group);
+        });
+        chosen.forEach(function (item) { addPin(item.pin, true); });
+        requestAnimationFrame(keepLabelsOnScreen);
+      }
+      function addPin(pin, showLabel) {
         const wrap = document.createElement("div");
-        wrap.className = "pin-wrap";
+        wrap.className = "pin-wrap" + (pin.id === selectedId ? " selected" : "") + (showLabel ? " show-label" : "");
         wrap.setAttribute("data-pin", pin.id);
         const button = document.createElement("button");
         button.type = "button";
@@ -112,11 +205,39 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         label.textContent = pin.name;
         wrap.appendChild(button);
         wrap.appendChild(label);
-        new maplibregl.Marker({ element: wrap, anchor: "bottom" })
-          .setLngLat([pin.longitude, pin.latitude])
-          .addTo(map);
-        bounds.extend([pin.longitude, pin.latitude]);
-      });
+        markerObjs.push(
+          new maplibregl.Marker({ element: wrap, anchor: "center" })
+            .setLngLat([pin.longitude, pin.latitude])
+            .addTo(map)
+        );
+      }
+      function addCluster(group) {
+        let lat = 0;
+        let lon = 0;
+        group.forEach(function (item) {
+          lat += item.pin.latitude;
+          lon += item.pin.longitude;
+        });
+        lat /= group.length;
+        lon /= group.length;
+        const wrap = document.createElement("div");
+        wrap.className = "pin-wrap";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cluster";
+        button.textContent = String(group.length);
+        button.setAttribute(
+          "aria-label",
+          group.length + " plants close together. " + group.map(function (item) { return item.pin.name; }).join(", ")
+        );
+        button.addEventListener("click", function () {
+          map.easeTo({ center: [lon, lat], zoom: Math.min(19, map.getZoom() + 2) });
+        });
+        wrap.appendChild(button);
+        markerObjs.push(
+          new maplibregl.Marker({ element: wrap, anchor: "center" }).setLngLat([lon, lat]).addTo(map)
+        );
+      }
       window.setUserLocation = function (lat, lon) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
         if (window.userMarker) window.userMarker.remove();
@@ -129,10 +250,10 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
       };
       window.setSelected = function (id) {
-        document.querySelectorAll("[data-pin]").forEach(function (node) {
-          node.classList.toggle("selected", node.getAttribute("data-pin") === id);
-        });
+        selectedId = id;
+        renderMarkers();
       };
+      map.on("moveend", renderMarkers);
       let announced = false;
       function fit() {
         try {
@@ -150,6 +271,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       }
       function announce() {
         fit();
+        renderMarkers();
         if (!announced) {
           announced = true;
           post({ type: "ready" });

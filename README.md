@@ -1,4 +1,6 @@
-# Quail Creek Plants
+# Quail Creek Wonder
+
+Every walk, a little more wonder.
 
 This is a free phone app for people who live at Quail Creek, in Green Valley, Arizona. It helps you name the plants you see on a walk.
 
@@ -8,46 +10,22 @@ The plant facts are saved in the app, so you can read them without internet. The
 
 ## Try it on your phone
 
-You need your phone and a computer on the same Wi-Fi. You do not need an Apple developer account or a Google Play account. The app is not in the stores. You open it with the free Expo Go app.
-
-### On your phone
+You only need your phone. You do not install anything on a computer. You do not pay for an Apple or Google developer account. The app is not in the stores.
 
 1. Install **Expo Go**. It is free.
    - iPhone: open the App Store, search for Expo Go, and install it.
    - Android: open the Play Store, search for Expo Go, and install it.
-2. If you already have Expo Go, open the store and update it. This app needs a current Expo Go.
+2. If you already have Expo Go, open the store and update it.
+3. Open the preview link you were sent. It is a free tunnel link, so the phone does not have to be on a special Wi-Fi.
+   - iPhone: point the Camera at the QR code and tap the banner. Or paste the link into Expo Go.
+   - Android: open Expo Go, tap Enter URL, and paste the link.
+4. The first open can take a minute. If the phone asks to use your location, you can say no. The app still works.
 
-### On the computer
+Leave the preview running while you look. If you close it, the phone cannot load the app. If Expo Go says the project is for a different version, update Expo Go from the store.
 
-1. Install Node.js if the computer does not have it. Go to [https://nodejs.org](https://nodejs.org) and download the LTS version. Open the file and accept the usual choices.
-2. Open the Terminal (Mac) or Command Prompt (Windows). This is the window where you type commands.
-3. Go into this project folder. Type `cd`, then a space, then drag the folder into the window, and press Enter.
-4. Type this and press Enter. Wait until it finishes.
+The link is made with `npx expo start --tunnel`. That is a free Expo Go session. It does not need a paid account. You do not run that command, and you do not install Node or anything else on a computer to open the app.
 
-   ```bash
-   npm install
-   ```
-
-5. Type this and press Enter.
-
-   ```bash
-   npx expo start
-   ```
-
-6. A QR code appears in the window.
-
-### Open it
-
-1. The phone and the computer must be on the same Wi-Fi.
-2. iPhone: open the Camera app and point it at the QR code. Tap the banner. It opens in Expo Go.
-3. Android: open Expo Go and tap Scan QR code.
-4. The first time can take a minute.
-
-Leave that computer window open while you use the app. If you close it, the phone cannot load the app.
-
-If the QR code does not work, check the Wi-Fi. Then press Ctrl+C in the computer window and run `npx expo start` again. If Expo Go says the project is for a different version, update Expo Go from the store.
-
-You can say no if the phone asks to use your location. The app still works.
+A saved preview on Expo’s servers would need someone to create a free Expo account. This project does not create one. The tunnel link is the way that stays free and needs no new account.
 
 ## What is in the app
 

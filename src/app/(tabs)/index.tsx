@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { LookCloserCard } from "@/components/LookCloserCard";
 import { PlantFilters } from "@/components/PlantFilters";
-import { PlantRow } from "@/components/PlantRow";
+import { LocationDistanceBanner, PlantRow } from "@/components/PlantRow";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText } from "@/components/ui";
 import { applyFilters } from "@/data/filters";
@@ -59,6 +59,7 @@ export default function NearMeScreen() {
       <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
         {rows.length === 1 ? "1 plant" : `${rows.length} plants`}
       </AppText>
+      {location || rows.length === 0 ? null : <LocationDistanceBanner />}
       <View style={styles.list}>
         {rows.map(({ plant, meters }) => (
           <PlantRow key={plant.id} plant={plant} meters={meters} />
@@ -80,6 +81,11 @@ const styles = StyleSheet.create({
     minHeight: theme.size.minTap,
     justifyContent: "center",
     alignSelf: "flex-start",
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
   },
   link: {
     textDecorationLine: "underline",

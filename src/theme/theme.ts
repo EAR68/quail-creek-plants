@@ -1,5 +1,5 @@
 /**
- * Quail Creek Plants design tokens.
+ * Quail Creek Wonder design tokens.
  * Based on the approved handoff. Body text is 18pt (the handoff file
  * used 17). Every other type step is that file's size times 18/17, rounded.
  * Change this file to restyle the app. Screens use these tokens.

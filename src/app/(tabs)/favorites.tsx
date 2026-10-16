@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { LookCloserCard } from "@/components/LookCloserCard";
-import { PlantRow } from "@/components/PlantRow";
+import { LocationDistanceBanner, PlantRow } from "@/components/PlantRow";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText } from "@/components/ui";
 import { closestMeters } from "@/data/distance";
@@ -40,6 +40,7 @@ export default function FavoritesScreen() {
         </AppText>
       ) : (
         <View style={styles.list}>
+          {location ? null : <LocationDistanceBanner />}
           {saved.map((plant) => (
             <PlantRow
               key={plant.id}

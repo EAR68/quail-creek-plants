@@ -14,7 +14,8 @@ export default function AboutScreen() {
         About This App
       </AppText>
       <View style={styles.card}>
-        <AppText kind="title3">Quail Creek Plants</AppText>
+        <AppText kind="title3">Quail Creek Wonder</AppText>
+        <AppText kind="bodyLarge">Every walk, a little more wonder.</AppText>
         <AppText>
           A guide to the native and desert-adapted plants around Quail Creek, a 55+ community in
           Green Valley, Arizona. It helps you name the plants you see on a walk.

@@ -9,6 +9,14 @@ import type { PlantView } from "@/data/types";
 import { useFavorites } from "@/state/AppState";
 import { categoryThumb, theme } from "@/theme/theme";
 
+export function LocationDistanceBanner() {
+  return (
+    <View style={styles.banner} accessibilityRole="summary">
+      <AppText>Turn on location for distance</AppText>
+    </View>
+  );
+}
+
 export function PlantRow({
   plant,
   meters,
@@ -19,7 +27,7 @@ export function PlantRow({
   const favorites = useFavorites();
   const photo = plant.photos[0];
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
-  const distance = meters === undefined ? "Turn on location for distance" : distanceLabel(meters);
+  const distance = typeof meters === "number" ? distanceLabel(meters) : undefined;
   const label = [plant.commonName, scientific, distance, "View"].filter(Boolean).join(", ");
 
   return (
@@ -43,9 +51,11 @@ export function PlantRow({
                 {scientific}
               </AppText>
             ) : null}
-            <AppText kind="caption" color={meters === undefined ? theme.colors.inkMuted : theme.colors.sky}>
-              📍 {distance}
-            </AppText>
+            {distance ? (
+              <AppText kind="caption" color={theme.colors.sky}>
+                📍 {distance}
+              </AppText>
+            ) : null}
             <AppText kind="caption" color={theme.colors.saguaro} style={styles.view}>
               View
             </AppText>
@@ -94,5 +104,11 @@ const styles = StyleSheet.create({
   },
   view: {
     textDecorationLine: "underline",
+  },
+  banner: {
+    backgroundColor: theme.colors.sandDeep,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: theme.space.md,
+    paddingVertical: theme.space.md,
   },
 });

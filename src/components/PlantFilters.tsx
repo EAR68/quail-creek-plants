@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppText } from "@/components/ui";
@@ -26,6 +26,9 @@ export function PlantFilters({
   const categories = categoryOptions(plants);
   const families = familyOptions(plants);
   const habits = habitOptions(plants);
+  const moreActive = filters.filters.families.length > 0 || filters.filters.habits.length > 0;
+  const [moreOpen, setMoreOpen] = useState(moreActive);
+  const hasMore = families.length > 0 || habits.length > 0;
 
   return (
     <View style={styles.wrap}>
@@ -51,7 +54,20 @@ export function PlantFilters({
           onPress={() => filters.toggleTrait("wildlife")}
         />
       </View>
-      {families.length > 0 ? (
+      {hasMore ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: moreOpen }}
+          accessibilityLabel={moreOpen ? "Hide more filters" : "More filters"}
+          onPress={() => setMoreOpen((value) => !value)}
+          style={styles.more}
+        >
+          <AppText kind="button" color={theme.colors.saguaro} style={styles.moreText}>
+            {moreOpen ? "Hide more filters ▲" : "More filters ▼"}
+          </AppText>
+        </Pressable>
+      ) : null}
+      {moreOpen && families.length > 0 ? (
         <Group label="Family">
           {families.map((family) => (
             <Chip
@@ -64,7 +80,7 @@ export function PlantFilters({
           ))}
         </Group>
       ) : null}
-      {habits.length > 0 ? (
+      {moreOpen && habits.length > 0 ? (
         <Group label="Life cycle">
           {habits.map((habit) => (
             <Chip
@@ -158,6 +174,19 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+  },
+  more: {
+    minHeight: theme.size.minTap,
+    justifyContent: "center",
+    alignSelf: "flex-start",
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+  },
+  moreText: {
+    textDecorationLine: "underline",
   },
   clear: {
     minHeight: theme.size.minTap,
