@@ -32,9 +32,10 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       height: 48px !important;
       font: 700 16px/48px sans-serif !important;
     }
-    .pin-wrap { position: relative; width: 48px; height: 48px; }
-    .pin-wrap.selected { width: 60px; height: 60px; }
+    .pin-wrap { position: relative; width: 48px; height: 48px; overflow: visible; }
+    .pin-wrap.selected { width: 60px; height: 60px; z-index: 5; }
     button.pin, button.cluster {
+      box-sizing: border-box;
       width: 48px;
       height: 48px;
       border-radius: 24px;
@@ -53,7 +54,10 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       height: 60px;
       border-radius: 30px;
       background: #A3402A;
-      line-height: 54px;
+      border: 5px solid #FFFFFF;
+      box-shadow: 0 0 0 5px #A3402A;
+      line-height: 50px;
+      font-size: 22px;
     }
     .pin-label {
       display: none;
@@ -72,6 +76,18 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       box-shadow: 0 1px 4px rgba(0,0,0,.2);
     }
     .pin-wrap.show-label .pin-label { display: block; }
+    .pin-wrap.selected .pin-label {
+      top: 50%;
+      left: calc(100% + 8px);
+      right: auto;
+      transform: translateY(-50%);
+      white-space: nowrap;
+      max-width: 220px;
+    }
+    .pin-wrap.selected.label-left .pin-label {
+      left: auto;
+      right: calc(100% + 8px);
+    }
   </style>
 </head>
 <body>
@@ -118,7 +134,12 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       let markerObjs = [];
       let selectedId = null;
       const LABEL_ZOOM = 16;
+      const STREET_ZOOM = 17;
+      const CLUSTER_PX = 72;
       function clusterItems(items) {
+        if (map.getZoom() >= STREET_ZOOM) {
+          return items.map(function (item) { return [item]; });
+        }
         const parent = items.map(function (_, index) { return index; });
         function find(index) {
           while (parent[index] !== index) {
@@ -132,7 +153,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
             if (otherIndex <= index) return;
             const dx = item.x - other.x;
             const dy = item.y - other.y;
-            if (dx * dx + dy * dy < 72 * 72) {
+            if (dx * dx + dy * dy < CLUSTER_PX * CLUSTER_PX) {
               parent[find(index)] = find(otherIndex);
             }
           });
@@ -148,7 +169,17 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       function keepLabelsOnScreen() {
         const mapRect = map.getContainer().getBoundingClientRect();
         const placed = [];
-        document.querySelectorAll(".pin-wrap.show-label .pin-label").forEach(function (label) {
+        document.querySelectorAll(".pin-wrap.show-label").forEach(function (wrap) {
+          const label = wrap.querySelector(".pin-label");
+          if (!label) return;
+          if (wrap.classList.contains("selected")) {
+            wrap.classList.remove("label-left");
+            label.style.transform = "translateY(-50%)";
+            const rect = label.getBoundingClientRect();
+            if (rect.right > mapRect.right - 8) wrap.classList.add("label-left");
+            placed.push(wrap.getBoundingClientRect());
+            return;
+          }
           label.style.maxWidth = Math.max(96, mapRect.width - 16) + "px";
           label.style.transform = "translateX(-50%)";
           const rect = label.getBoundingClientRect();
@@ -157,16 +188,61 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           if (rect.left + dx < mapRect.left + 8) dx += (mapRect.left + 8) - (rect.left + dx);
           label.style.transform = "translateX(calc(-50% + " + dx + "px))";
           const next = label.getBoundingClientRect();
-          const selected = label.parentElement && label.parentElement.classList.contains("selected");
           const hits = placed.some(function (other) {
             return !(next.right < other.left || next.left > other.right || next.bottom < other.top || next.top > other.bottom);
           });
-          if (hits && !selected) {
-            label.parentElement.classList.remove("show-label");
+          if (hits) {
+            wrap.classList.remove("show-label");
           } else {
             placed.push(next);
           }
         });
+      }
+      function spreadOverlaps(items) {
+        const minGap = 64;
+        const placed = items.map(function (item) {
+          return { item: item, x: item.x, y: item.y };
+        });
+        for (let pass = 0; pass < 12; pass++) {
+          for (let i = 0; i < placed.length; i++) {
+            for (let j = i + 1; j < placed.length; j++) {
+              let dx = placed[j].x - placed[i].x;
+              let dy = placed[j].y - placed[i].y;
+              const dist = Math.sqrt(dx * dx + dy * dy) || 0.01;
+              if (dist >= minGap) continue;
+              const push = (minGap - dist) / 2;
+              dx /= dist;
+              dy /= dist;
+              placed[i].x -= dx * push;
+              placed[i].y -= dy * push;
+              placed[j].x += dx * push;
+              placed[j].y += dy * push;
+            }
+          }
+        }
+        return placed;
+      }
+      function keepGroupOnScreen(placed) {
+        const box = map.getContainer().getBoundingClientRect();
+        const minX = 36;
+        const maxX = box.width - 36;
+        const minY = 120;
+        const maxY = box.height - 130;
+        let dx = 0;
+        let dy = 0;
+        placed.forEach(function (p) {
+          if (p.x + dx < minX) dx = minX - p.x;
+          if (p.y + dy < minY) dy = minY - p.y;
+        });
+        placed.forEach(function (p) {
+          if (p.x + dx > maxX) dx = maxX - p.x;
+          if (p.y + dy > maxY) dy = maxY - p.y;
+        });
+        placed.forEach(function (p) {
+          p.x += dx;
+          p.y += dy;
+        });
+        return placed;
       }
       function renderMarkers() {
         markerObjs.forEach(function (marker) { marker.remove(); });
@@ -181,6 +257,17 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           return;
         }
         const zoom = map.getZoom();
+        if (zoom >= STREET_ZOOM) {
+          keepGroupOnScreen(spreadOverlaps(projected)).forEach(function (placed) {
+            addPin(
+              placed.item.pin,
+              placed.item.pin.id === selectedId || zoom >= LABEL_ZOOM,
+              [placed.x - placed.item.x, placed.y - placed.item.y]
+            );
+          });
+          requestAnimationFrame(keepLabelsOnScreen);
+          return;
+        }
         const loose = projected.filter(function (item) { return item.pin.id !== selectedId; });
         const chosen = projected.filter(function (item) { return item.pin.id === selectedId; });
         clusterItems(loose).forEach(function (group) {
@@ -193,7 +280,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         chosen.forEach(function (item) { addPin(item.pin, true); });
         requestAnimationFrame(keepLabelsOnScreen);
       }
-      function addPin(pin, showLabel) {
+      function addPin(pin, showLabel, offset) {
         const wrap = document.createElement("div");
         wrap.className = "pin-wrap" + (pin.id === selectedId ? " selected" : "") + (showLabel ? " show-label" : "");
         wrap.setAttribute("data-pin", pin.id);
@@ -210,11 +297,15 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         label.textContent = pin.name;
         wrap.appendChild(button);
         wrap.appendChild(label);
-        markerObjs.push(
-          new maplibregl.Marker({ element: wrap, anchor: "center" })
-            .setLngLat([pin.longitude, pin.latitude])
-            .addTo(map)
-        );
+        const marker = new maplibregl.Marker({
+          element: wrap,
+          anchor: "center",
+          offset: offset || [0, 0]
+        })
+          .setLngLat([pin.longitude, pin.latitude])
+          .addTo(map);
+        if (pin.id === selectedId) marker.getElement().style.zIndex = "5";
+        markerObjs.push(marker);
       }
       function addCluster(group) {
         let lat = 0;
@@ -236,7 +327,23 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           group.length + " plants close together. " + group.map(function (item) { return item.pin.name; }).join(", ")
         );
         button.addEventListener("click", function () {
-          map.easeTo({ center: [lon, lat], zoom: Math.min(19, map.getZoom() + 2) });
+          const zoom = map.getZoom();
+          let closest = Infinity;
+          for (let i = 0; i < group.length; i++) {
+            for (let j = i + 1; j < group.length; j++) {
+              const dx = group[i].x - group[j].x;
+              const dy = group[i].y - group[j].y;
+              const dist = Math.sqrt(dx * dx + dy * dy);
+              if (dist < closest) closest = dist;
+            }
+          }
+          const needed = closest > 1 ? zoom + Math.log(CLUSTER_PX / closest) / Math.LN2 + 0.4 : STREET_ZOOM;
+          const target = Math.min(19, Math.max(zoom + 1, Math.min(needed, STREET_ZOOM)));
+          map.easeTo({
+            center: [lon, lat],
+            zoom: target,
+            padding: { top: 120, bottom: 180, left: 72, right: 72 }
+          });
         });
         wrap.appendChild(button);
         markerObjs.push(
@@ -256,11 +363,25 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       };
       window.setSelected = function (id) {
         selectedId = id;
+        if (id) {
+          let pin = null;
+          data.pins.forEach(function (item) {
+            if (!pin && item.id === id) pin = item;
+          });
+          if (pin) {
+            const point = map.project([pin.longitude, pin.latitude]);
+            const size = map.getContainer().getBoundingClientRect();
+            const cramped = point.x < 150 || point.x > size.width - 150 || point.y < 130 || point.y > size.height - 150;
+            if (cramped) map.easeTo({ center: [pin.longitude, pin.latitude], duration: 350 });
+          }
+        }
         renderMarkers();
       };
       map.on("moveend", renderMarkers);
       let announced = false;
+      let didFit = false;
       function fit() {
+        if (didFit) return;
         try {
           map.resize();
           if (!bounds.isEmpty()) {
@@ -269,6 +390,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
               maxZoom: 17,
               duration: 0
             });
+            didFit = true;
           }
         } catch (err) {
           /* The style can still be loading. The next attempt fits the pins. */

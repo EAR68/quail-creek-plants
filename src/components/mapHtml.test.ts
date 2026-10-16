@@ -25,5 +25,8 @@ describe("map html", () => {
     expect(html).toContain("maplibre-gl-csp-worker.js");
     expect(html).toContain("preserveDrawingBuffer");
     expect(html).toContain("button.cluster");
+    expect(html).toContain("STREET_ZOOM = 17");
+    expect(html).toContain("box-shadow: 0 0 0 5px #A3402A");
+    expect(html).toContain("label-left");
   });
 });

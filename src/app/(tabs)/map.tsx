@@ -197,8 +197,13 @@ export default function MapScreen() {
           </View>
         </View>
       ) : selected ? (
-        <Pressable accessibilityRole="button" onPress={() => setSheetOpen(true)} style={styles.expand}>
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Expand ${selected.commonName}`}
+          onPress={() => setSheetOpen(true)}
+          style={styles.expand}
+        >
+          <AppText kind="button" color={theme.colors.saguaro}>
             ▲ Expand {selected.commonName}
           </AppText>
         </Pressable>
@@ -332,12 +337,16 @@ const styles = StyleSheet.create({
   },
   expand: {
     position: "absolute",
-    left: 16,
-    bottom: 12,
-    minHeight: theme.size.minTap,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: theme.size.button,
+    minHeight: theme.size.button,
     justifyContent: "center",
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.space.md,
+    alignItems: "center",
+    backgroundColor: theme.colors.white,
+    paddingHorizontal: theme.space.lg,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.sandDeep,
   },
 });
