@@ -1,8 +1,13 @@
 import { ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StatusBar, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { theme } from "@/theme/theme";
+
+function topInsetPx(insetTop: number): number {
+  const fallback = Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0;
+  return Math.max(0, insetTop || 0, fallback);
+}
 
 export function Screen({
   children,
@@ -16,7 +21,7 @@ export function Screen({
   topInset?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const paddingTop = topInset ? insets.top + theme.space.md : theme.space.md;
+  const paddingTop = topInset ? topInsetPx(insets.top) + theme.space.md : theme.space.md;
   return (
     <View
       style={[

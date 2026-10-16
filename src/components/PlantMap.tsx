@@ -16,14 +16,18 @@ export function PlantMap({
   fill = false,
   selectedId = null,
   onAvailability,
+  onCluster,
+  chrome = null,
 }: {
   pins: MapPinInput[];
   userLocation?: LatLon | null;
   onSelect?: (id: string) => void;
+  onCluster?: (ids: string[]) => void;
   height?: number;
   fill?: boolean;
   selectedId?: string | null;
   onAvailability?: (available: boolean) => void;
+  chrome?: Record<string, number> | null;
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
   const html = useMemo(() => buildMapHtml(pins), [pins]);
@@ -45,18 +49,29 @@ export function PlantMap({
   }, [ready, selectedId]);
 
   useEffect(() => {
+    if (!ready || !chrome) return;
+    mapRef.current?.setChrome(chrome);
+  }, [chrome, ready]);
+
+  useEffect(() => {
     if (failed) onAvailability?.(false);
     else if (ready) onAvailability?.(true);
   }, [failed, onAvailability, ready]);
 
   function onMessage(raw: string) {
     try {
-      const message = JSON.parse(raw) as { type?: string; id?: string; reason?: string };
+      const message = JSON.parse(raw) as {
+        type?: string;
+        id?: string;
+        ids?: string[];
+        reason?: string;
+      };
       if (message.type === "ready") setStatus((current) => ({ ...current, ready: true }));
       if (message.type === "error" && message.reason === "library") {
         setStatus((current) => ({ ...current, failed: true }));
       }
       if (message.type === "select" && message.id) onSelect?.(message.id);
+      if (message.type === "cluster" && Array.isArray(message.ids)) onCluster?.(message.ids);
     } catch {
       // Ignore messages that are not from our map page.
     }

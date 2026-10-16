@@ -20,48 +20,68 @@ export function LocationDistanceBanner() {
 export function PlantRow({
   plant,
   meters,
+  onPress,
 }: {
   plant: PlantView;
   meters?: number;
+  onPress?: () => void;
 }) {
   const favorites = useFavorites();
   const photo = plant.photos[0];
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
   const distance = typeof meters === "number" ? distanceLabel(meters) : undefined;
   const label = [plant.commonName, scientific, distance, "View"].filter(Boolean).join(", ");
+  const body = (
+    <>
+      <View
+        style={[
+          styles.thumb,
+          { backgroundColor: categoryThumb[plant.category ?? ""] ?? theme.colors.sandDeep },
+        ]}
+      >
+        {photo ? (
+          <PlantImage
+            file={photo.file}
+            thumb
+            label=""
+            width={theme.size.listThumb}
+            height={theme.size.listThumb}
+            decorative
+          />
+        ) : null}
+      </View>
+      <View style={styles.copy}>
+        <AppText kind="title3">{plant.commonName}</AppText>
+        {scientific ? (
+          <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+            {scientific}
+          </AppText>
+        ) : null}
+        {distance ? (
+          <AppText kind="caption" color={theme.colors.sky}>
+            📍 {distance}
+          </AppText>
+        ) : null}
+        <AppText kind="caption" color={theme.colors.saguaro} style={styles.view}>
+          View
+        </AppText>
+      </View>
+    </>
+  );
 
   return (
     <View style={styles.row}>
-      <Link href={{ pathname: "/plant/[id]", params: { id: plant.id } }} asChild>
-        <Pressable accessibilityRole="button" accessibilityLabel={label} style={styles.main}>
-          <View
-            style={[
-              styles.thumb,
-              { backgroundColor: categoryThumb[plant.category ?? ""] ?? theme.colors.sandDeep },
-            ]}
-          >
-            {photo ? (
-              <PlantImage file={photo.file} thumb label="" height={theme.size.listThumb} decorative />
-            ) : null}
-          </View>
-          <View style={styles.copy}>
-            <AppText kind="title3">{plant.commonName}</AppText>
-            {scientific ? (
-              <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
-                {scientific}
-              </AppText>
-            ) : null}
-            {distance ? (
-              <AppText kind="caption" color={theme.colors.sky}>
-                📍 {distance}
-              </AppText>
-            ) : null}
-            <AppText kind="caption" color={theme.colors.saguaro} style={styles.view}>
-              View
-            </AppText>
-          </View>
+      {onPress ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.main}>
+          {body}
         </Pressable>
-      </Link>
+      ) : (
+        <Link href={{ pathname: "/plant/[id]", params: { id: plant.id } }} asChild>
+          <Pressable accessibilityRole="button" accessibilityLabel={label} style={styles.main}>
+            {body}
+          </Pressable>
+        </Link>
+      )}
       <FavoriteButton
         saved={favorites.isSaved(plant.id)}
         plantName={plant.commonName}

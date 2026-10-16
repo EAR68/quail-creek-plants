@@ -30,5 +30,9 @@ describe("map html", () => {
     expect(html).toContain("-webkit-line-clamp: 2");
     expect(html).toContain("pos-left");
     expect(html).toContain("maplibregl-ctrl-top-right");
+    expect(html).toContain("touchend");
+    expect(html).toContain('type: "cluster"');
+    expect(html).toContain("setChrome");
+    expect(html).not.toContain(": number");
   });
 });

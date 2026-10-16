@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
@@ -14,6 +15,7 @@ import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
+import { listBottomPad, mapChrome } from "@/components/safeInset";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
 export default function MapScreen() {
@@ -27,7 +29,18 @@ export default function MapScreen() {
   const [showList, setShowList] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(true);
+  const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [areaHeight, setAreaHeight] = useState(0);
+  const insets = useSafeAreaInsets();
+  const chrome = useMemo(
+    () =>
+      mapChrome(
+        Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
+        Platform.OS === "android" ? 56 : 0,
+      ),
+    [insets.top],
+  );
+  const listPad = listBottomPad(insets.bottom);
 
   const filtered = useMemo(() => {
     const byFilter = applyFilters(plants, filters);
@@ -51,6 +64,9 @@ export default function MapScreen() {
       ),
     [filtered],
   );
+  const clusterPlants = clusterIds
+    .map((id) => filtered.find((plant) => plant.id === id))
+    .filter((plant): plant is (typeof filtered)[number] => Boolean(plant));
   const selected = filtered.find((plant) => plant.id === selectedId) ?? null;
   const selectedMeters =
     selected && location ? closestMeters(location, selected.locations) : undefined;
@@ -65,9 +81,16 @@ export default function MapScreen() {
       <PlantMap
         pins={pins}
         userLocation={location}
+        chrome={chrome}
         onSelect={(id) => {
+          setClusterIds([]);
           setSelectedId(id);
           setSheetOpen(true);
+        }}
+        onCluster={(ids) => {
+          setShowList(false);
+          setShowFilters(false);
+          setClusterIds(ids);
         }}
         selectedId={selectedId}
         height={areaHeight || 480}
@@ -75,7 +98,7 @@ export default function MapScreen() {
           if (!available) setShowList(true);
         }}
       />
-      <View style={styles.top} pointerEvents="box-none">
+      <View style={[styles.top, { top: chrome.titleTop }]} pointerEvents="box-none">
         <View style={styles.titleChip}>
           <AppText kind="title1">Map</AppText>
         </View>
@@ -88,7 +111,7 @@ export default function MapScreen() {
           style={styles.center}
         />
       </View>
-      <View style={styles.tools} pointerEvents="box-none">
+      <View style={[styles.tools, { top: chrome.toolsTop }]} pointerEvents="box-none">
         <Pressable accessibilityRole="button" onPress={() => setShowList((value) => !value)} style={styles.tool}>
           <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
             {showList ? "Hide list" : "Show list"}
@@ -105,12 +128,12 @@ export default function MapScreen() {
         </Pressable>
       </View>
       {message ? (
-        <View style={styles.message}>
+        <View style={[styles.message, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <AppText>{message}</AppText>
         </View>
       ) : null}
       {showFilters ? (
-        <View style={styles.panel}>
+        <View style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
             <AppButton label="Show every plant" href="/map" tone="text" />
@@ -118,12 +141,63 @@ export default function MapScreen() {
         </View>
       ) : null}
       {showList ? (
-        <View style={styles.listPanel}>
-          {rows.length === 0 ? (
-            <AppText>No plants match.</AppText>
-          ) : (
-            rows.map(({ plant, meters }) => <PlantRow key={plant.id} plant={plant} meters={meters} />)
-          )}
+        <View style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
+          <View style={styles.listHeader}>
+            <AppText kind="title3" accessibilityRole="header">
+              Plants on the map
+            </AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close plant list"
+              onPress={() => setShowList(false)}
+              style={styles.close}
+            >
+              <AppText kind="button">Close</AppText>
+            </Pressable>
+          </View>
+          <ScrollView style={styles.listScroll} contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}>
+            {rows.length === 0 ? (
+              <AppText>No plants match.</AppText>
+            ) : (
+              rows.map(({ plant, meters }) => <PlantRow key={plant.id} plant={plant} meters={meters} />)
+            )}
+          </ScrollView>
+        </View>
+      ) : null}
+      {clusterPlants.length > 0 ? (
+        <View style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
+          <View style={styles.listHeader}>
+            <View style={styles.grow}>
+              <AppText kind="title3" accessibilityRole="header">
+                {clusterPlants.length} plants in this spot
+              </AppText>
+              <AppText kind="caption" color={theme.colors.inkMuted}>
+                They are too close to show as separate pins.
+              </AppText>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close plant list"
+              onPress={() => setClusterIds([])}
+              style={styles.close}
+            >
+              <AppText kind="button">Close</AppText>
+            </Pressable>
+          </View>
+          <ScrollView style={styles.listScroll} contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}>
+            {clusterPlants.map((plant) => (
+              <PlantRow
+                key={plant.id}
+                plant={plant}
+                meters={location ? closestMeters(location, plant.locations) : undefined}
+                onPress={() => {
+                  setClusterIds([]);
+                  setSelectedId(plant.id);
+                  setSheetOpen(true);
+                }}
+              />
+            ))}
+          </ScrollView>
         </View>
       ) : null}
       {selected && sheetOpen ? (
@@ -159,6 +233,7 @@ export default function MapScreen() {
                 <PlantImage
                   file={selected.photos[0].file}
                   thumb
+                  width={72}
                   height={72}
                   label={`${selected.commonName}, ${selected.photos[0].caption}`}
                 />
@@ -271,13 +346,35 @@ const styles = StyleSheet.create({
     padding: theme.space.md,
     maxHeight: "50%",
   },
-  listPanel: {
+  listSheet: {
     position: "absolute",
-    left: 12,
-    right: 12,
-    bottom: 12,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    top: "34%",
+    backgroundColor: theme.colors.surface,
+    borderTopLeftRadius: theme.radius.xl,
+    borderTopRightRadius: theme.radius.xl,
+    zIndex: 8,
+    ...theme.shadow.card,
+    elevation: 12,
+  },
+  listHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: theme.space.sm,
-    maxHeight: "46%",
+    paddingHorizontal: theme.space.md,
+    paddingTop: theme.space.md,
+    paddingBottom: theme.space.sm,
+  },
+  listScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  listContent: {
+    paddingHorizontal: theme.space.md,
+    gap: theme.space.sm,
   },
   sheet: {
     position: "absolute",

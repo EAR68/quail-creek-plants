@@ -14,12 +14,14 @@ export function PlantImage({
   thumb = false,
   label,
   height,
+  width,
   decorative = false,
 }: {
   file: string;
   thumb?: boolean;
   label: string;
   height?: number;
+  width?: number;
   decorative?: boolean;
 }) {
   const asset = photoAssets[file];
@@ -38,8 +40,8 @@ export function PlantImage({
   return (
     <Image
       source={thumb ? asset.thumb : asset.full}
-      style={[styles.image, height ? { height } : null]}
-      contentFit="contain"
+      style={[styles.image, height ? { height, width: width ?? "100%" } : null]}
+      contentFit={thumb ? "cover" : "contain"}
       accessible={!decorative}
       accessibilityLabel={decorative ? undefined : label}
       accessibilityRole={decorative ? undefined : "image"}

@@ -5,6 +5,7 @@ import WebView, { type WebViewMessageEvent } from "react-native-webview";
 export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
   setSelected: (id: string | null) => void;
+  setChrome: (chrome: Record<string, number>) => void;
 };
 
 type MapWebView = {
@@ -32,6 +33,10 @@ export const MapCanvas = forwardRef<
       webRef.current?.injectJavaScript(
         `window.setSelected && window.setSelected(${value}); true;`,
       );
+    },
+    setChrome(chrome: Record<string, number>) {
+      const value = JSON.stringify(chrome);
+      webRef.current?.injectJavaScript(`window.setChrome && window.setChrome(${value}); true;`);
     },
   }));
 

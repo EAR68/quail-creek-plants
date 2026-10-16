@@ -1,8 +1,10 @@
 import { useRef, useState, type ComponentRef } from "react";
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   View,
   type NativeScrollEvent,
@@ -208,7 +210,16 @@ function FullSizeViewer({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={close}>
       <GestureHandlerRootView style={styles.viewer}>
-        <View style={[styles.viewerHeader, { paddingTop: insets.top + theme.space.sm }]}>
+        <View
+          style={[
+            styles.viewerHeader,
+            {
+              paddingTop:
+                Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0) +
+                theme.space.sm,
+            },
+          ]}
+        >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close full size photo"

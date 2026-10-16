@@ -1,3 +1,5 @@
+import { clusterTapPlan } from "@/components/clusterTap";
+
 export type MapPinInput = {
   id: string;
   name: string;
@@ -25,7 +27,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
     html, body, #map { margin: 0; height: 100%; background: #E7D3B0; }
     body { position: relative; }
     .maplibregl-ctrl-attrib { font-size: 14px !important; }
-    .maplibregl-ctrl-top-right { top: 88px; right: 8px; }
+    .maplibregl-ctrl-top-right { top: 88px; right: 8px; z-index: 3; }
     .maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; }
     .maplibregl-ctrl-group button {
       width: 48px !important;
@@ -161,6 +163,31 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         });
         return Object.keys(groups).map(function (key) { return groups[key]; });
       }
+      const clusterTapPlan = ${clusterTapPlan.toString()};
+      window.__chrome = { statusBottom: 0, titleTop: 12, toolsTop: 84, toolsHeight: 104, zoomTop: 88, rightInset: 8 };
+      window.setChrome = function (chrome) {
+        if (!chrome) return;
+        window.__chrome = chrome;
+        const ctrl = document.querySelector(".maplibregl-ctrl-top-right");
+        if (ctrl) {
+          if (chrome.zoomTop != null) ctrl.style.top = chrome.zoomTop + "px";
+          if (chrome.rightInset != null) ctrl.style.right = chrome.rightInset + "px";
+        }
+        requestAnimationFrame(keepLabelsOnScreen);
+      };
+      function bindPress(el, fn) {
+        function run(event) {
+          if (event && event.stopPropagation) event.stopPropagation();
+          if (event && event.type !== "click" && event.preventDefault) event.preventDefault();
+          const now = Date.now();
+          if (el._pressedAt && now - el._pressedAt < 450) return;
+          el._pressedAt = now;
+          fn();
+        }
+        el.addEventListener("click", run);
+        el.addEventListener("touchend", run, { passive: false });
+        el.addEventListener("touchstart", function (event) { event.stopPropagation(); }, { passive: true });
+      }
       function rectsOverlap(a, b, pad) {
         const gap = pad || 0;
         return !(a.right + gap <= b.left || a.left - gap >= b.right || a.bottom + gap <= b.top || a.top - gap >= b.bottom);
@@ -171,10 +198,18 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           const rect = el.getBoundingClientRect();
           if (rect.width > 0 && rect.height > 0) obstacles.push(rect);
         });
+        const chrome = window.__chrome || {};
+        const statusBottom = chrome.statusBottom || 0;
+        const titleTop = chrome.titleTop || 12;
+        const toolsTop = chrome.toolsTop || 84;
+        const toolsHeight = chrome.toolsHeight || 104;
+        if (statusBottom > 0) {
+          obstacles.push({ left: mapRect.left, top: mapRect.top, right: mapRect.right, bottom: mapRect.top + statusBottom });
+        }
         obstacles.push(
-          { left: mapRect.left, top: mapRect.top, right: mapRect.left + 150, bottom: mapRect.top + 76 },
-          { left: mapRect.right - 220, top: mapRect.top, right: mapRect.right, bottom: mapRect.top + 76 },
-          { left: mapRect.left, top: mapRect.top + 76, right: mapRect.left + 168, bottom: mapRect.top + 210 },
+          { left: mapRect.left, top: mapRect.top + titleTop, right: mapRect.left + 160, bottom: mapRect.top + titleTop + 64 },
+          { left: mapRect.right - 230, top: mapRect.top + titleTop, right: mapRect.right, bottom: mapRect.top + titleTop + 64 },
+          { left: mapRect.left, top: mapRect.top + toolsTop, right: mapRect.left + 168, bottom: mapRect.top + toolsTop + toolsHeight },
           { left: mapRect.left, top: mapRect.bottom - 64, right: mapRect.right, bottom: mapRect.bottom }
         );
         return obstacles;
@@ -319,7 +354,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         button.className = "pin";
         button.textContent = pin.glyph || String(pin.number);
         button.setAttribute("aria-label", pin.name);
-        button.addEventListener("click", function () {
+        bindPress(button, function () {
           post({ type: "select", id: pin.id });
         });
         const label = document.createElement("div");
@@ -356,22 +391,37 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           "aria-label",
           group.length + " plants close together. " + group.map(function (item) { return item.pin.name; }).join(", ")
         );
-        button.addEventListener("click", function () {
-          const zoom = map.getZoom();
+        bindPress(button, function () {
           let closest = Infinity;
+          let farthest = 0;
           for (let i = 0; i < group.length; i++) {
             for (let j = i + 1; j < group.length; j++) {
               const dx = group[i].x - group[j].x;
               const dy = group[i].y - group[j].y;
               const dist = Math.sqrt(dx * dx + dy * dy);
               if (dist < closest) closest = dist;
+              if (dist > farthest) farthest = dist;
             }
           }
-          const needed = closest > 1 ? zoom + Math.log(CLUSTER_PX / closest) / Math.LN2 + 0.4 : STREET_ZOOM;
-          const target = Math.min(19, Math.max(zoom + 1, Math.min(needed, STREET_ZOOM)));
+          const plan = clusterTapPlan({
+            zoom: map.getZoom(),
+            maxZoom: map.getMaxZoom(),
+            streetZoom: STREET_ZOOM,
+            closestPx: closest,
+            farthestPx: farthest,
+            clusterPx: CLUSTER_PX
+          });
+          if (!plan || plan.action === "list") {
+            const ids = [];
+            group.forEach(function (item) {
+              if (ids.indexOf(item.pin.id) < 0) ids.push(item.pin.id);
+            });
+            post({ type: "cluster", ids: ids });
+            return;
+          }
           map.easeTo({
             center: [lon, lat],
-            zoom: target,
+            zoom: plan.zoom,
             padding: { top: 120, bottom: 180, left: 72, right: 72 }
           });
         });
@@ -408,6 +458,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         renderMarkers();
       };
       map.on("moveend", renderMarkers);
+      map.on("zoomend", renderMarkers);
       let announced = false;
       let didFit = false;
       function fit() {
