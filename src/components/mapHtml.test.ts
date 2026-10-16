@@ -33,6 +33,12 @@ describe("map html", () => {
     expect(html).toContain("touchend");
     expect(html).toContain('type: "cluster"');
     expect(html).toContain("setChrome");
+    expect(html).toContain("markerScreenPoint");
+    expect(html).toContain('map.on("move", anchorMarkers)');
+    expect(html).toContain("position: absolute");
+    expect(html).toContain("will-change: auto");
+    expect(html).not.toContain("position: relative; width: 48px");
+    expect(html).not.toContain("new maplibregl.Marker");
     expect(html).not.toContain(": number");
   });
 });

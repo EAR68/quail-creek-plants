@@ -1,4 +1,5 @@
 import { clusterTapPlan } from "@/components/clusterTap";
+import { markerScreenPoint } from "@/components/markerAnchor";
 
 export type MapPinInput = {
   id: string;
@@ -34,7 +35,8 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       height: 48px !important;
       font: 700 16px/48px sans-serif !important;
     }
-    .pin-wrap { position: relative; width: 48px; height: 48px; overflow: visible; }
+    .maplibregl-marker { position: absolute !important; will-change: auto !important; }
+    .pin-wrap { position: absolute; width: 48px; height: 48px; overflow: visible; margin: 0; will-change: auto; }
     .pin-wrap.selected { width: 60px; height: 60px; z-index: 5; }
     button.pin, button.cluster {
       box-sizing: border-box;
@@ -164,6 +166,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         return Object.keys(groups).map(function (key) { return groups[key]; });
       }
       const clusterTapPlan = ${clusterTapPlan.toString()};
+      const markerScreenPoint = ${markerScreenPoint.toString()};
       window.__chrome = { statusBottom: 0, titleTop: 12, toolsTop: 84, toolsHeight: 104, zoomTop: 88, rightInset: 8 };
       window.setChrome = function (chrome) {
         if (!chrome) return;
@@ -309,6 +312,39 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         });
         return placed;
       }
+      function placeMarker(marker) {
+        let point;
+        try {
+          point = map.project([marker.lng, marker.lat]);
+        } catch (err) {
+          return;
+        }
+        const screen = markerScreenPoint(point.x, point.y, marker.offsetX, marker.offsetY);
+        marker.el.style.left = screen.x + "px";
+        marker.el.style.top = screen.y + "px";
+      }
+      function anchorMarkers() {
+        markerObjs.forEach(placeMarker);
+        if (window.userMarker) placeMarker(window.userMarker);
+      }
+      function mountMarker(el, lng, lat, offsetX, offsetY) {
+        el.style.position = "absolute";
+        el.style.willChange = "auto";
+        el.style.transform = "translate(-50%, -50%)";
+        const marker = {
+          el: el,
+          lng: lng,
+          lat: lat,
+          offsetX: offsetX || 0,
+          offsetY: offsetY || 0,
+          remove: function () {
+            if (el.parentNode) el.parentNode.removeChild(el);
+          }
+        };
+        map.getCanvasContainer().appendChild(el);
+        placeMarker(marker);
+        return marker;
+      }
       function renderMarkers() {
         markerObjs.forEach(function (marker) { marker.remove(); });
         markerObjs = [];
@@ -362,14 +398,14 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         label.textContent = pin.name;
         wrap.appendChild(button);
         wrap.appendChild(label);
-        const marker = new maplibregl.Marker({
-          element: wrap,
-          anchor: "center",
-          offset: offset || [0, 0]
-        })
-          .setLngLat([pin.longitude, pin.latitude])
-          .addTo(map);
-        if (pin.id === selectedId) marker.getElement().style.zIndex = "5";
+        const marker = mountMarker(
+          wrap,
+          pin.longitude,
+          pin.latitude,
+          offset ? offset[0] : 0,
+          offset ? offset[1] : 0
+        );
+        if (pin.id === selectedId) marker.el.style.zIndex = "5";
         markerObjs.push(marker);
       }
       function addCluster(group) {
@@ -426,9 +462,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           });
         });
         wrap.appendChild(button);
-        markerObjs.push(
-          new maplibregl.Marker({ element: wrap, anchor: "center" }).setLngLat([lon, lat]).addTo(map)
-        );
+        markerObjs.push(mountMarker(wrap, lon, lat, 0, 0));
       }
       window.setUserLocation = function (lat, lon) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
@@ -436,9 +470,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         const dot = document.createElement("div");
         dot.setAttribute("aria-label", "Your location");
         dot.style.cssText = "width:22px;height:22px;border-radius:11px;background:#1D4E89;border:3px solid #FFFFFF;box-shadow:0 0 0 2px #1D4E89";
-        window.userMarker = new maplibregl.Marker({ element: dot })
-          .setLngLat([lon, lat])
-          .addTo(map);
+        window.userMarker = mountMarker(dot, lon, lat, 0, 0);
         map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
       };
       window.setSelected = function (id) {
@@ -457,6 +489,8 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         }
         renderMarkers();
       };
+      map.on("move", anchorMarkers);
+      map.on("resize", anchorMarkers);
       map.on("moveend", renderMarkers);
       map.on("zoomend", renderMarkers);
       let announced = false;

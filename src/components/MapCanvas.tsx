@@ -2,6 +2,8 @@ import { createElement, forwardRef, useImperativeHandle, useRef, type ComponentT
 import { StyleSheet } from "react-native";
 import WebView, { type WebViewMessageEvent } from "react-native-webview";
 
+import { mapWebViewLayerType } from "@/components/markerAnchor";
+
 export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
   setSelected: (id: string | null) => void;
@@ -45,7 +47,10 @@ export const MapCanvas = forwardRef<
     ref: webRef,
     style: styles.web,
     source: { html, baseUrl: "https://localhost" },
-    androidLayerType: "hardware",
+    // A hardware layer caches this WebView's DOM. Street tiles are WebGL and keep
+    // drawing during a drag, but the pin layer does not, so pins stay on screen
+    // while the map slides under them.
+    androidLayerType: mapWebViewLayerType,
     originWhitelist: ["*"],
     onMessage: (event: WebViewMessageEvent) => onMessage(event.nativeEvent.data),
     onError,
