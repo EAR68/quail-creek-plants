@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+
+import { buildMapHtml } from "@/components/mapHtml";
+
+describe("map html", () => {
+  it("uses OpenFreeMap and names OpenStreetMap, with no API key", () => {
+    const html = buildMapHtml([
+      {
+        id: "ocotillo",
+        name: "Ocotillo <script>",
+        number: 1,
+        latitude: 31.89,
+        longitude: -110.94,
+        color: "#23402C",
+      },
+    ]);
+    expect(html).toContain("tiles.openfreemap.org");
+    expect(html).toContain("maplibre");
+    expect(html).not.toContain("tile.openstreetmap.org");
+    expect(html).not.toMatch(/api[_-]?key/i);
+    expect(html).not.toContain("Ocotillo <script>");
+    expect(html).toContain("\\u003cscript>");
+    expect(html).toContain("ocotillo");
+  });
+});

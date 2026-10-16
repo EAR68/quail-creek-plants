@@ -1,0 +1,117 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
+import { AppText } from "@/components/ui";
+import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import { colors } from "@/theme/colors";
+
+type LatLon = { latitude: number; longitude: number };
+
+export function PlantMap({
+  pins,
+  userLocation,
+  onSelect,
+  height = 360,
+  fill = false,
+  selectedId = null,
+  onAvailability,
+}: {
+  pins: MapPinInput[];
+  userLocation?: LatLon | null;
+  onSelect?: (id: string) => void;
+  height?: number;
+  fill?: boolean;
+  selectedId?: string | null;
+  onAvailability?: (available: boolean) => void;
+}) {
+  const mapRef = useRef<MapCanvasHandle>(null);
+  const html = useMemo(() => buildMapHtml(pins), [pins]);
+  const [status, setStatus] = useState({ token: html, ready: false, failed: false });
+  if (status.token !== html) {
+    setStatus({ token: html, ready: false, failed: false });
+  }
+  const ready = status.ready;
+  const failed = status.failed;
+
+  useEffect(() => {
+    if (!ready || !userLocation) return;
+    mapRef.current?.setUserLocation(userLocation.latitude, userLocation.longitude);
+  }, [ready, userLocation]);
+
+  useEffect(() => {
+    if (!ready) return;
+    mapRef.current?.setSelected(selectedId);
+  }, [ready, selectedId]);
+
+  useEffect(() => {
+    if (failed) onAvailability?.(false);
+    else if (ready) onAvailability?.(true);
+  }, [failed, onAvailability, ready]);
+
+  function onMessage(raw: string) {
+    try {
+      const message = JSON.parse(raw) as { type?: string; id?: string; reason?: string };
+      if (message.type === "ready") setStatus((current) => ({ ...current, ready: true }));
+      if (message.type === "error" && message.reason === "library") {
+        setStatus((current) => ({ ...current, failed: true }));
+      }
+      if (message.type === "select" && message.id) onSelect?.(message.id);
+    } catch {
+      // Ignore messages that are not from our map page.
+    }
+  }
+
+  if (pins.length === 0) {
+    return (
+      <View style={styles.fallback}>
+        <AppText>No saved spot for this plant yet.</AppText>
+      </View>
+    );
+  }
+
+  if (failed) {
+    return (
+      <View style={[styles.fallback, { minHeight: Math.min(height, 220) }]}>
+        <AppText accessibilityRole="header" kind="heading">
+          Map unavailable
+        </AppText>
+        <AppText>
+          The street map needs an internet connection. The places listed on this page are saved on
+          your phone and still work.
+        </AppText>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.frame, fill ? styles.fill : { height }]} accessibilityLabel="Map of plant places">
+      <MapCanvas
+        ref={mapRef}
+        html={html}
+        onMessage={onMessage}
+        onError={() => setStatus((current) => ({ ...current, failed: true }))}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  frame: {
+    overflow: "hidden",
+    backgroundColor: colors.sandDeep,
+  },
+  fill: {
+    flex: 1,
+    minHeight: 480,
+  },
+  fallback: {
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    backgroundColor: colors.card,
+    padding: 16,
+    gap: 8,
+    justifyContent: "center",
+  },
+});
