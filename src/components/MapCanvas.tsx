@@ -39,7 +39,8 @@ export const MapCanvas = forwardRef<
   const webViewProps = {
     ref: webRef,
     style: styles.web,
-    source: { html },
+    source: { html, baseUrl: "https://localhost" },
+    androidLayerType: "hardware",
     originWhitelist: ["*"],
     onMessage: (event: WebViewMessageEvent) => onMessage(event.nativeEvent.data),
     onError,

@@ -77,7 +77,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
 <body>
   <div id="map" role="region" aria-label="Map of plants"></div>
   <p style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:700 16px/1.3 sans-serif;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
-  <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp.js"></script>
   <script>
     const data = ${payload};
     function post(message) {
@@ -91,6 +91,11 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
     if (!window.maplibregl) {
       fail("library");
     } else {
+      var workerBlob = new Blob(
+        ["importScripts('https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp-worker.js');"],
+        { type: "text/javascript" }
+      );
+      maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
       const map = new maplibregl.Map({
         container: "map",
         style: "https://tiles.openfreemap.org/styles/liberty",
@@ -260,7 +265,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           map.resize();
           if (!bounds.isEmpty()) {
             map.fitBounds(bounds, {
-              padding: { top: 120, bottom: 80, left: 36, right: 36 },
+              padding: { top: 140, bottom: 120, left: 72, right: 72 },
               maxZoom: 17,
               duration: 0
             });

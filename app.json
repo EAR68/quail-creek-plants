@@ -40,7 +40,11 @@
         {
           "locationWhenInUsePermission": "Shows where you are on the plant map. You can say no. The app works without your location, and it stays on your phone."
         }
-      ]
+      ],
+      "expo-font",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

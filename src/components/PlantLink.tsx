@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { PlantImage } from "@/components/PlantImage";
 import { AppText, Badge } from "@/components/ui";
+import { categoryChipLabel } from "@/data/filters";
 import type { PlantView } from "@/data/types";
 import { colors } from "@/theme/colors";
 
@@ -21,7 +22,7 @@ export function PlantLink({
   const label = [
     number ? `Number ${number}` : "",
     plant.commonName,
-    plant.category,
+    plant.category ? categoryChipLabel(plant.category) : "",
     plant.nativeLabel,
     detail ?? "",
     "Open plant details",
@@ -64,7 +65,7 @@ export function PlantLink({
             {plant.commonName}
           </AppText>
           <View style={styles.badges}>
-            {plant.category ? <Badge label={plant.category} tone="sand" /> : null}
+            {plant.category ? <Badge label={categoryChipLabel(plant.category)} tone="sand" /> : null}
             <Badge label={plant.nativeLabel} tone={plant.native ? "sage" : "terracotta"} />
           </View>
           {detail ? <AppText>{detail}</AppText> : null}

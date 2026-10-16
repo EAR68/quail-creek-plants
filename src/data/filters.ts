@@ -101,7 +101,7 @@ export function familyChipLabel(family: string): string {
 }
 
 export function categoryChipLabel(category: string): string {
-  if (category === "Cactus/Succulent") return "Cacti";
+  if (category === "Cactus/Succulent") return "Cacti & Succulents";
   if (category === "Tree") return "Trees";
   if (category === "Shrub") return "Shrubs";
   if (category === "Wildflower/Ornamental") return "Wildflowers";

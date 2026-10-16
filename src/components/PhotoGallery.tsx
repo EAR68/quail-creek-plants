@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import {
   Modal,
   Pressable,
@@ -7,9 +7,9 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type ScrollViewInstance,
 } from "react-native";
-import { GestureDetector, GestureHandlerRootView, usePinchGesture } from "react-native-gesture-handler";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
+import { runOnJS, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PlantImage, isPlaceholderPhoto } from "@/components/PlantImage";
@@ -26,7 +26,7 @@ export function PhotoGallery({
   photos: PlantPhoto[];
   plantName: string;
 }) {
-  const scroller = useRef<ScrollViewInstance>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const frameWidth = useRef(320);
   const [width, setWidth] = useState(320);
   const [index, setIndex] = useState(0);
@@ -177,32 +177,31 @@ function FullSizeViewer({
 }) {
   const insets = useSafeAreaInsets();
   const [scale, setScale] = useState(1);
-  const scaleRef = useRef(1);
-  const pinchStart = useRef(1);
+  const scaleShared = useSharedValue(1);
+  const pinchStart = useSharedValue(1);
   const [frame, setFrame] = useState({ width: 320, height: 420 });
-
-  const pinch = usePinchGesture({
-    runOnJS: true,
-    onBegin: () => {
-      pinchStart.current = scaleRef.current;
-    },
-    onUpdate: (event) => {
-      applyScale(pinchStart.current * event.scale);
-    },
-    onFinalize: () => {
-      pinchStart.current = scaleRef.current;
-    },
-  });
 
   function applyScale(next: number) {
     const clamped = Math.min(4, Math.max(1, next));
-    scaleRef.current = clamped;
+    scaleShared.value = clamped;
     setScale(clamped);
   }
 
+  const pinch = Gesture.Pinch()
+    .onBegin(() => {
+      pinchStart.value = scaleShared.value;
+    })
+    .onUpdate((event) => {
+      const next = Math.min(4, Math.max(1, pinchStart.value * event.scale));
+      scaleShared.value = next;
+      runOnJS(setScale)(next);
+    })
+    .onFinalize(() => {
+      pinchStart.value = scaleShared.value;
+    });
+
   function close() {
     applyScale(1);
-    pinchStart.current = 1;
     onClose();
   }
 
@@ -245,15 +244,12 @@ function FullSizeViewer({
           </View>
         </GestureDetector>
         <View style={[styles.viewerControls, { paddingBottom: Math.max(insets.bottom, theme.space.md) }]}>
-          <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scaleRef.current + 0.5)} />
-          <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scaleRef.current - 0.5)} />
+          <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
+          <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
           <ZoomButton
             label="Fit"
             disabled={scale <= 1.05}
-            onPress={() => {
-              pinchStart.current = 1;
-              applyScale(1);
-            }}
+            onPress={() => applyScale(1)}
           />
         </View>
       </GestureHandlerRootView>

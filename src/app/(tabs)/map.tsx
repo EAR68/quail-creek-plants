@@ -8,7 +8,7 @@ import { PlantMap } from "@/components/PlantMap";
 import { PlantRow } from "@/components/PlantRow";
 import { AppButton, AppText, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
-import { applyFilters } from "@/data/filters";
+import { applyFilters, categoryChipLabel } from "@/data/filters";
 import { closestMeters, distanceLabel } from "@/data/distance";
 import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
@@ -175,7 +175,7 @@ export default function MapScreen() {
                 {selectedMeters === undefined
                   ? "📍 Turn on location to see distance"
                   : `📍 ${distanceLabel(selectedMeters)}`}
-                {selected.category ? ` · ${selected.category}` : ""}
+                {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
               </AppText>
             </View>
           </View>

@@ -9,6 +9,7 @@ import { PlantMap } from "@/components/PlantMap";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
+import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { shortScientificName } from "@/data/text";
 import type { PlantView, SectionGroup } from "@/data/types";
@@ -73,7 +74,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
       </AppText>
       {scientific || category ? (
         <AppText kind="body" color={theme.colors.inkMuted} style={styles.italic}>
-          {[scientific, category].filter(Boolean).join(" · ")}
+          {[scientific, category ? categoryChipLabel(category) : undefined].filter(Boolean).join(" · ")}
         </AppText>
       ) : null}
       {plant.summary ? <AppText kind="bodyLarge">{plant.summary}</AppText> : null}

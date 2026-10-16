@@ -3,6 +3,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
 } from "react";
 
@@ -27,6 +28,13 @@ export const MapCanvas = forwardRef<
   }
 >(function MapCanvas({ html, onMessage }, ref) {
   const frameRef = useRef<Frame | null>(null);
+  // srcdoc documents have origin "null", while a blob worker keeps the page origin.
+  // MapLibre ignores tile messages when those origins differ, so the map never requests tiles.
+  const url = useMemo(
+    () => URL.createObjectURL(new Blob([html], { type: "text/html" })),
+    [html],
+  );
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
 
   useImperativeHandle(ref, () => ({
     setUserLocation(latitude: number, longitude: number) {
@@ -53,7 +61,7 @@ export const MapCanvas = forwardRef<
     "iframe" as never,
     {
       title: "Map of plants around Quail Creek",
-      srcDoc: html,
+      src: url,
       style: { border: 0, width: "100%", height: "100%", backgroundColor: "#E7D3B0" },
       ref: (node: Frame | null) => {
         frameRef.current = node;

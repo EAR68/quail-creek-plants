@@ -21,6 +21,8 @@ describe("map html", () => {
     expect(html).not.toContain("Ocotillo <script>");
     expect(html).toContain("\\u003cscript>");
     expect(html).toContain("ocotillo");
+    expect(html).toContain("importScripts");
+    expect(html).toContain("maplibre-gl-csp-worker.js");
     expect(html).toContain("preserveDrawingBuffer");
     expect(html).toContain("button.cluster");
   });

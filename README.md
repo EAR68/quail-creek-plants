@@ -15,7 +15,7 @@ You only need your phone. You do not install anything on a computer. You do not 
 1. Install **Expo Go**. It is free.
    - iPhone: open the App Store, search for Expo Go, and install it.
    - Android: open the Play Store, search for Expo Go, and install it.
-2. If you already have Expo Go, open the store and update it.
+2. If you already have Expo Go, open the store and update it. This app matches the Expo Go that is in the phone stores right now.
 3. Open the preview link you were sent. It is a free tunnel link, so the phone does not have to be on a special Wi-Fi.
    - iPhone: point the Camera at the QR code and tap the banner. Or paste the link into Expo Go.
    - Android: open Expo Go, tap Enter URL, and paste the link.
