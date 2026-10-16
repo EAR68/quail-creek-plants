@@ -27,6 +27,8 @@ describe("map html", () => {
     expect(html).toContain("button.cluster");
     expect(html).toContain("STREET_ZOOM = 17");
     expect(html).toContain("box-shadow: 0 0 0 5px #A3402A");
-    expect(html).toContain("label-left");
+    expect(html).toContain("-webkit-line-clamp: 2");
+    expect(html).toContain("pos-left");
+    expect(html).toContain("maplibregl-ctrl-top-right");
   });
 });

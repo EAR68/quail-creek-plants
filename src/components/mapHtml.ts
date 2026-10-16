@@ -62,9 +62,6 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
     .pin-label {
       display: none;
       position: absolute;
-      top: calc(100% + 4px);
-      left: 50%;
-      transform: translateX(-50%);
       background: #FFFFFF;
       color: #1F1A17;
       font: 600 16px/22px sans-serif;
@@ -73,26 +70,24 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       max-width: 168px;
       text-align: center;
       white-space: normal;
+      overflow: hidden;
       box-shadow: 0 1px 4px rgba(0,0,0,.2);
     }
-    .pin-wrap.show-label .pin-label { display: block; }
-    .pin-wrap.selected .pin-label {
-      top: 50%;
-      left: calc(100% + 8px);
-      right: auto;
-      transform: translateY(-50%);
-      white-space: nowrap;
-      max-width: 220px;
+    .pin-wrap.show-label .pin-label {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      max-height: 48px;
     }
-    .pin-wrap.selected.label-left .pin-label {
-      left: auto;
-      right: calc(100% + 8px);
-    }
+    .pin-label.pos-below { top: calc(100% + 6px); left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
+    .pin-label.pos-above { top: auto; bottom: calc(100% + 6px); left: 50%; right: auto; transform: translateX(-50%); }
+    .pin-label.pos-right { top: 50%; left: calc(100% + 8px); right: auto; bottom: auto; transform: translateY(-50%); }
+    .pin-label.pos-left { top: 50%; left: auto; right: calc(100% + 8px); bottom: auto; transform: translateY(-50%); }
   </style>
 </head>
 <body>
   <div id="map" role="region" aria-label="Map of plants"></div>
-  <p style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:700 16px/1.3 sans-serif;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
+  <p class="map-credit" style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:700 16px/1.3 sans-serif;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
   <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp.js"></script>
   <script>
     const data = ${payload};
@@ -166,36 +161,71 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         });
         return Object.keys(groups).map(function (key) { return groups[key]; });
       }
+      function rectsOverlap(a, b, pad) {
+        const gap = pad || 0;
+        return !(a.right + gap <= b.left || a.left - gap >= b.right || a.bottom + gap <= b.top || a.top - gap >= b.bottom);
+      }
+      function controlObstacles(mapRect) {
+        const obstacles = [];
+        document.querySelectorAll(".maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-attrib, .map-credit").forEach(function (el) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) obstacles.push(rect);
+        });
+        obstacles.push(
+          { left: mapRect.left, top: mapRect.top, right: mapRect.left + 150, bottom: mapRect.top + 76 },
+          { left: mapRect.right - 220, top: mapRect.top, right: mapRect.right, bottom: mapRect.top + 76 },
+          { left: mapRect.left, top: mapRect.top + 76, right: mapRect.left + 168, bottom: mapRect.top + 210 },
+          { left: mapRect.left, top: mapRect.bottom - 64, right: mapRect.right, bottom: mapRect.bottom }
+        );
+        return obstacles;
+      }
+      function labelFits(rect, mapRect, obstacles, pinButtons, placed) {
+        const inside = rect.left >= mapRect.left + 4 && rect.right <= mapRect.right - 4 && rect.top >= mapRect.top + 4 && rect.bottom <= mapRect.bottom - 4 && rect.width > 8 && rect.height > 8;
+        if (!inside) return false;
+        if (obstacles.some(function (obstacle) { return rectsOverlap(rect, obstacle, 4); })) return false;
+        if (pinButtons.some(function (pin) { return rectsOverlap(rect, pin, 3); })) return false;
+        if (placed.some(function (other) { return rectsOverlap(rect, other, 2); })) return false;
+        return true;
+      }
       function keepLabelsOnScreen() {
         const mapRect = map.getContainer().getBoundingClientRect();
+        const obstacles = controlObstacles(mapRect);
+        const pinButtons = [];
+        document.querySelectorAll(".pin-wrap button").forEach(function (button) {
+          pinButtons.push(button.getBoundingClientRect());
+        });
+        const wraps = Array.prototype.slice.call(document.querySelectorAll(".pin-wrap.show-label"));
+        wraps.sort(function (a, b) {
+          return (b.classList.contains("selected") ? 1 : 0) - (a.classList.contains("selected") ? 1 : 0);
+        });
         const placed = [];
-        document.querySelectorAll(".pin-wrap.show-label").forEach(function (wrap) {
+        wraps.forEach(function (wrap) {
           const label = wrap.querySelector(".pin-label");
           if (!label) return;
-          if (wrap.classList.contains("selected")) {
-            wrap.classList.remove("label-left");
-            label.style.transform = "translateY(-50%)";
+          const selected = wrap.classList.contains("selected");
+          const positions = selected ? ["right", "left", "below", "above"] : ["below", "above", "right", "left"];
+          let chosen = "";
+          let fallback = "";
+          for (let i = 0; i < positions.length; i++) {
+            label.className = "pin-label pos-" + positions[i];
             const rect = label.getBoundingClientRect();
-            if (rect.right > mapRect.right - 8) wrap.classList.add("label-left");
-            placed.push(wrap.getBoundingClientRect());
+            const missesControl = !obstacles.some(function (obstacle) { return rectsOverlap(rect, obstacle, 4); });
+            const onScreen = rect.left >= mapRect.left + 4 && rect.right <= mapRect.right - 4 && rect.top >= mapRect.top + 4 && rect.bottom <= mapRect.bottom - 4;
+            if (onScreen && missesControl && !fallback) fallback = positions[i];
+            if (labelFits(rect, mapRect, obstacles, pinButtons, placed)) {
+              chosen = positions[i];
+              placed.push(rect);
+              break;
+            }
+          }
+          if (chosen) return;
+          if (selected && fallback) {
+            label.className = "pin-label pos-" + fallback;
+            placed.push(label.getBoundingClientRect());
             return;
           }
-          label.style.maxWidth = Math.max(96, mapRect.width - 16) + "px";
-          label.style.transform = "translateX(-50%)";
-          const rect = label.getBoundingClientRect();
-          let dx = 0;
-          if (rect.right > mapRect.right - 8) dx -= rect.right - (mapRect.right - 8);
-          if (rect.left + dx < mapRect.left + 8) dx += (mapRect.left + 8) - (rect.left + dx);
-          label.style.transform = "translateX(calc(-50% + " + dx + "px))";
-          const next = label.getBoundingClientRect();
-          const hits = placed.some(function (other) {
-            return !(next.right < other.left || next.left > other.right || next.bottom < other.top || next.top > other.bottom);
-          });
-          if (hits) {
-            wrap.classList.remove("show-label");
-          } else {
-            placed.push(next);
-          }
+          wrap.classList.remove("show-label");
+          label.className = "pin-label";
         });
       }
       function spreadOverlaps(items) {
