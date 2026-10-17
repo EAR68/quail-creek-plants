@@ -185,14 +185,17 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           const style = map.getStyle();
           if (!style || !style.layers || !style.layers.length) return;
           window.__numericFiltersApplied = true;
+          let rewritten = 0;
           style.layers.forEach(function (layer) {
             if (!layer || !layer.id || !layer.filter) return;
             try {
               map.setFilter(layer.id, numericFilter(layer.filter));
+              rewritten += 1;
             } catch (err) {
               report(err && err.message ? err.message : err);
             }
           });
+          post({ type: "log", level: "info", message: "style.load setFilter done " + rewritten });
         } catch (err) {
           report(err && err.message ? err.message : err);
         }
@@ -224,32 +227,46 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       function applyPadding(chrome) {
         const pad = mapPadding(chrome || window.__chrome || {});
         map.setPadding(pad);
+        const text = "padding-applied top=" + pad.top + " left=" + pad.left + " right=" + pad.right + " bottom=" + pad.bottom;
+        if (text !== window.__padLog) {
+          window.__padLog = text;
+          post({ type: "log", level: "info", message: text });
+        }
         return pad;
       }
       function cameraPadding() {
         return applyPadding(window.__chrome);
       }
-      function easeCamera(options) {
+      function noteCamera(reason, options) {
+        let text = "camera " + reason;
+        if (options && options.zoom != null) text += " zoom=" + options.zoom;
+        if (options && options.maxZoom != null) text += " maxZoom=" + options.maxZoom;
+        post({ type: "log", level: "info", message: text });
+      }
+      function easeCamera(options, reason) {
         const padding = cameraPadding();
         const next = {};
         for (const key in options) next[key] = options[key];
         next.padding = padding;
+        noteCamera(reason, next);
         map.easeTo(next);
       }
-      function flyCamera(options) {
+      function flyCamera(options, reason) {
         const padding = cameraPadding();
         const next = {};
         for (const key in options) next[key] = options[key];
         next.padding = padding;
+        noteCamera(reason, next);
         map.flyTo(next);
       }
-      function fitCamera(target, options) {
+      function fitCamera(target, options, reason) {
         cameraPadding();
         const next = { duration: 0, linear: true };
         if (options) {
           if (options.maxZoom != null) next.maxZoom = options.maxZoom;
           if (options.duration != null) next.duration = options.duration;
         }
+        noteCamera(reason, next);
         map.fitBounds(target, next);
       }
       function metersBetween(a, b) {
@@ -267,7 +284,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         data.pins.forEach(function (item) {
           if (metersBetween(pin, item) <= 160) box.extend([item.longitude, item.latitude]);
         });
-        fitCamera(box, { maxZoom: STREET_ZOOM, duration: 450 });
+        fitCamera(box, { maxZoom: STREET_ZOOM, duration: 450 }, "see-where");
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
@@ -291,7 +308,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             const size = map.getContainer().getBoundingClientRect();
             const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
             const hidden = point.y > size.height - pad.bottom || point.y < pad.top || point.x < pad.left || point.x > size.width - pad.right;
-            if (hidden) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 });
+            if (hidden) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 }, "selected");
             return;
           }
         }
@@ -664,15 +681,18 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           // A camera just under a whole zoom, such as 11.964 under 12, can still split.
           const ceiling = Math.min(maxZoom, MAX_ZOOM);
           if (expansionZoom > ceiling || sameCoordinates(leaves)) {
+            post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
             post({ type: "cluster", ids: ids });
             return;
           }
           const center = feature.geometry && feature.geometry.coordinates;
+          const nextZoom = Math.min(maxZoom, Math.max(expansionZoom, current + 1));
+          post({ type: "log", level: "info", message: "cluster-tap zoom " + nextZoom });
           easeCamera({
             center: center,
-            zoom: Math.min(maxZoom, Math.max(expansionZoom, current + 1)),
+            zoom: nextZoom,
             duration: 450
-          });
+          }, "cluster");
         }).catch(function (err) {
           report(err && err.message ? err.message : err);
         });
@@ -698,8 +718,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
         if (!ids.length) return;
         lastTap = now;
-        if (ids.length > 1) post({ type: "cluster", ids: ids });
-        else post({ type: "select", id: ids[0] });
+        if (ids.length > 1) {
+          post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
+          post({ type: "cluster", ids: ids });
+        } else {
+          post({ type: "log", level: "info", message: "pin-tap " + ids[0] });
+          post({ type: "select", id: ids[0] });
+        }
       }
       map.on("touchstart", function (event) {
         touchStart = event.point ? { x: event.point.x, y: event.point.y } : null;
@@ -724,7 +749,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             properties: {}
           }]
         });
-        flyCamera({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
+        flyCamera({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) }, "center-on-me");
       };
       window.setSelected = function (id, center) {
         showSelected(id);
@@ -744,7 +769,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const size = map.getContainer().getBoundingClientRect();
         const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
         const cramped = point.x < pad.left + 48 || point.x > size.width - pad.right - 48 || point.y < pad.top + 48 || point.y > size.height - pad.bottom - 48;
-        if (cramped) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 });
+        if (cramped) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 }, "selected");
       };
       map.on("error", function (event) {
         const err = event && event.error;
@@ -762,7 +787,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           map.resize();
           cameraPadding();
           if (!bounds.isEmpty()) {
-            fitCamera(bounds, { maxZoom: 17, duration: 0 });
+            fitCamera(bounds, { maxZoom: 17, duration: 0 }, "initial");
           }
           didFit = true;
         } catch (err) {
@@ -777,10 +802,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           post({ type: "ready" });
         }
       }
-      function markLoaded() {
+      function markLoaded(via) {
         if (window.__mapLoadedPosted) return;
         window.__mapLoadedPosted = true;
-        post({ type: "map-loaded" });
+        post({ type: "map-loaded", message: "map-loaded via " + via });
       }
       function announce() {
         prepareIcons().then(finishSetup).catch(function (err) {
@@ -789,12 +814,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
       }
       map.on("load", function () {
-        markLoaded();
+        markLoaded("load");
         announce();
       });
       setTimeout(function () {
         if (!map.loaded()) return;
-        markLoaded();
+        markLoaded("loaded-check");
         announce();
       }, 800);
       }

@@ -32,3 +32,11 @@ export function reduceMapTimeout(state: MapLoadState): MapLoadState {
   if (state.loaded || state.failed) return state;
   return { loaded: false, failed: true, reason: "timeout" };
 }
+
+/** Metro line for a bridge message. map-loaded is not a milestone, so it needs its own line. */
+export function mapLogLine(message: MapBridgeMessage): string {
+  if (message.type === "log" || message.type === "milestone") return message.message || message.name || "";
+  if (message.type === "map-loaded") return message.message || "map-loaded";
+  if (message.type === "error") return message.reason || "error";
+  return "";
+}

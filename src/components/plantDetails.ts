@@ -11,5 +11,6 @@ export function plantDetailsPath(id: string): Href {
 }
 
 export function openPlantDetails(id: string): void {
+  if (typeof __DEV__ !== "undefined" && __DEV__) console.warn("[map]", "more-details-press " + id);
   router.push(plantDetailsPath(id));
 }

@@ -5,7 +5,7 @@ import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
 import { AppButton, AppText } from "@/components/ui";
 import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
-import { MAP_LOAD_TIMEOUT_MS, initialMapLoad, reduceMapMessage, reduceMapTimeout, type MapBridgeMessage } from "@/components/mapStatus";
+import { MAP_LOAD_TIMEOUT_MS, initialMapLoad, mapLogLine, reduceMapMessage, reduceMapTimeout, type MapBridgeMessage } from "@/components/mapStatus";
 import { colors } from "@/theme/colors";
 
 type LatLon = { latitude: number; longitude: number };
@@ -87,12 +87,10 @@ export function PlantMap({
         id?: string;
         ids?: string[];
       };
-      if (message.type === "log" || message.type === "milestone") {
-        if (__DEV__) console.warn("[map]", message.message || message.name || "");
-        return;
-      }
+      const line = mapLogLine(message);
+      if (__DEV__ && line) console.warn("[map]", line);
+      if (message.type === "log" || message.type === "milestone") return;
       if (message.type === "map-loaded" || message.type === "error") {
-        if (__DEV__ && message.type === "error") console.warn("[map]", message.reason || "error");
         setStatus((current) => ({ ...current, ...reduceMapMessage(current, message) }));
       }
       if (message.type === "ready") setStatus((current) => ({ ...current, loaded: true }));

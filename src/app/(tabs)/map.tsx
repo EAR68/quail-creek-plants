@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -57,6 +57,10 @@ export default function MapScreen() {
   const [sheetHeight, setSheetHeight] = useState(0);
   const insets = useSafeAreaInsets();
   const sheetCover = selectedId && sheetOpen ? sheetHeight : 0;
+  useEffect(() => {
+    if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId || !sheetOpen) return;
+    console.warn("[map]", "card-open " + selectedId);
+  }, [selectedId, sheetOpen]);
   const chrome = useMemo(() => {
     const base = mapChrome(
       Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
