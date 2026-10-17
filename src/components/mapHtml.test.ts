@@ -63,6 +63,12 @@ describe("map html", () => {
     expect(html).toContain("canvas.width = 1");
     expect(html).toContain("setChrome");
     expect(html).toContain('type: "log"');
+    expect(html).toContain('type: "map-loaded"');
+    expect(html).toContain('type: "milestone"');
+    expect(html).toContain("boot-style-url");
+    expect(html).toContain('fail("webgl", true)');
+    expect(html).toContain("console.warn");
+    expect(html).toContain("icons-fallback");
     expect(html).toContain("unhandledrejection");
     expect(html).not.toContain("new maplibregl.Marker");
     expect(html).not.toContain("-webkit-line-clamp");

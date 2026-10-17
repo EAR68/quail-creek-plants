@@ -207,6 +207,10 @@ describe("map pins stay on the ground", () => {
       });
 
     const before = await readPins();
+    const milestones = await page.evaluate(
+      () => (window as unknown as { __qcMilestones?: string[] }).__qcMilestones || [],
+    );
+    expect(milestones).toContain("map-loaded");
     expect(before.map((pin) => pin.id).sort()).toEqual(["lantana", "red-bird", "yucca"]);
     const iconPixels = await page.evaluate(() => {
       const map = (window as unknown as {
@@ -778,5 +782,45 @@ describe("map pins stay on the ground", () => {
     expect(opened.zoom).toBeCloseTo(spot.zoom, 1);
     expect(opened.message?.type).toBe("cluster");
     expect([...(opened.message?.ids || [])].sort()).toEqual(["lantana", "red-bird", "yucca"]);
+  }, 40000);
+
+  it("posts a fatal error when WebGL is unavailable", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const context = await browser.newContext();
+    await context.addInitScript(() => {
+      const win = window as unknown as {
+        __posted: string[];
+        ReactNativeWebView: { postMessage: (text: string) => void };
+      };
+      win.__posted = [];
+      win.ReactNativeWebView = {
+        postMessage(text: string) {
+          win.__posted.push(text);
+        },
+      };
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type: string, attributes?: unknown) {
+        if (type === "webgl" || type === "webgl2" || type === "experimental-webgl") return null;
+        return original.call(this, type, attributes as CanvasRenderingContext2DSettings);
+      };
+    });
+    const blocked = await context.newPage();
+    await blocked.goto(url, { waitUntil: "load" });
+    await blocked.waitForFunction(
+      () => {
+        const posted = (window as unknown as { __posted?: string[] }).__posted || [];
+        return posted.some((item) => item.includes('"fatal":true') && item.includes("webgl"));
+      },
+      undefined,
+      { timeout: 30000 },
+    );
+    const posted = await blocked.evaluate(() => (window as unknown as { __posted: string[] }).__posted);
+    await context.close();
+    expect(posted.some((item) => item.includes("script-start"))).toBe(true);
+    expect(posted.some((item) => item.includes("map-loaded"))).toBe(false);
+    expect(posted.some((item) => item.includes('"reason":"webgl"') && item.includes('"fatal":true'))).toBe(true);
   }, 40000);
 });

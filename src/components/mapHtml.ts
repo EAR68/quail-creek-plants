@@ -48,16 +48,35 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
 <body>
   <div id="map" role="region" aria-label="${label}"></div>
   <p class="map-credit" style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:700 16px/1.3 sans-serif;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
+  <script>
+    window.qcPost = function (message) {
+      try {
+        if (message && (message.type === "milestone" || message.type === "map-loaded")) {
+          if (!window.__qcMilestones) window.__qcMilestones = [];
+          window.__qcMilestones.push(message.name || message.type);
+        }
+        var text = JSON.stringify(message);
+        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(text);
+        else if (window.parent) window.parent.postMessage(text, "*");
+      } catch (err) { /* The bridge can be missing while the page is parsing. */ }
+    };
+    window.onerror = function (message, source, lineno) {
+      window.qcPost({ type: "log", level: "error", message: String(message) + " (" + (source || "") + ":" + (lineno || 0) + ")" });
+    };
+    window.addEventListener("unhandledrejection", function (event) {
+      var reason = event && event.reason;
+      window.qcPost({ type: "log", level: "error", message: String(reason && reason.message ? reason.message : reason) });
+    });
+    window.qcPost({ type: "milestone", name: "script-start" });
+  </script>
   <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp.js"></script>
   <script>
     const data = ${payload};
     function post(message) {
-      const text = JSON.stringify(message);
-      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(text);
-      else if (window.parent) window.parent.postMessage(text, "*");
+      if (window.qcPost) window.qcPost(message);
     }
-    function fail(reason) {
-      post({ type: "error", reason: String(reason || "map") });
+    function fail(reason, fatal) {
+      post({ type: "error", reason: String(reason || "map"), fatal: !!fatal });
     }
     let lastLog = "";
     function report(message) {
@@ -85,8 +104,33 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       return originalConsoleError.apply(console, arguments);
     };
+    let lastWarn = "";
+    const originalConsoleWarn = console.warn;
+    console.warn = function () {
+      try {
+        const parts = [];
+        for (let i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
+        const text = parts.join(" ").slice(0, 500);
+        if (text && text !== lastWarn) {
+          lastWarn = text;
+          post({ type: "log", level: "warn", message: text });
+        }
+      } catch (err) {
+        /* Keep the original console working even if the bridge fails. */
+      }
+      return originalConsoleWarn.apply(console, arguments);
+    };
+    function webglAvailable() {
+      try {
+        const canvas = document.createElement("canvas");
+        return !!(canvas.getContext("webgl") || canvas.getContext("experimental-webgl"));
+      } catch (err) {
+        return false;
+      }
+    }
+    const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
     if (!window.maplibregl) {
-      fail("library");
+      fail("library", true);
     } else {
       var workerBlob = new Blob(
         ["importScripts('https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp-worker.js');"],
@@ -94,31 +138,47 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       );
       maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
       const numericFilter = ${numericFilter.toString()};
-      fetch("https://tiles.openfreemap.org/styles/liberty").then(function (res) {
-        if (!res.ok) throw new Error("map style");
-        return res.json();
-      }).then(function (style) {
-        if (style.layers) {
-          style.layers.forEach(function (layer) {
-            if (layer.filter) layer.filter = numericFilter(layer.filter);
-          });
+      function boot(style, buffer) {
+      let map;
+      try {
+        const options = {
+          container: "map",
+          style: style,
+          center: [-110.945, 31.893],
+          zoom: 15,
+          maxZoom: 19,
+          attributionControl: true,
+          fadeDuration: 0
+        };
+        if (buffer) {
+          options.preserveDrawingBuffer = true;
+          options.canvasContextAttributes = { antialias: false, preserveDrawingBuffer: true };
         }
-        boot(style);
-      }).catch(function (err) {
-        fail(err && err.message ? err.message : err);
-      });
-      function boot(style) {
-      const map = new maplibregl.Map({
-        container: "map",
-        style: style,
-        center: [-110.945, 31.893],
-        zoom: 15,
-        maxZoom: 19,
-        attributionControl: true,
-        fadeDuration: 0,
-        preserveDrawingBuffer: true,
-        canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true }
-      });
+        map = new maplibregl.Map(options);
+      } catch (err) {
+        const reason = err && err.message ? err.message : err;
+        report(reason);
+        if (buffer) {
+          try {
+            map = new maplibregl.Map({
+              container: "map",
+              style: style,
+              center: [-110.945, 31.893],
+              zoom: 15,
+              maxZoom: 19,
+              attributionControl: true,
+              fadeDuration: 0
+            });
+          } catch (again) {
+            fail(again && again.message ? again.message : again, true);
+            return;
+          }
+        } else {
+          fail(reason, true);
+          return;
+        }
+      }
+      post({ type: "milestone", name: "map-constructed" });
       window.__qcMap = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
       const zoomIn = document.querySelector(".maplibregl-ctrl-zoom-in");
@@ -214,55 +274,85 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       function loadIcon(kind) {
         return new Promise(function (resolve) {
-          const svg = iconSvgs[kind];
-          if (!svg) {
-            resolve(drawFallback(kind));
-            return;
+          function giveUp(reason) {
+            if (reason) report("icon " + kind + " " + reason);
+            try { resolve(drawFallback(kind)); } catch (err) { resolve(null); }
           }
-          const image = new Image();
-          image.onload = function () {
-            const canvas = document.createElement("canvas");
-            canvas.width = 64;
-            canvas.height = 64;
-            const g = canvas.getContext("2d");
-            g.clearRect(0, 0, 64, 64);
-            g.drawImage(image, 0, 0, 64, 64);
-            const pixels = g.getImageData(0, 0, 64, 64);
-            const center = (32 * 64 + 32) * 4;
-            if (pixels.data[center + 3] < 200) resolve(drawFallback(kind));
-            else resolve(pixels);
-          };
-          image.onerror = function () {
-            resolve(drawFallback(kind));
-          };
-          image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+          try {
+            const svg = iconSvgs[kind];
+            if (!svg) {
+              giveUp("");
+              return;
+            }
+            const image = new Image();
+            image.onload = function () {
+              try {
+                const canvas = document.createElement("canvas");
+                canvas.width = 64;
+                canvas.height = 64;
+                const g = canvas.getContext("2d");
+                if (!g) {
+                  giveUp("canvas");
+                  return;
+                }
+                g.clearRect(0, 0, 64, 64);
+                g.drawImage(image, 0, 0, 64, 64);
+                const pixels = g.getImageData(0, 0, 64, 64);
+                const center = (32 * 64 + 32) * 4;
+                if (pixels.data[center + 3] < 200) resolve(drawFallback(kind));
+                else resolve(pixels);
+              } catch (err) {
+                giveUp(err && err.message ? err.message : "raster");
+              }
+            };
+            image.onerror = function () {
+              giveUp("decode");
+            };
+            image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+          } catch (err) {
+            giveUp(err && err.message ? err.message : "start");
+          }
         });
       }
       const iconBitmaps = {};
       let iconsReady = null;
       function prepareIcons() {
         if (!iconsReady) {
+          post({ type: "milestone", name: "icons-start" });
           iconsReady = Promise.all(["leaf", "cactus", "flower"].map(function (kind) {
             return loadIcon(kind).then(function (pixels) {
-              iconBitmaps[kind] = pixels;
+              if (pixels) iconBitmaps[kind] = pixels;
             });
-          }));
+          })).then(function () {
+            const ready = !!(iconBitmaps.leaf && iconBitmaps.cactus && iconBitmaps.flower);
+            post({ type: "milestone", name: ready ? "icons-ready" : "icons-fallback" });
+          }).catch(function (err) {
+            report(err && err.message ? err.message : err);
+            post({ type: "milestone", name: "icons-fallback" });
+          });
         }
         return iconsReady;
       }
       function clearIcon() {
-        const canvas = document.createElement("canvas");
-        canvas.width = 1;
-        canvas.height = 1;
-        return canvas.getContext("2d").getImageData(0, 0, 1, 1);
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const g = canvas.getContext("2d");
+          if (!g) return null;
+          return g.getImageData(0, 0, 1, 1);
+        } catch (err) {
+          return null;
+        }
       }
       map.on("styleimagemissing", function (event) {
         const id = event && event.id;
         if (!id || id === "leaf" || id === "cactus" || id === "flower" || map.hasImage(id)) return;
         try {
-          map.addImage(id, clearIcon());
+          const image = clearIcon();
+          if (image) map.addImage(id, image);
         } catch (err) {
-          /* Another tile asked for the same sprite during this frame. */
+          /* A missing sprite must not stop the style from painting. */
         }
       });
       function labelLayout(overlap) {
@@ -287,10 +377,20 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let installed = false;
       function install() {
         if (installed || !map.isStyleLoaded()) return;
-        if (!iconBitmaps.leaf || !iconBitmaps.cactus || !iconBitmaps.flower) return;
+        let iconsOk = true;
         ["leaf", "cactus", "flower"].forEach(function (kind) {
-          if (!map.hasImage(kind)) map.addImage(kind, iconBitmaps[kind], { pixelRatio: 2 });
+          if (!iconBitmaps[kind]) {
+            iconsOk = false;
+            return;
+          }
+          try {
+            if (!map.hasImage(kind)) map.addImage(kind, iconBitmaps[kind], { pixelRatio: 2 });
+          } catch (err) {
+            iconsOk = false;
+            report("icon " + kind + " " + (err && err.message ? err.message : err));
+          }
         });
+        if (!iconsOk) post({ type: "milestone", name: "icons-skipped" });
         map.addSource("plants", {
           type: "geojson",
           data: { type: "FeatureCollection", features: data.pins.map(toFeature) },
@@ -338,20 +438,20 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             "circle-stroke-color": "#FFFFFF"
           }
         });
-        map.addLayer({
-          id: "pin-icon",
-          type: "symbol",
-          source: "plants",
-          filter: ["!", ["has", "point_count"]],
-          layout: {
-            "icon-image": ["get", "icon"],
-            "icon-size": 1,
-            // Street labels are placed first. Overlap stays on so the leaf
-            // or cactus is not dropped. Nearby plants cluster instead.
-            "icon-allow-overlap": true,
-            "icon-ignore-placement": true
-          }
-        });
+        if (iconsOk) {
+          map.addLayer({
+            id: "pin-icon",
+            type: "symbol",
+            source: "plants",
+            filter: ["!", ["has", "point_count"]],
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-size": 1,
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true
+            }
+          });
+        }
         map.addLayer({
           id: "pin-label",
           type: "symbol",
@@ -392,16 +492,18 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             "circle-stroke-color": "#FFFFFF"
           }
         });
-        map.addLayer({
-          id: "selected-icon",
-          type: "symbol",
-          source: "selected",
-          layout: {
-            "icon-image": ["get", "icon"],
-            "icon-size": 1.25,
-            "icon-allow-overlap": true
-          }
-        });
+        if (iconsOk) {
+          map.addLayer({
+            id: "selected-icon",
+            type: "symbol",
+            source: "selected",
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-size": 1.25,
+              "icon-allow-overlap": true
+            }
+          });
+        }
         map.addLayer({
           id: "selected-label",
           type: "symbol",
@@ -410,7 +512,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           paint: labelPaint
         });
         installed = true;
+        post({ type: "milestone", name: "sources-added" });
         ["clusters", "cluster-count", "pin-body", "pin-icon", "pin-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
           map.on("click", layer, function (event) {
             handleTap(event.point);
           });
@@ -560,7 +664,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       };
       map.on("error", function (event) {
         const err = event && event.error;
-        report(err && err.message ? err.message : "map error");
+        const text = String(err && err.message ? err.message : "map error");
+        report(text);
+        if (!window.__mapLoadedPosted && /webgl|failed to initialize|Failed to load style/i.test(text)) {
+          fail(text, true);
+        }
       });
       let announced = false;
       let didFit = false;
@@ -577,20 +685,67 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           /* The style can still be loading. The next attempt fits the pins. */
         }
       }
+      function finishSetup() {
+        try { install(); } catch (err) { report(err && err.message ? err.message : err); }
+        fit();
+        if (!announced) {
+          announced = true;
+          post({ type: "ready" });
+        }
+      }
+      function markLoaded() {
+        if (window.__mapLoadedPosted) return;
+        window.__mapLoadedPosted = true;
+        post({ type: "map-loaded" });
+      }
       function announce() {
-        prepareIcons().then(function () {
-          try { install(); } catch (err) { report(err && err.message ? err.message : err); }
-          fit();
-          if (!announced && map.getLayer("pin-body")) {
-            announced = true;
-            post({ type: "ready" });
-          }
-        }).catch(function (err) {
+        prepareIcons().then(finishSetup).catch(function (err) {
           report(err && err.message ? err.message : err);
+          finishSetup();
         });
       }
-      map.on("load", announce);
-      setTimeout(announce, 800);
+      map.on("load", function () {
+        markLoaded();
+        announce();
+      });
+      setTimeout(function () {
+        if (!map.loaded()) return;
+        markLoaded();
+        announce();
+      }, 800);
+      }
+      function startMap(style, buffer) {
+        try {
+          boot(style, buffer);
+        } catch (err) {
+          fail(err && err.message ? err.message : err, true);
+        }
+      }
+      if (window.ReactNativeWebView) {
+        post({ type: "milestone", name: "boot-style-url" });
+        if (!webglAvailable()) fail("webgl", true);
+        else startMap(STYLE_URL, false);
+      } else {
+        fetch(STYLE_URL).then(function (res) {
+          if (!res.ok) throw new Error("map style");
+          return res.json();
+        }).then(function (style) {
+          try {
+            if (style.layers) {
+              style.layers.forEach(function (layer) {
+                if (layer.filter) layer.filter = numericFilter(layer.filter);
+              });
+            }
+          } catch (err) {
+            report(err && err.message ? err.message : err);
+            startMap(STYLE_URL, true);
+            return;
+          }
+          startMap(style, true);
+        }).catch(function (err) {
+          report(err && err.message ? err.message : err);
+          startMap(STYLE_URL, true);
+        });
       }
     }
   </script>

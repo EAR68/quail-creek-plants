@@ -97,6 +97,7 @@ export function AppButton({
   accessibilityLabel,
   disabled,
   style,
+  numberOfLines,
 }: {
   label: string;
   href?: Href;
@@ -105,6 +106,7 @@ export function AppButton({
   accessibilityLabel?: string;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  numberOfLines?: number;
 }) {
   const resolved = tone === "sage" ? "primary" : tone === "quiet" ? "secondary" : tone === "terracotta" ? "primary" : tone === "danger" ? "primary" : tone;
   const textColor =
@@ -129,7 +131,7 @@ export function AppButton({
         style,
       ]}
     >
-      <AppText kind="button" color={textColor} style={styles.buttonLabel}>
+      <AppText kind="button" color={textColor} numberOfLines={numberOfLines} style={styles.buttonLabel}>
         {label}
       </AppText>
     </Pressable>

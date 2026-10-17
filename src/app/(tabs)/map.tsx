@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,6 +16,7 @@ import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
+import { centerButtonLines } from "@/components/centerControl";
 import { listBottomPad, mapChrome } from "@/components/safeInset";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
@@ -46,6 +47,7 @@ export default function MapScreen() {
     setShowList(false);
   }
   const [clusterIds, setClusterIds] = useState<string[]>([]);
+  const [mapAttempt, setMapAttempt] = useState(0);
   const [areaHeight, setAreaHeight] = useState(0);
   const [stackBottom, setStackBottom] = useState(0);
   const insets = useSafeAreaInsets();
@@ -114,6 +116,7 @@ export default function MapScreen() {
   return (
     <View style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
       <PlantMap
+        key={mapAttempt}
         pins={pins}
         userLocation={location}
         chrome={chrome}
@@ -131,9 +134,8 @@ export default function MapScreen() {
         }}
         selectedId={selectedId}
         height={areaHeight || 480}
-        onAvailability={(available) => {
-          if (!available) setShowList(true);
-        }}
+        onShowList={() => setShowList(true)}
+        onRetry={() => setMapAttempt((attempt) => attempt + 1)}
       />
       <View
         style={[styles.controls, { top: chrome.titleTop }]}
@@ -146,11 +148,12 @@ export default function MapScreen() {
           </AppText>
         </View>
         <AppButton
-          label={busy ? "Finding you…" : "◎ Center on me"}
+          label={busy ? "Finding you…" : "Center on me"}
           onPress={() => void showMe()}
           disabled={busy}
           tone="primary"
           accessibilityLabel="Center on me"
+          numberOfLines={centerButtonLines(PixelRatio.getFontScale())}
           style={styles.center}
         />
         <Pressable
@@ -362,7 +365,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 12,
     left: 16,
-    width: 168,
+    width: 200,
     gap: theme.space.sm,
     alignItems: "stretch",
   },
@@ -376,6 +379,7 @@ const styles = StyleSheet.create({
     alignSelf: "stretch",
     flexShrink: 1,
     maxWidth: "100%",
+    paddingHorizontal: 8,
   },
   fixture: {
     position: "absolute",
