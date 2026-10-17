@@ -11,9 +11,9 @@ import { labelScreenBoxSource } from "@/components/labelBox";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import { LABEL_HEIGHT, LABEL_TEXT_SIZE, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
-import { focusedMapLayout, plantCardFit, plantCardMaxHeight } from "@/components/plantCard";
-import { controlStackBottom, toolRowLayout } from "@/components/toolRow";
-import { mapChrome, mapControlRects, mapPadding, type ControlRect } from "@/components/safeInset";
+import { QA_DIRECT_IDS, QA_SEE_WHERE } from "@/components/mapSelection.test";
+import { focusedMapLayout, plantCardMaxHeight } from "@/components/plantCard";
+import { mapChrome, mapPadding } from "@/components/safeInset";
 import { categoryGlyph, theme } from "@/theme/theme";
 
 const pins: MapPinInput[] = [
@@ -452,6 +452,9 @@ describe("map pins stay on the ground", () => {
         __qcMap: {
           once: (event: string, fn: () => void) => void;
           getLayoutProperty: (layer: string, name: string) => unknown;
+          getSource: (id: string) => {
+            serialize?: () => { data?: { features?: { properties?: { name?: string } }[] } };
+          };
           queryRenderedFeatures: (options: { layers: string[] }) => { properties?: { name?: string } }[];
         };
       });
@@ -467,7 +470,10 @@ describe("map pins stay on the ground", () => {
       const names = map.__qcMap
         .queryRenderedFeatures({ layers: ["selected-label", "pin-label"] })
         .map((feature) => feature.properties?.name || "");
-      return { maxWidth, overlap, anchors, iconOverlap, selectedWidth, names };
+      const selectedSource = map.__qcMap.getSource("selected");
+      const selectedName = selectedSource.serialize?.().data?.features?.[0]?.properties?.name || "";
+      const selectedDrawn = map.__qcMap.queryRenderedFeatures({ layers: ["selected-label"] }).length;
+      return { maxWidth, overlap, anchors, iconOverlap, selectedWidth, names, selectedName, selectedDrawn };
     });
     console.log("LABEL", JSON.stringify(label));
     writeFileSync(
@@ -479,7 +485,8 @@ describe("map pins stay on the ground", () => {
     expect(label.overlap).toBe(false);
     expect(label.iconOverlap).toBe(true);
     expect(JSON.stringify(label.anchors)).toContain("anchor");
-    expect(label.names).toContain("Red Bird of Paradise (Pride of Barbados)");
+    expect(label.selectedName).toBe("Red Bird of Paradise (Pride of Barbados)");
+    expect(label.selectedDrawn).toBe(0);
     expect(label.names.join(" ")).not.toContain("...");
     await page.screenshot({ path: join(shots, "map-gl-label.png") });
     keepShot("map-gl-label.png");
@@ -1035,76 +1042,41 @@ describe("map pins stay on the ground", () => {
     );
   }
 
-  function framingFailures(
-    placed: Awaited<ReturnType<typeof framePlant>>,
-    sheetHeight: number,
-  ): string[] {
-    const chrome = mapChrome(0);
-    const rects = mapControlRects(chrome, { width: placed.width, height: placed.height }, sheetHeight);
-    const card = rects.find((rect) => rect.name === "sheet");
+  function framingFailures(placed: Awaited<ReturnType<typeof framePlant>>, sheetHeight: number): string[] {
     const failures: string[] = [];
-    const overlaps = (box: { left: number; top: number; right: number; bottom: number }, rect: ControlRect) =>
-      box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
-    const centerBox = 22;
-    placed.spots.forEach((spot) => {
-      rects.forEach((rect) => {
-        const near =
-          spot.x >= rect.left - centerBox &&
-          spot.x <= rect.right + centerBox &&
-          spot.y >= rect.top - centerBox &&
-          spot.y <= rect.bottom + centerBox;
-        if (near) failures.push(`${spot.name} center in ${rect.name}`);
-      });
-    });
-    if (!card) failures.push("missing card rect");
-    placed.labels.forEach((label) => {
-      if (label.layer === "selected-label" && !label.found) failures.push(`${label.name} label was not drawn`);
-      if (!label.found || !card) return;
-      if (overlaps(label, card)) failures.push(`${label.name} label intersects the card`);
-    });
-    const controls = rects.filter((rect) => rect.name !== "sheet");
-    placed.labels.forEach((label) => {
-      if (label.layer !== "selected-label" || !label.found) return;
-      controls.forEach((rect) => {
-        if (overlaps(label, rect)) failures.push(`${label.name} label intersects ${rect.name}`);
-      });
-    });
-    const selectedLabel = placed.labels.find((label) => label.layer === "selected-label" && label.found);
-    if (selectedLabel && placed.selected) {
-      placed.spots.forEach((spot) => {
-        if (Math.hypot(spot.x - placed.selected!.x, spot.y - placed.selected!.y) < 8) return;
-        const underChip =
-          spot.x >= selectedLabel.left - PIN_RADIUS &&
-          spot.x <= selectedLabel.right + PIN_RADIUS &&
-          spot.y >= selectedLabel.top - PIN_RADIUS &&
-          spot.y <= selectedLabel.bottom + PIN_RADIUS;
-        if (underChip) failures.push(`${spot.name} is under the selected chip`);
-      });
-      if (selectedLabel.left < 24 || selectedLabel.right > placed.width - 24) {
-        failures.push("selected chip leaves the side margin");
-      }
-      if (selectedLabel.bottom > placed.height - 24) {
-        failures.push("selected chip leaves the bottom margin");
-      }
-    }
-    if (placed.selected) {
-      const selected = placed.selected;
-      placed.clusters.forEach((cluster) => {
-        const distance = Math.hypot(cluster.x - selected.x, cluster.y - selected.y);
-        if (distance < PIN_RADIUS + SELECTED_PIN_RADIUS) {
-          failures.push(`cluster overlaps the selected pin (${Math.round(distance)}px)`);
-        }
-      });
-      placed.spots.forEach((spot) => {
-        if (/^\d+$/.test(spot.name)) return;
-        const distance = Math.hypot(spot.x - selected.x, spot.y - selected.y);
-        if (distance > 0 && distance < PIN_RADIUS + SELECTED_PIN_RADIUS) {
-          failures.push(`${spot.name} overlaps the selected pin (${Math.round(distance)}px)`);
-        }
-      });
-    } else {
+    const chip = placed.labels.find((label) => label.layer === "selected-label" && label.found);
+    if (chip) failures.push(`${chip.name} chip was drawn while the card is open`);
+    if (!placed.selected) {
       failures.push("selected pin was not drawn");
+      return failures;
     }
+    const pin = placed.selected;
+    const midX = placed.padding.left + (placed.width - placed.padding.left - placed.padding.right) / 2;
+    const midY = placed.padding.top + (placed.height - placed.padding.top - placed.padding.bottom) / 2;
+    if (Math.abs(pin.x - midX) > 16) {
+      failures.push(`pin x ${Math.round(pin.x)} is off the gap center ${Math.round(midX)}`);
+    }
+    if (Math.abs(pin.y - midY) > 16) {
+      failures.push(`pin y ${Math.round(pin.y)} is off the gap center ${Math.round(midY)}`);
+    }
+    if (pin.x < 24 || pin.x > placed.width - 24) failures.push("pin is inside the 24dp side margin");
+    if (pin.y > placed.height - sheetHeight - 24) {
+      failures.push(`pin y ${Math.round(pin.y)} is under the card ${Math.round(placed.height - sheetHeight)}`);
+    }
+    if (pin.y < placed.padding.top - 16) failures.push(`pin y ${Math.round(pin.y)} is under In/Out`);
+    placed.clusters.forEach((cluster) => {
+      const distance = Math.hypot(cluster.x - pin.x, cluster.y - pin.y);
+      if (distance < PIN_RADIUS + SELECTED_PIN_RADIUS) {
+        failures.push(`cluster overlaps the selected pin (${Math.round(distance)}px)`);
+      }
+    });
+    placed.spots.forEach((spot) => {
+      if (/^\d+$/.test(spot.name)) return;
+      const distance = Math.hypot(spot.x - pin.x, spot.y - pin.y);
+      if (distance > 0 && distance < PIN_RADIUS + SELECTED_PIN_RADIUS) {
+        failures.push(`${spot.name} overlaps the selected pin (${Math.round(distance)}px)`);
+      }
+    });
     placed.fitWarnings.forEach((warning) => {
       if (/cannot fit/i.test(warning)) failures.push(warning);
     });
@@ -1141,14 +1113,14 @@ describe("map pins stay on the ground", () => {
     }
   }, 180000);
 
-  it("frames every plant above a card capped at half the screen at 200% text", async (ctx) => {
+  it("frames every plant above a card capped at 55% of the screen", async (ctx) => {
     if (!browser) {
       ctx.skip();
       return;
     }
     const focus = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
     const sheetHeight = plantCardMaxHeight(844);
-    expect(sheetHeight).toBe(422);
+    expect(sheetHeight).toBe(464);
     const failures: string[] = [];
     try {
       await openGarden(focus);
@@ -1185,25 +1157,22 @@ describe("map pins stay on the ground", () => {
         viewport: { width: viewport.width, height: viewport.height },
         deviceScaleFactor: 1,
       });
-      const controlsBottom = controlStackBottom(viewport.width, scale);
-      const fit = plantCardFit(viewport.height, { fontScale: scale, controlsBottom });
-      const cap = fit.sheetHeight;
-      expect(cap).toBeGreaterThan(0);
-      expect(cap).toBeLessThanOrEqual(viewport.height);
-      expect(viewport.height - cap).toBeGreaterThanOrEqual(0);
+      const cap = plantCardMaxHeight(viewport.height);
+      expect(cap).toBe(Math.round(viewport.height * 0.55));
       const chromeExtra = {
-        titleTop: 0,
-        zoomTop: 0,
-        toolsTop: controlsBottom,
+        titleTop: 12,
+        zoomTop: 12,
+        zoomHeight: 96,
+        fontScale: scale,
+        browseControls: 0,
+        controlsRight: 0,
       };
       try {
         await openGarden(focus);
-        if (fit.pinFits) {
-          for (const plant of plants) {
-            const placed = await framePlant(focus, plant.id, cap, scale, chromeExtra);
-            const found = framingFailures(placed, cap).filter((failure) => /card|padding|selected pin/.test(failure));
-            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} ${plant.id}: ${found.join("; ")}`);
-          }
+        for (const plant of plants) {
+          const placed = await framePlant(focus, plant.id, cap, scale, chromeExtra);
+          const found = framingFailures(placed, cap);
+          if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} ${plant.id}: ${found.join("; ")}`);
         }
       } finally {
         await focus.close();
@@ -1225,52 +1194,23 @@ describe("map pins stay on the ground", () => {
     const failures: string[] = [];
     for (const viewport of viewports) {
       const layout = focusedMapLayout(viewport.width, viewport.height, 2);
-      const column = toolRowLayout(2, viewport.width).panelWidth;
       const focus = await browser.newPage({ viewport, deviceScaleFactor: 1 });
       const chromeExtra = {
-        titleTop: 0,
-        zoomTop: 0,
-        toolsTop: layout.controlsBottom,
+        titleTop: 12,
+        zoomTop: 12,
+        zoomHeight: 96,
         fontScale: 2,
-        controlsRight: 16 + column,
+        browseControls: 0,
+        controlsRight: 0,
       };
       try {
         await openGarden(focus);
         for (const plant of plants) {
           const placed = await framePlant(focus, plant.id, layout.sheetHeight, 2, chromeExtra);
-          const cardTop = viewport.height - layout.sheetHeight;
-          const pin = placed.selected;
-          if (!pin) {
-            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: selected pin was not drawn`);
-            continue;
-          }
-          if (pin.y < layout.controlsBottom + 24) {
-            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: pin ${Math.round(pin.y)} is under the controls`);
-          }
-          if (pin.y > cardTop - 24) {
-            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: pin ${Math.round(pin.y)} is under the card`);
-          }
-          const label = placed.labels.find((item) => item.layer === "selected-label" && item.name === plant.commonName);
-          if (!label?.found) {
-            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: label was not drawn`);
-            continue;
-          }
-          const overControls =
-            label.left < chromeExtra.controlsRight &&
-            label.right > 16 &&
-            label.top < layout.controlsBottom &&
-            label.bottom > 0;
-          if (overControls || label.top < layout.controlsBottom + 24 && label.left < chromeExtra.controlsRight) {
-            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: label overlaps the controls`);
-          }
-          if (label.bottom > cardTop - 24) {
-            failures.push(
-              `${viewport.width}x${viewport.height} ${plant.id}: label overlaps the card ` +
-                `box=${Math.round(label.left)},${Math.round(label.top)},${Math.round(label.right)},${Math.round(label.bottom)} ` +
-                `pin=${Math.round(pin.x)},${Math.round(pin.y)} cardTop=${Math.round(cardTop)} zoom=${placed.zoom.toFixed(2)} ` +
-                `pad=${Math.round(placed.padding.top)},${Math.round(placed.padding.right)},${Math.round(placed.padding.bottom)},${Math.round(placed.padding.left)}`,
-            );
-          }
+          const found = framingFailures(placed, layout.sheetHeight);
+          if (found.length) failures.push(`${viewport.width}x${viewport.height} ${plant.id}: ${found.join("; ")}`);
+          const chip = placed.labels.find((item) => item.layer === "selected-label" && item.found);
+          if (chip) failures.push(`${viewport.width}x${viewport.height} ${plant.id}: selected chip was drawn`);
         }
       } finally {
         await focus.close();
@@ -1357,30 +1297,30 @@ describe("map pins stay on the ground", () => {
     for (const viewport of viewports) {
       for (const scale of scales) {
         const layout = focusedMapLayout(viewport.width, viewport.height, scale);
-        const column = toolRowLayout(scale, viewport.width).panelWidth;
         const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
         const chromeExtra = {
-          titleTop: 0,
-          zoomTop: 0,
-          toolsTop: layout.controlsBottom,
+          titleTop: 12,
+          zoomTop: 12,
+          zoomHeight: 96,
           fontScale: scale,
-          controlsRight: 16 + column,
+          browseControls: 0,
+          controlsRight: 0,
         };
         let directPass = 0;
         let seePass = 0;
         try {
           await openGarden(page);
-          for (const plant of plants) {
-            const placed = await framePlant(page, plant.id, layout.sheetHeight, scale, chromeExtra);
+          for (const [plantId, index] of QA_SEE_WHERE) {
+            const placed = await framePlant(page, plantId, layout.sheetHeight, scale, chromeExtra);
             const found = framingFailures(placed, layout.sheetHeight);
-            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} see-where ${plant.id}: ${found.join("; ")}`);
+            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} see-where ${plantId} #${index}: ${found.join("; ")}`);
             else seePass += 1;
           }
-          for (const plant of plants) {
-            await openGarden(page, plant.id);
-            const placed = await framePlant(page, plant.id, layout.sheetHeight, scale, chromeExtra);
+          for (const plantId of QA_DIRECT_IDS) {
+            await openGarden(page, plantId);
+            const placed = await framePlant(page, plantId, layout.sheetHeight, scale, chromeExtra);
             const found = framingFailures(placed, layout.sheetHeight);
-            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} direct ${plant.id}: ${found.join("; ")}`);
+            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} direct ${plantId}: ${found.join("; ")}`);
             else directPass += 1;
           }
           const list = await page.evaluate(async ({ sheet, chrome }) => {
@@ -1405,34 +1345,43 @@ describe("map pins stay on the ground", () => {
               });
             await settle(() => win.__qcMap.jumpTo({ center: [-110.9428, 31.8938], zoom: 19 }));
             await settle(() => win.setChrome({ ...chrome, sheetHeight: sheet }));
-            await settle(() => win.setSelected("lantana", false));
-            const spots: { id: string; layer: string; x: number; y: number }[] = [];
-            win.__qcMap.queryRenderedFeatures({ layers: ["pin-body", "nearby-body", "selected-body"] }).forEach((feature) => {
-              const coords = feature.geometry?.coordinates;
-              const id = feature.properties?.id;
-              if (!id || !coords || typeof coords[0] !== "number") return;
-              const point = win.__qcMap.project(coords);
-              spots.push({ id, layer: feature.layer?.id || "", x: point.x, y: point.y });
-            });
-            return spots;
+            async function view(id: string) {
+              await settle(() => win.setSelected(id, false));
+              const spots: { id: string; x: number; y: number }[] = [];
+              const seen = new Set<string>();
+              win.__qcMap.queryRenderedFeatures({ layers: ["pin-body", "nearby-body", "selected-body"] }).forEach((feature) => {
+                const coords = feature.geometry?.coordinates;
+                const pinId = feature.properties?.id;
+                if (!pinId || !coords || typeof coords[0] !== "number" || seen.has(pinId)) return;
+                seen.add(pinId);
+                const point = win.__qcMap.project(coords);
+                spots.push({ id: pinId, x: point.x, y: point.y });
+              });
+              const chips = win.__qcMap.queryRenderedFeatures({ layers: ["selected-label"] }).length;
+              return { spots, chips };
+            }
+            return { lantana: await view("lantana"), slipper: await view("slipper-plant") };
           }, { sheet: layout.sheetHeight, chrome: chromeExtra });
-          const lantana = list.find((spot) => spot.id === "lantana");
-          const jubilee = list.find((spot) => spot.id === "tecoma-orange-jubilee");
-          const slipper = list.find((spot) => spot.id === "slipper-plant");
-          if (!lantana || !jubilee) {
-            failures.push(`${viewport.width}x${viewport.height}@${scale} list-view: missing lantana or orange jubilee`);
-          } else if (Math.hypot(jubilee.x - lantana.x, jubilee.y - lantana.y) < 60) {
-            failures.push(`${viewport.width}x${viewport.height}@${scale} list-view: orange jubilee overlaps lantana`);
+          let listPass = 0;
+          for (const viewed of [list.lantana, list.slipper] as const) {
+            const focusSpot = viewed.spots.find((spot) => spot.id === (viewed === list.lantana ? "lantana" : "slipper-plant"));
+            const jubilee = viewed.spots.find((spot) => spot.id === "tecoma-orange-jubilee");
+            const problems: string[] = [];
+            if (!focusSpot) problems.push("selected pin missing");
+            if (!jubilee) problems.push("orange jubilee pin missing");
+            if (viewed.chips > 0) problems.push("selected chip was drawn");
+            if (focusSpot && jubilee && Math.hypot(jubilee.x - focusSpot.x, jubilee.y - focusSpot.y) < 60) {
+              problems.push("orange jubilee overlaps the selected pin");
+            }
+            if (problems.length) failures.push(`${viewport.width}x${viewport.height}@${scale} list-view: ${problems.join("; ")}`);
+            else listPass += 1;
           }
-          if (lantana && slipper && Math.hypot(slipper.x - lantana.x, slipper.y - lantana.y) < 60) {
-            failures.push(`${viewport.width}x${viewport.height}@${scale} list-view: slipper overlaps lantana`);
-          }
+          summary.push(
+            `${viewport.width}x${viewport.height} @ ${scale}x: direct+see ${directPass + seePass}/${QA_DIRECT_IDS.length + QA_SEE_WHERE.length} (direct ${directPass}/${QA_DIRECT_IDS.length}, see-where ${seePass}/${QA_SEE_WHERE.length}), list-view ${listPass}/2`,
+          );
         } finally {
           await page.close();
         }
-        summary.push(
-          `${viewport.width}x${viewport.height} @ ${scale}x: ${directPass + seePass}/${plants.length * 2} (direct ${directPass}/${plants.length}, see-where ${seePass}/${plants.length})`,
-        );
       }
     }
     console.log(summary.join("\n"));

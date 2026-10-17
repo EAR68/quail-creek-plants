@@ -137,6 +137,46 @@ export const clampMapPaddingSource = `function clampMapPadding(pad, viewport, mi
  * 24px from the right edge. The name chip hangs to the left of the pin,
  * into the open map below the buttons.
  */
+/**
+ * Padding that centers a selected pin in the open map.
+ * The gap starts under the safe area and the In/Out control and ends at the
+ * card. 24px stays clear on every side. Callers pass the measured zoom rect
+ * and the measured card height; nothing here depends on a font-size mode.
+ */
+export const focusedGapPaddingSource = `function focusedGapPadding(chrome, viewport) {
+  var margin = ${CHIP_EDGE_MARGIN};
+  var room = ${MIN_MAP_VIEW};
+  var zoomTop = chrome && chrome.zoomTop != null ? Number(chrome.zoomTop) : Number(chrome && chrome.titleTop) || 0;
+  var zoomHeight = chrome && chrome.zoomHeight != null ? Number(chrome.zoomHeight) : 96;
+  if (!(zoomHeight > 0)) zoomHeight = 96;
+  var sheet = Math.max(0, Number(chrome && chrome.sheetHeight) || 0);
+  var width = Math.max(0, Number(viewport && viewport.width) || 0);
+  var height = Math.max(0, Number(viewport && viewport.height) || 0);
+  var floorTop = Math.max(0, zoomTop) + Math.max(0, zoomHeight);
+  var floorBottom = sheet;
+  var top = floorTop + margin;
+  var bottom = floorBottom + margin;
+  var left = margin;
+  var right = margin;
+  if (width > 0 && left + right + room > width) {
+    var spareX = Math.max(0, width - room);
+    left = Math.floor(spareX / 2);
+    right = spareX - left;
+  }
+  if (height > 0 && top + bottom + room > height) {
+    var spareY = Math.max(0, height - room - floorTop - floorBottom);
+    var extra = Math.max(0, Math.floor(spareY / 2));
+    top = floorTop + extra;
+    bottom = floorBottom + Math.max(0, spareY - extra);
+  }
+  return {
+    top: Math.round(top),
+    right: Math.round(right),
+    bottom: Math.round(bottom),
+    left: Math.round(left)
+  };
+}`;
+
 export const focusPaddingSource = `${clampMapPaddingSource}
 function focusPadding(pad, viewport) {
   var margin = ${CHIP_EDGE_MARGIN};
@@ -165,6 +205,18 @@ export const zoomToSeparate = compilePageFunction<(meters: number, latitude: num
   separationSource,
   "zoomToSeparate",
 );
+export const focusedGapPadding = compilePageFunction<
+  (
+    chrome: {
+      titleTop?: number;
+      zoomTop?: number;
+      zoomHeight?: number;
+      sheetHeight?: number;
+    },
+    viewport: { width: number; height: number },
+  ) => { top: number; left: number; right: number; bottom: number }
+>(focusedGapPaddingSource, "focusedGapPadding");
+
 export const clampMapPadding = compilePageFunction<
   (
     pad: { top: number; left: number; right: number; bottom: number },
