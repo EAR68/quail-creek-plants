@@ -9,6 +9,7 @@ import {
   type PlantSection,
   type PlantSource,
   type PlantView,
+  type SearchTag,
   type SectionGroup,
 } from "@/data/types";
 
@@ -55,6 +56,7 @@ export function adaptPlant(input: unknown): PlantView | undefined {
     cleanText(record.wildlife_value),
     cleanText(record.uses_wildlife),
   );
+  const searchTags = adaptSearchTags(record.search_tags);
 
   return {
     id,
@@ -83,7 +85,23 @@ export function adaptPlant(input: unknown): PlantView | undefined {
     locations: adaptLocations(record.locations),
     sections: adaptSections(record, wildlife),
     sources: adaptSources(record.sources),
+    ...(searchTags ? { searchTags } : {}),
   };
+}
+
+/** Optional curator tags. Bad entries are skipped. The field may be absent. */
+function adaptSearchTags(value: unknown): SearchTag[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const tags: SearchTag[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const label = cleanText(record.label);
+    const kind = record.kind === "are" || record.kind === "attract" ? record.kind : undefined;
+    if (!label || !kind) continue;
+    tags.push({ label, kind, terms: cleanList(record.terms) });
+  }
+  return tags.length > 0 ? tags : undefined;
 }
 
 /** Catalog category is one of the README values. Unknown labels are kept as written. */

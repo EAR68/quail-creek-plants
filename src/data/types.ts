@@ -43,6 +43,13 @@ export type PlantSource = {
   url: string;
 };
 
+/** Curated browse tag. `are` describes the plant. `attract` is what it draws in. */
+export type SearchTag = {
+  label: string;
+  kind: "are" | "attract";
+  terms: string[];
+};
+
 export type SectionGroup =
   | "description"
   | "life"
@@ -90,4 +97,6 @@ export type PlantView = {
   locations: PlantLocation[];
   sections: PlantSection[];
   sources: PlantSource[];
+  /** Optional curated tags. Absent until the catalog includes search_tags. */
+  searchTags?: SearchTag[];
 };

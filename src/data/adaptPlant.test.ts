@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   adaptCatalog,
+  adaptPlant,
   categoryFromCatalog,
   deriveNative,
   habitsFromLifeCycleType,
@@ -216,6 +217,33 @@ describe("catalog adapter", () => {
       },
     ]);
     expect(stringsIn(sample).join(" ")).not.toMatch(/No reliable source found/i);
+    expect(sample.searchTags).toBeUndefined();
+  });
+
+  it("reads optional search tags and skips entries that are not tags", () => {
+    const sample = adaptPlant({
+      id: "sample",
+      common_name: "Sample",
+      search_tags: [
+        { label: "purple flowers", kind: "are", terms: ["purple", "violet", "lavender"] },
+        { label: "  hummingbirds  ", kind: "attract", terms: ["hummingbird", ""] },
+        { label: "birds", kind: "eats", terms: ["bird"] },
+        { label: "", kind: "are", terms: ["purple"] },
+        { kind: "are", terms: ["purple"] },
+        "purple",
+        { label: "no terms", kind: "are" },
+      ],
+    });
+    expect(sample?.searchTags).toEqual([
+      { label: "purple flowers", kind: "are", terms: ["purple", "violet", "lavender"] },
+      { label: "hummingbirds", kind: "attract", terms: ["hummingbird"] },
+      { label: "no terms", kind: "are", terms: [] },
+    ]);
+  });
+
+  it("leaves search tags off the real catalog", () => {
+    expect(JSON.stringify(catalog)).not.toContain("search_tags");
+    for (const plant of plants) expect(plant.searchTags).toBeUndefined();
   });
 
   it("picks the plant of the day from the date alone", () => {

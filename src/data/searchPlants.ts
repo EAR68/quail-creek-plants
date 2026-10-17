@@ -1,4 +1,4 @@
-import type { PlantView } from "@/data/types";
+import type { PlantView, SearchTag } from "@/data/types";
 
 /**
  * Search common names, other names, and scientific names.
@@ -148,8 +148,72 @@ export function searchPlants(plants: readonly PlantView[], query: string): Plant
   if (normalized.length < 2) return [];
   const queryTokens = normalized.split(" ").filter(Boolean);
   if (queryTokens.length === 0) return [];
-  return plants.filter((plant) => {
-    const index = indexWords(plant);
-    return queryTokens.every((queryToken) => queryStems(queryToken).some((stem) => stemMatches(stem, index)));
-  });
+  return plants.filter((plant) => tokensMatch(queryTokens, indexWords(plant)));
+}
+
+export const PLANT_NAMES_HEADING = "Plant names";
+
+export type TagMatch = {
+  plant: PlantView;
+  labels: string[];
+};
+
+export type GroupedSearch = {
+  names: PlantView[];
+  tags: TagMatch[];
+  /** Null when nothing matched a tag. */
+  tagHeading: string | null;
+};
+
+export function matchLine(labels: readonly string[]): string {
+  return `Matches: ${labels.join(", ")}`;
+}
+
+export function noMatchCopy(query: string): string {
+  return `No plants match \u201C${query.trim()}\u201D`;
+}
+
+/**
+ * Names stay on the existing prefix index.
+ * Tags match the same way, against that tag's label and terms only.
+ * A plant already listed under names is left out of the tag group.
+ */
+export function groupPlantSearch(plants: readonly PlantView[], query: string): GroupedSearch {
+  const trimmed = query.trim();
+  const names = searchPlants(plants, trimmed);
+  const normalized = normalizeSearchText(trimmed);
+  if (normalized.length < 2) return { names, tags: [], tagHeading: null };
+  const queryTokens = normalized.split(" ").filter(Boolean);
+  const nameIds = new Set(names.map((plant) => plant.id));
+  const tags: TagMatch[] = [];
+  const kinds: SearchTag["kind"][] = [];
+  for (const plant of plants) {
+    if (nameIds.has(plant.id) || !plant.searchTags?.length) continue;
+    const matched = plant.searchTags.filter((tag) => tokensMatch(queryTokens, tagWords(tag)));
+    if (matched.length === 0) continue;
+    tags.push({ plant, labels: matched.map((tag) => tag.label) });
+    for (const tag of matched) kinds.push(tag.kind);
+  }
+  return { names, tags, tagHeading: tagGroupHeading(trimmed, kinds) };
+}
+
+function tokensMatch(queryTokens: readonly string[], index: readonly string[]): boolean {
+  return queryTokens.every((queryToken) => queryStems(queryToken).some((stem) => stemMatches(stem, index)));
+}
+
+function tagWords(tag: SearchTag): string[] {
+  const words = new Set<string>();
+  for (const word of wordsFrom(tag.label)) words.add(word);
+  for (const term of tag.terms) {
+    for (const word of wordsFrom(term)) words.add(word);
+  }
+  return [...words];
+}
+
+function tagGroupHeading(query: string, kinds: readonly SearchTag["kind"][]): string | null {
+  const trimmed = query.trim();
+  if (!trimmed || kinds.length === 0) return null;
+  if (kinds.every((kind) => kind === "attract")) return `Plants that attract ${trimmed}`;
+  if (kinds.every((kind) => kind === "are")) return `Plants that are ${trimmed}`;
+  return "Plants that match";
 }

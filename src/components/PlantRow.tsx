@@ -22,17 +22,20 @@ export function PlantRow({
   meters,
   onPress,
   compact = false,
+  matchNote,
 }: {
   plant: PlantView;
   meters?: number;
   onPress?: () => void;
   compact?: boolean;
+  /** 16pt secondary line, for example "Matches: purple flowers". */
+  matchNote?: string;
 }) {
   const favorites = useFavorites();
   const photo = plant.photos[0];
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
   const distance = typeof meters === "number" ? distanceLabel(meters) : undefined;
-  const label = [plant.commonName, scientific, distance, "View"].filter(Boolean).join(", ");
+  const label = [plant.commonName, scientific, matchNote, distance, "View"].filter(Boolean).join(", ");
   const body = (
     <>
       <View
@@ -57,6 +60,11 @@ export function PlantRow({
         {scientific ? (
           <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
             {scientific}
+          </AppText>
+        ) : null}
+        {matchNote ? (
+          <AppText kind="caption" color={theme.colors.inkMuted}>
+            {matchNote}
           </AppText>
         ) : null}
         {distance ? (

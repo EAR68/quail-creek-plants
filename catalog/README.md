@@ -68,3 +68,12 @@ locations[].pathName is the nearest named road from OpenStreetMap Nominatim reve
 Fields with no camelCase counterpart yet: other_names, id_confidence, id_notes, care_notes, safety_notes, fun_facts, daily_facts, invasive_notes, seasonal_calendar, sources.
 
 Every fact traces to a URL in `sources`. Do not add facts without a source.
+
+## Optional search fields
+
+These are not in the draft catalog yet. Leave them out until the curator writes them. Do not invent tags.
+
+| Field | Type | Meaning |
+|---|---|---|
+| search_tags | {label, kind, terms}[] | Optional, per plant. `kind` is `"are"` (what the plant is, such as "purple flowers") or `"attract"` (what it draws in, such as "hummingbirds"). `terms` are extra search words for that tag. `label` is the line shown on a match ("Matches: purple flowers"). |
+| search_examples.json | string[] | Example chips shown when a search matches nothing. The file is an empty array until real examples are chosen. |
