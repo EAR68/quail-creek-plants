@@ -100,7 +100,8 @@ export type MapPaddingChrome = {
  * Camera padding so fitted and recentered pins sit clear of the controls
  * drawn over the map: the title and Center on me across the top, Show list
  * and Filters down the left, In/Out on the right, the tab bar, and the open
- * plant card. The WebView runs mapPaddingSource. This is that same function.
+ * plant card. An open card clears the focused pin, its name, and a small gap.
+ * The WebView runs mapPaddingSource. This is that same function.
  */
 export const mapPadding = compilePageFunction<
   (chrome: MapPaddingChrome) => { top: number; left: number; right: number; bottom: number }

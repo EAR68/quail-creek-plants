@@ -7,9 +7,12 @@ import { chromium, type Browser, type CDPSession, type Page } from "playwright-c
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { plants } from "@/data/catalog";
+import { labelScreenBoxSource } from "@/components/labelBox";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import { LABEL_HEIGHT, LABEL_TEXT_SIZE, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
-import { mapChrome, mapControlRects, mapPadding } from "@/components/safeInset";
+import { plantCardMaxHeight } from "@/components/plantCard";
+import { mapChrome, mapControlRects, mapPadding, type ControlRect } from "@/components/safeInset";
 import { categoryGlyph, theme } from "@/theme/theme";
 
 const pins: MapPinInput[] = [
@@ -838,76 +841,258 @@ describe("map pins stay on the ground", () => {
     expect(posted.some((item) => item.includes('"reason":"webgl"') && item.includes('"fatal":true'))).toBe(true);
   }, 40000);
 
-  it("keeps pins and clusters out of the controls after See where", async (ctx) => {
+  async function openGarden(focus: Page, plantId?: string) {
+    const target = plantId ? `${url}map?plant=${plantId}` : `${url}map`;
+    await focus.goto(target, { waitUntil: "load" });
+    await focus.waitForFunction(
+      () => {
+        const map = (window as unknown as { __qcMap?: { loaded: () => boolean; getLayer: (id: string) => unknown } }).__qcMap;
+        return Boolean(map && map.loaded() && map.getLayer("pin-body") && map.getLayer("selected-label"));
+      },
+      undefined,
+      { timeout: 30000 },
+    );
+  }
+
+  async function framePlant(focus: Page, plantId: string, sheetHeight: number) {
+    const chrome = mapChrome(0);
+    return focus.evaluate(
+      async ({ base, sheet, plantId: id, boxSource, textSize, labelHeight }) => {
+        const labelScreenBox = new Function(`${boxSource}\nreturn labelScreenBox;`)() as (
+          anchor: string,
+          point: { x: number; y: number },
+          text: { width: number; height: number },
+          textSize?: number,
+        ) => { left: number; top: number; right: number; bottom: number; anchor: string };
+        const win = window as unknown as {
+          setChrome: (chrome: Record<string, number>) => void;
+          setSelected: (id: string | null, center?: boolean) => void;
+          __qcMap: {
+            once: (event: string, fn: () => void) => void;
+            getZoom: () => number;
+            project: (lngLat: [number, number]) => { x: number; y: number };
+            getContainer: () => { getBoundingClientRect: () => { width: number; height: number } };
+            queryRenderedFeatures: (
+              geometry?: { x: number; y: number } | { layers: string[] } | [number, number],
+              options?: { layers: string[] },
+            ) => {
+              properties?: { point_count?: number; id?: string; name?: string };
+              geometry?: { coordinates?: [number, number] };
+              layer?: { id?: string };
+            }[];
+          };
+        };
+        const settle = (move: () => void) =>
+          new Promise<void>((resolve) => {
+            win.__qcMap.once("idle", resolve);
+            move();
+          });
+        await settle(() => win.setChrome(base));
+        await settle(() => win.setSelected(id, true));
+        await settle(() => win.setChrome({ ...base, sheetHeight: sheet }));
+        const measure = (name: string) => {
+          const canvas = document.createElement("canvas");
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return { width: textSize * 9, height: labelHeight };
+          ctx.font = `700 ${textSize}px sans-serif`;
+          const maxWidth = textSize * 9;
+          const words = String(name || "").split(/\s+/).filter(Boolean);
+          const lines: string[] = [];
+          let current = "";
+          words.forEach((word) => {
+            const next = current ? `${current} ${word}` : word;
+            if (current && ctx.measureText(next).width > maxWidth) {
+              lines.push(current);
+              current = word;
+            } else {
+              current = next;
+            }
+          });
+          if (current) lines.push(current);
+          const width = Math.min(
+            maxWidth,
+            Math.max(textSize, ...lines.map((line) => ctx.measureText(line).width)),
+          );
+          return { width: width + 4, height: Math.max(lines.length, 1) * textSize * 1.15 + 4 };
+        };
+        const box = win.__qcMap.getContainer().getBoundingClientRect();
+        const seen = new Set<string>();
+        const spots: { name: string; x: number; y: number }[] = [];
+        const spotLayers = ["clusters", "cluster-count", "pin-body", "nearby-body", "selected-body"];
+        win.__qcMap.queryRenderedFeatures({ layers: spotLayers }).forEach((feature) => {
+          const coords = feature.geometry?.coordinates;
+          if (!coords) return;
+          const count = feature.properties?.point_count;
+          const key = `${feature.properties?.id || "cluster"}:${count || ""}:${coords.join(",")}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          const point = win.__qcMap.project(coords);
+          spots.push({ name: feature.properties?.name || (count ? String(count) : "pin"), x: point.x, y: point.y });
+        });
+        const clusters: { x: number; y: number }[] = [];
+        win.__qcMap.queryRenderedFeatures({ layers: ["clusters"] }).forEach((feature) => {
+          const coords = feature.geometry?.coordinates;
+          if (!coords) return;
+          clusters.push(win.__qcMap.project(coords));
+        });
+        let selected: { x: number; y: number } | null = null;
+        win.__qcMap.queryRenderedFeatures({ layers: ["selected-body"] }).forEach((feature) => {
+          const coords = feature.geometry?.coordinates;
+          if (!coords || selected) return;
+          selected = win.__qcMap.project(coords);
+        });
+        const anchors = ["top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"];
+        const labels: {
+          name: string;
+          layer: string;
+          found: boolean;
+          left: number;
+          top: number;
+          right: number;
+          bottom: number;
+        }[] = [];
+        const labelSeen = new Set<string>();
+        win.__qcMap.queryRenderedFeatures({ layers: ["selected-label", "pin-label", "nearby-label"] }).forEach((feature) => {
+          const coords = feature.geometry?.coordinates;
+          const name = feature.properties?.name || "";
+          const layer = feature.layer?.id || "";
+          if (!coords || !name || labelSeen.has(`${layer}:${name}`)) return;
+          labelSeen.add(`${layer}:${name}`);
+          const point = win.__qcMap.project(coords);
+          const text = measure(name);
+          let found = false;
+          let placed = labelScreenBox("top", point, { width: textSize * 9, height: labelHeight }, textSize);
+          for (const anchor of anchors) {
+            const candidate = labelScreenBox(anchor, point, text, textSize);
+            const samples = [
+              { x: (candidate.left + candidate.right) / 2, y: (candidate.top + candidate.bottom) / 2 },
+              { x: (candidate.left + candidate.right) / 2, y: candidate.top + Math.min(8, text.height / 2) },
+              { x: (candidate.left + candidate.right) / 2, y: candidate.bottom - Math.min(8, text.height / 2) },
+            ];
+            const hit = samples.some((sample) =>
+              win.__qcMap
+                .queryRenderedFeatures([sample.x, sample.y], { layers: [layer] })
+                .some((item) => item.properties?.name === name),
+            );
+            if (hit) {
+              found = true;
+              placed = candidate;
+              break;
+            }
+          }
+          labels.push({ name, layer, found, left: placed.left, top: placed.top, right: placed.right, bottom: placed.bottom });
+        });
+        const padding = (win.__qcMap as unknown as { getPadding: () => { top: number; left: number; right: number; bottom: number } }).getPadding();
+        return { width: box.width, height: box.height, zoom: win.__qcMap.getZoom(), padding, spots, clusters, selected, labels };
+      },
+      {
+        base: { ...chrome },
+        sheet: sheetHeight,
+        plantId,
+        boxSource: labelScreenBoxSource,
+        textSize: LABEL_TEXT_SIZE,
+        labelHeight: LABEL_HEIGHT,
+      },
+    );
+  }
+
+  function framingFailures(
+    placed: Awaited<ReturnType<typeof framePlant>>,
+    sheetHeight: number,
+  ): string[] {
+    const chrome = mapChrome(0);
+    const rects = mapControlRects(chrome, { width: placed.width, height: placed.height }, sheetHeight);
+    const card = rects.find((rect) => rect.name === "sheet");
+    const failures: string[] = [];
+    const overlaps = (box: { left: number; top: number; right: number; bottom: number }, rect: ControlRect) =>
+      box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
+    const centerBox = 22;
+    placed.spots.forEach((spot) => {
+      rects.forEach((rect) => {
+        const near =
+          spot.x >= rect.left - centerBox &&
+          spot.x <= rect.right + centerBox &&
+          spot.y >= rect.top - centerBox &&
+          spot.y <= rect.bottom + centerBox;
+        if (near) failures.push(`${spot.name} center in ${rect.name}`);
+      });
+    });
+    if (!card) failures.push("missing card rect");
+    placed.labels.forEach((label) => {
+      if (label.layer === "selected-label" && !label.found) failures.push(`${label.name} label was not drawn`);
+      if (!label.found || !card) return;
+      if (overlaps(label, card)) failures.push(`${label.name} label intersects the card`);
+    });
+    if (placed.selected) {
+      placed.clusters.forEach((cluster) => {
+        const distance = Math.hypot(cluster.x - placed.selected!.x, cluster.y - placed.selected!.y);
+        if (distance < PIN_RADIUS + SELECTED_PIN_RADIUS) {
+          failures.push(`cluster overlaps the selected pin (${Math.round(distance)}px)`);
+        }
+      });
+    } else {
+      failures.push("selected pin was not drawn");
+    }
+    return failures;
+  }
+
+  it("keeps every plant label above the card from a direct link and from See where", async (ctx) => {
     if (!browser) {
       ctx.skip();
       return;
     }
     const focus = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    const sheetHeight = 280;
+    const failures: string[] = [];
     try {
-      await focus.goto(`${url}map?plant=red-yucca`, { waitUntil: "load" });
-      await focus.waitForFunction(
-        () => {
-          const map = (window as unknown as { __qcMap?: { loaded: () => boolean; getLayer: (id: string) => unknown } }).__qcMap;
-          return Boolean(map && map.loaded() && map.getLayer("pin-body"));
-        },
-        undefined,
-        { timeout: 30000 },
-      );
-      const chrome = mapChrome(0);
-      const sheetHeight = 280;
-      const placed = await focus.evaluate(
-        async ({ base, sheetHeight: sheet }) => {
-          const win = window as unknown as {
-            setChrome: (chrome: Record<string, number>) => void;
-            setSelected: (id: string | null, center?: boolean) => void;
-            __qcMap: {
-              once: (event: string, fn: () => void) => void;
-              project: (lngLat: [number, number]) => { x: number; y: number };
-              getContainer: () => { getBoundingClientRect: () => { width: number; height: number } };
-              queryRenderedFeatures: (options: { layers: string[] }) => {
-                properties?: { point_count?: number; id?: string; name?: string };
-                geometry?: { coordinates?: [number, number] };
-              }[];
-            };
-          };
-          const settle = (move: () => void) =>
-            new Promise<void>((resolve) => {
-              win.__qcMap.once("idle", resolve);
-              move();
-            });
-          await settle(() => win.setChrome(base));
-          const plant = new URLSearchParams(location.search).get("plant");
-          await settle(() => win.setSelected(plant, true));
-          await settle(() => win.setChrome({ ...base, sheetHeight: sheet }));
-          const box = win.__qcMap.getContainer().getBoundingClientRect();
-          const seen = new Set<string>();
-          const spots: { name: string; x: number; y: number }[] = [];
-          win.__qcMap
-            .queryRenderedFeatures({ layers: ["clusters", "cluster-count", "pin-body", "selected-body"] })
-            .forEach((feature) => {
-              const coords = feature.geometry?.coordinates;
-              if (!coords) return;
-              const count = feature.properties?.point_count;
-              const key = `${feature.properties?.id || "cluster"}:${count || ""}:${coords.join(",")}`;
-              if (seen.has(key)) return;
-              seen.add(key);
-              const point = win.__qcMap.project(coords);
-              spots.push({ name: feature.properties?.name || (count ? String(count) : "pin"), x: point.x, y: point.y });
-            });
-          return { width: box.width, height: box.height, spots };
-        },
-        { base: { ...chrome }, sheetHeight },
-      );
-      const rects = mapControlRects(chrome, { width: placed.width, height: placed.height }, sheetHeight);
-      const hits = placed.spots.filter((spot) =>
-        rects.some((rect) => spot.x >= rect.left && spot.x <= rect.right && spot.y >= rect.top && spot.y <= rect.bottom),
-      );
-      console.log("FOCUS_SPOTS", JSON.stringify({ spots: placed.spots, hits }));
-      expect(placed.spots.length).toBeGreaterThan(0);
-      expect(hits).toEqual([]);
+      await openGarden(focus);
+      for (const plant of plants) {
+        const placed = await framePlant(focus, plant.id, sheetHeight);
+        const found = framingFailures(placed, sheetHeight);
+        if (found.length) failures.push(`see-where ${plant.id}: ${found.join("; ")}`);
+        if (found.length) console.log("FOCUS", plant.id, "see-where", JSON.stringify({ zoom: placed.zoom, padding: placed.padding, spots: placed.spots, failures: found }));
+      }
+      for (const plant of plants) {
+        await openGarden(focus, plant.id);
+        const placed = await framePlant(focus, plant.id, sheetHeight);
+        const found = framingFailures(placed, sheetHeight);
+        if (found.length) {
+          failures.push(`direct ${plant.id}: ${found.join("; ")}`);
+          console.log("FOCUS", plant.id, "direct", JSON.stringify({ zoom: placed.zoom, padding: placed.padding, failures: found }));
+        }
+      }
+      expect(failures).toEqual([]);
     } finally {
       await focus.close();
     }
-  }, 45000);
+  }, 180000);
+
+  it("frames every plant above a card capped at half the screen at 200% text", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const focus = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    const sheetHeight = plantCardMaxHeight(844);
+    expect(sheetHeight).toBe(422);
+    const failures: string[] = [];
+    try {
+      await openGarden(focus);
+      for (const plant of plants) {
+        const placed = await framePlant(focus, plant.id, sheetHeight);
+        const found = framingFailures(placed, sheetHeight);
+        if (found.length) failures.push(`see-where ${plant.id}: ${found.join("; ")}`);
+        if (found.length) console.log("FOCUS200", plant.id, JSON.stringify({ zoom: placed.zoom, padding: placed.padding, spots: placed.spots, failures: found }));
+      }
+      for (const plant of plants) {
+        await openGarden(focus, plant.id);
+        const placed = await framePlant(focus, plant.id, sheetHeight);
+        const found = framingFailures(placed, sheetHeight);
+        if (found.length) failures.push(`direct ${plant.id}: ${found.join("; ")}`);
+      }
+      expect(failures).toEqual([]);
+    } finally {
+      await focus.close();
+    }
+  }, 180000);
 });

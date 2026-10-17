@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,6 +20,7 @@ import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
+import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
 import { listBottomPad, mapChrome } from "@/components/safeInset";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
@@ -55,12 +56,21 @@ export default function MapScreen() {
   const [areaHeight, setAreaHeight] = useState(0);
   const [stackBottom, setStackBottom] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
+  const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
+  const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
+  const cardCap = areaHeight > 0 ? plantCardMaxHeight(areaHeight) : 0;
+  const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
   const sheetCover = selectedId && sheetOpen ? sheetHeight : 0;
   useEffect(() => {
     if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId || !sheetOpen) return;
     console.warn("[map]", "card-open " + selectedId);
   }, [selectedId, sheetOpen]);
+  useEffect(() => {
+    return () => {
+      if (sheetTimer.current) clearTimeout(sheetTimer.current);
+    };
+  }, []);
   const chrome = useMemo(() => {
     const base = mapChrome(
       Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
@@ -128,6 +138,14 @@ export default function MapScreen() {
   function onControlsLayout(event: LayoutChangeEvent) {
     const next = Math.round(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
     setStackBottom((current) => (current === next ? current : next));
+  }
+
+  function onSheetLayout(event: LayoutChangeEvent) {
+    const next = Math.round(event.nativeEvent.layout.height);
+    if (sheetTimer.current) clearTimeout(sheetTimer.current);
+    sheetTimer.current = setTimeout(() => {
+      setSheetHeight((current) => (current === next ? current : next));
+    }, PLANT_CARD_SETTLE_MS);
   }
 
   return (
@@ -329,15 +347,18 @@ export default function MapScreen() {
       ) : null}
       {selected && sheetOpen ? (
         <View
-          style={styles.sheet}
+          style={[styles.sheet, cardCap > 0 ? { maxHeight: cardCap } : null]}
           collapsable={false}
           needsOffscreenAlphaCompositing
-          onLayout={(event) => {
-            const next = Math.round(event.nativeEvent.layout.height);
-            setSheetHeight((current) => (current === next ? current : next));
-          }}
+          onLayout={onSheetLayout}
         >
-          <View style={styles.sheetBar}>
+          <View
+            style={styles.sheetBar}
+            onLayout={(event) => {
+              const next = Math.round(event.nativeEvent.layout.height);
+              setBarHeight((current) => (current === next ? current : next));
+            }}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Collapse preview"
@@ -357,50 +378,55 @@ export default function MapScreen() {
               <AppText kind="button">✕ Close</AppText>
             </Pressable>
           </View>
-          <View style={styles.sheetBody}>
-            <View
-              style={[
-                styles.sheetThumb,
-                { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
-              ]}
-            >
-              {selected.photos[0] ? (
-                <PlantImage
-                  file={selected.photos[0].file}
-                  thumb
-                  width={72}
-                  height={72}
-                  label={`${selected.commonName}, ${selected.photos[0].caption}`}
-                />
-              ) : null}
-            </View>
-            <View style={styles.sheetCopy}>
-              <AppText kind="title3">{selected.commonName}</AppText>
-              {selected.scientificName ? (
-                <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
-                  {shortScientificName(selected.scientificName)}
+          <ScrollView
+            style={[styles.sheetScroll, scrollMax > 0 ? { maxHeight: scrollMax } : null]}
+            contentContainerStyle={styles.sheetScrollContent}
+          >
+            <View style={styles.sheetBody}>
+              <View
+                style={[
+                  styles.sheetThumb,
+                  { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
+                ]}
+              >
+                {selected.photos[0] ? (
+                  <PlantImage
+                    file={selected.photos[0].file}
+                    thumb
+                    width={72}
+                    height={72}
+                    label={`${selected.commonName}, ${selected.photos[0].caption}`}
+                  />
+                ) : null}
+              </View>
+              <View style={styles.sheetCopy}>
+                <AppText kind="title3">{selected.commonName}</AppText>
+                {selected.scientificName ? (
+                  <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+                    {shortScientificName(selected.scientificName)}
+                  </AppText>
+                ) : null}
+                <AppText kind="caption" color={theme.colors.sky}>
+                  {selectedMeters === undefined
+                    ? "📍 Turn on location to see distance"
+                    : `📍 ${distanceLabel(selectedMeters)}`}
+                  {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
                 </AppText>
-              ) : null}
-              <AppText kind="caption" color={theme.colors.sky}>
-                {selectedMeters === undefined
-                  ? "📍 Turn on location to see distance"
-                  : `📍 ${distanceLabel(selectedMeters)}`}
-                {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
-              </AppText>
+              </View>
             </View>
-          </View>
-          {selected.summary ? <AppText>{selected.summary}</AppText> : null}
-          {selected.caution ? <AppText>{selected.caution.summary}</AppText> : null}
-          <View style={styles.sheetButtons}>
-            <View style={styles.grow}>
-              <PlantDetailsButton id={selected.id} name={selected.commonName} />
+            {selected.summary ? <AppText>{selected.summary}</AppText> : null}
+            {selected.caution ? <AppText>{selected.caution.summary}</AppText> : null}
+            <View style={styles.sheetButtons}>
+              <View style={styles.grow}>
+                <PlantDetailsButton id={selected.id} name={selected.commonName} />
+              </View>
+              <FavoriteButton
+                saved={favorites.isSaved(selected.id)}
+                plantName={selected.commonName}
+                onPress={() => favorites.toggle(selected.id)}
+              />
             </View>
-            <FavoriteButton
-              saved={favorites.isSaved(selected.id)}
-              plantName={selected.commonName}
-              onPress={() => favorites.toggle(selected.id)}
-            />
-          </View>
+          </ScrollView>
         </View>
       ) : selected ? (
         <Pressable
@@ -563,9 +589,17 @@ const styles = StyleSheet.create({
     borderTopRightRadius: theme.radius.xl,
     padding: theme.space.md,
     gap: theme.space.sm,
+    overflow: "hidden",
     ...theme.shadow.card,
     zIndex: pinCardLayer.zIndex,
     elevation: pinCardLayer.elevation,
+  },
+  sheetScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  sheetScrollContent: {
+    gap: theme.space.sm,
   },
   sheetBar: {
     flexDirection: "row",

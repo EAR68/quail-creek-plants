@@ -69,7 +69,17 @@ describe("map html", () => {
     expect(html).toContain("flyCamera(");
     expect(html).toContain("fitCamera(");
     expect(html).toContain("sheetHeight");
+    expect(html).toContain("selectedPinRadius");
+    expect(html).toContain("labelHeight");
+    expect(html).toContain("cardMargin");
+    expect(html).toContain("sheetHeight + selectedPinRadius + labelHeight + cardMargin");
     expect(html).toContain("nextSheet !== previousSheet");
+    expect(html).toContain("symbol-sort-key");
+    expect(html).toContain("nearby-body");
+    expect(html).toContain("moveLayer");
+    expect(html).toContain("frameRoom");
+    expect(html).toContain("columnCushion");
+    expect(html).toContain("nearbyMeters");
     expect(html).toContain('map.on("style.load", rewriteNumericFilters)');
     expect(html).toContain("if (map.isStyleLoaded && map.isStyleLoaded()) rewriteNumericFilters();");
     expect(html).toContain("map.setFilter(layer.id, numericFilter(layer.filter))");

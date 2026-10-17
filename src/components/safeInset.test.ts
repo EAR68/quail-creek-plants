@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CARD_MARGIN, LABEL_HEIGHT, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
 import { listBottomPad, mapChrome, mapControlRects, mapPadding } from "@/components/safeInset";
 
 describe("map safe area", () => {
@@ -14,19 +15,22 @@ describe("map safe area", () => {
   it("insets the camera for the controls drawn over the map", () => {
     const chrome = mapChrome(40, 56);
     const pad = mapPadding(chrome);
-    expect(pad.top).toBe(chrome.toolsTop + 24 + 8);
+    expect(pad.top).toBe(chrome.toolsTop + PIN_RADIUS + 8);
     expect(pad.top).toBeGreaterThan(chrome.zoomTop + 96);
     expect(pad.left).toBe(216);
-    expect(pad.right).toBe(chrome.rightInset + 48 + 24 + 8);
-    expect(pad.bottom).toBeGreaterThanOrEqual(96);
+    expect(pad.right).toBe(chrome.rightInset + 48 + PIN_RADIUS + 8);
+    expect(pad.bottom).toBe(72 + PIN_RADIUS + 8);
   });
 
   it("keeps pins above the open plant card", () => {
     const chrome = mapChrome(40, 56);
     const closed = mapPadding(chrome);
     const open = mapPadding({ ...chrome, sheetHeight: 220 });
-    expect(open.bottom).toBe(220 + 24 + 8);
+    const taller = mapPadding({ ...chrome, sheetHeight: 280 });
+    expect(open.bottom).toBe(220 + SELECTED_PIN_RADIUS + LABEL_HEIGHT + CARD_MARGIN);
+    expect(taller.bottom - open.bottom).toBe(60);
     expect(open.bottom).toBeGreaterThan(closed.bottom);
+    expect(closed.bottom).toBe(72 + PIN_RADIUS + 8);
     expect(open.top).toBe(closed.top);
   });
 

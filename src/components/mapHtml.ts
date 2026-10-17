@@ -1,5 +1,5 @@
 import { mapAnnouncement } from "@/components/mapAnnouncement";
-import { mapPaddingSource, numericFilterSource } from "@/components/mapPageScript";
+import { COLUMN_CUSHION, FRAME_ROOM, NEARBY_METERS, mapPaddingSource, numericFilterSource } from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
 import { mapChrome } from "@/components/safeInset";
 
@@ -224,8 +224,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       const iconSvgs = ${iconPayload};
       window.__chrome = ${JSON.stringify(mapChrome(0))};
       let pinFocused = false;
-      function applyPadding(chrome) {
-        const pad = mapPadding(chrome || window.__chrome || {});
+      const frameRoom = ${FRAME_ROOM};
+      const columnCushion = ${COLUMN_CUSHION};
+      const nearbyMeters = ${NEARBY_METERS};
+      function applyPadding(pad) {
         map.setPadding(pad);
         const text = "padding-applied top=" + pad.top + " left=" + pad.left + " right=" + pad.right + " bottom=" + pad.bottom;
         if (text !== window.__padLog) {
@@ -235,7 +237,15 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         return pad;
       }
       function cameraPadding() {
-        return applyPadding(window.__chrome);
+        let pad = mapPadding(window.__chrome || {});
+        const sheet = window.__chrome && window.__chrome.sheetHeight ? Number(window.__chrome.sheetHeight) : 0;
+        if (sheet > 0) {
+          const size = map.getContainer().getBoundingClientRect();
+          const room = size.height - pad.bottom - frameRoom;
+          const top = room < pad.top ? Math.max(0, Math.round(room)) : pad.top;
+          pad = { top: top, left: pad.left + columnCushion, right: pad.right, bottom: pad.bottom };
+        }
+        return applyPadding(pad);
       }
       function noteCamera(reason, options) {
         let text = "camera " + reason;
@@ -455,8 +465,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           /* A missing sprite must not stop the style from painting. */
         }
       });
-      function labelLayout(overlap) {
-        return {
+      function labelLayout(overlap, sortKey) {
+        const layout = {
           "text-field": ["get", "name"],
           "text-font": LABEL_FONT,
           "text-size": 16,
@@ -468,6 +478,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "text-allow-overlap": overlap,
           "text-padding": 4
         };
+        if (sortKey) layout["symbol-sort-key"] = sortKey;
+        return layout;
       }
       const labelPaint = {
         "text-color": "#1F1A17",
@@ -499,6 +511,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           clusterMaxZoom: MAX_ZOOM,
           maxzoom: MAX_ZOOM + 1
         });
+        map.addSource("nearby", { type: "geojson", data: emptyCollection() });
         map.addSource("selected", { type: "geojson", data: emptyCollection() });
         map.addSource("user", { type: "geojson", data: emptyCollection() });
         map.addLayer({
@@ -562,6 +575,38 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           paint: labelPaint
         });
         map.addLayer({
+          id: "nearby-body",
+          type: "circle",
+          source: "nearby",
+          paint: {
+            "circle-color": "#2F5D3A",
+            "circle-radius": 24,
+            "circle-stroke-width": 3,
+            "circle-stroke-color": "#FFFFFF"
+          }
+        });
+        if (iconsOk) {
+          map.addLayer({
+            id: "nearby-icon",
+            type: "symbol",
+            source: "nearby",
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-size": 1,
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true
+            }
+          });
+        }
+        map.addLayer({
+          id: "nearby-label",
+          type: "symbol",
+          source: "nearby",
+          minzoom: LABEL_ZOOM,
+          layout: labelLayout(false),
+          paint: labelPaint
+        });
+        map.addLayer({
           id: "user-dot",
           type: "circle",
           source: "user",
@@ -600,7 +645,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             layout: {
               "icon-image": ["get", "icon"],
               "icon-size": 1.25,
-              "icon-allow-overlap": true
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true,
+              "symbol-sort-key": 1000
             }
           });
         }
@@ -608,12 +655,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           id: "selected-label",
           type: "symbol",
           source: "selected",
-          layout: labelLayout(true),
+          layout: labelLayout(true, 1000),
           paint: labelPaint
         });
         installed = true;
+        raiseSelected();
         post({ type: "milestone", name: "sources-added" });
-        ["clusters", "cluster-count", "pin-body", "pin-icon", "pin-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+        ["clusters", "cluster-count", "pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
           map.on("click", layer, function (event) {
             handleTap(event.point);
@@ -633,17 +681,42 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
         return pin;
       }
+      function raiseSelected() {
+        ["selected-ring", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+          if (map.getLayer(layer)) map.moveLayer(layer);
+        });
+      }
+      function splitPins(selected) {
+        const far = [];
+        const near = [];
+        const origin = selected ? findPin(selected) : null;
+        data.pins.forEach(function (pin) {
+          if (origin && pin.id === origin.id) return;
+          if (origin && metersBetween(origin, pin) <= nearbyMeters) near.push(toFeature(pin));
+          else far.push(toFeature(pin));
+        });
+        return {
+          far: { type: "FeatureCollection", features: far },
+          near: { type: "FeatureCollection", features: near }
+        };
+      }
       function showSelected(id) {
         selectedId = id || null;
         const source = map.getSource("selected");
-        if (!source) return;
+        const plants = map.getSource("plants");
+        const nearby = map.getSource("nearby");
+        if (!source || !plants) return;
         const pin = selectedId ? findPin(selectedId) : null;
+        const split = splitPins(selectedId);
         source.setData(pin ? { type: "FeatureCollection", features: [toFeature(pin)] } : emptyCollection());
+        plants.setData(split.far);
+        if (nearby) nearby.setData(split.near);
         const hide = ["!=", ["get", "id"], selectedId || ""];
         ["pin-body", "pin-icon", "pin-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
           map.setFilter(layer, ["all", ["!", ["has", "point_count"]], hide]);
         });
+        raiseSelected();
       }
       function sameCoordinates(leaves) {
         const origin = leaves[0].geometry && leaves[0].geometry.coordinates;
@@ -709,7 +782,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           return;
         }
         const pins = map.queryRenderedFeatures(point, {
-          layers: ["pin-body", "pin-icon", "pin-label", "selected-body", "selected-icon", "selected-label"]
+          layers: ["pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"]
         });
         const ids = [];
         pins.forEach(function (feature) {
