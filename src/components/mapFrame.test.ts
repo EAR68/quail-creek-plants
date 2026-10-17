@@ -18,7 +18,7 @@ import {
   zoomToSeparate,
 } from "@/components/mapPageScript";
 import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
-import { SHEET_ACTION_GAP } from "@/components/plantCard";
+import { cardHeaderLayout } from "@/components/plantCard";
 import { mapChrome, mapPadding } from "@/components/safeInset";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -90,10 +90,16 @@ describe("map card copy", () => {
 });
 
 describe("plant card actions", () => {
-  it("leaves a gap between Collapse and Close at 200% text", () => {
-    expect(SHEET_ACTION_GAP).toBeGreaterThanOrEqual(8);
+  it("keeps Close as the only card control and stacks it when the name column is tight", () => {
     const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
-    expect(source).toContain("SHEET_ACTION_GAP");
-    expect(source).toContain("flexShrink: 1");
+    expect(source).toContain("✕ Close");
+    expect(source).toContain("borderColor: theme.colors.ink");
+    expect(source).not.toContain("Collapse");
+    expect(source).not.toContain("Expand ");
+    expect(source).not.toContain("sheetOpen");
+    expect(cardHeaderLayout(390, 1).stacked).toBe(false);
+    expect(cardHeaderLayout(390, 2).closeOnOwnRow).toBe(true);
+    expect(cardHeaderLayout(390, 2).thumbBelowName).toBe(true);
+    expect(cardHeaderLayout(390, 2).rowMinHeight).toBe(48);
   });
 });

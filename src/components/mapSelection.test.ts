@@ -11,7 +11,7 @@ import {
   FOCUS_WHEN_CONTROLS_HIDE,
   FOCUS_WHEN_CONTROLS_RETURN,
 } from "@/components/mapSelection";
-import { plantCardMaxHeight, sheetActionLayout } from "@/components/plantCard";
+import { cardHeaderLayout, plantCardMaxHeight } from "@/components/plantCard";
 import { buildMapHtml } from "@/components/mapHtml";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -94,7 +94,7 @@ describe("selected map chrome", () => {
       { zoomTop: 12, zoomHeight: 96, sheetHeight: sheet },
       { width: 390, height: 600 },
     );
-    expect(sheet).toBe(330);
+    expect(sheet).toBe(300);
     expect(pad.top).toBe(12 + 96 + 24);
     expect(pad.bottom).toBe(sheet + 24);
     expect(pad.left).toBe(24);
@@ -107,11 +107,24 @@ describe("selected map chrome", () => {
     expect(centerY).toBeCloseTo((gapTop + 24 + cardTop - 24) / 2, 5);
   });
 
-  it("stacks Collapse and Close only when the two labels do not fit", () => {
-    expect(sheetActionLayout(390, 1).stacked).toBe(false);
-    expect(sheetActionLayout(390, 2).stacked).toBe(true);
-    expect(sheetActionLayout(360, 2).stacked).toBe(true);
-    expect(sheetActionLayout(390, 2).rowHeight).toBe(48);
-    expect(sheetActionLayout(844, 1).stacked).toBe(false);
+  it("puts Close on the name row at 100% text and on its own row at 2x", () => {
+    const phone = cardHeaderLayout(390, 1);
+    const large = cardHeaderLayout(390, 2);
+    const narrow = cardHeaderLayout(360, 2);
+    expect(phone.stacked).toBe(false);
+    expect(phone.closeOnOwnRow).toBe(false);
+    expect(phone.thumbBelowName).toBe(false);
+    expect(phone.nameWidth).toBeGreaterThanOrEqual(Math.round((phone.inner - 72 - 12) * 0.6));
+    expect(large.stacked).toBe(true);
+    expect(large.closeOnOwnRow).toBe(true);
+    expect(large.thumbBelowName).toBe(true);
+    expect(large.rowMinHeight).toBeGreaterThanOrEqual(48);
+    expect(narrow.stacked).toBe(true);
+    expect(cardHeaderLayout(360, 1).thumbBelowName).toBe(false);
+    expect(cardHeaderLayout(844, 1).stacked).toBe(false);
+    const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
+    expect(source).not.toContain("Collapse");
+    expect(source).not.toContain("sheetOpen");
+    expect(source).toContain("✕ Close");
   });
 });

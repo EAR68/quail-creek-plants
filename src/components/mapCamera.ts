@@ -14,7 +14,7 @@ export function rememberMapView(
   return saved ?? current;
 }
 
-/** Close and Collapse both return to that saved view. */
+/** Close returns to that saved view. */
 export function viewAfterPinDismiss(saved: MapViewSnapshot | null): MapViewSnapshot | null {
   return saved;
 }
