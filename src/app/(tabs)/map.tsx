@@ -47,15 +47,16 @@ export default function MapScreen() {
   }
   const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [areaHeight, setAreaHeight] = useState(0);
+  const [stackBottom, setStackBottom] = useState(0);
   const insets = useSafeAreaInsets();
-  const chrome = useMemo(
-    () =>
-      mapChrome(
-        Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
-        Platform.OS === "android" ? 56 : 0,
-      ),
-    [insets.top],
-  );
+  const chrome = useMemo(() => {
+    const base = mapChrome(
+      Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
+      Platform.OS === "android" ? 56 : 0,
+    );
+    if (stackBottom > base.titleTop) return { ...base, toolsTop: stackBottom + 8 };
+    return base;
+  }, [insets.top, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
 
   const filtered = useMemo(() => {
@@ -105,12 +106,18 @@ export default function MapScreen() {
     if (next > 0 && next !== areaHeight) setAreaHeight(next);
   }
 
+  function onControlsLayout(event: LayoutChangeEvent) {
+    const next = Math.round(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
+    setStackBottom((current) => (current === next ? current : next));
+  }
+
   return (
     <View style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
       <PlantMap
         pins={pins}
         userLocation={location}
         chrome={chrome}
+        announceList
         focusId={focusPlant}
         onSelect={(id) => {
           setClusterIds([]);
@@ -128,7 +135,11 @@ export default function MapScreen() {
           if (!available) setShowList(true);
         }}
       />
-      <View style={[styles.top, { top: chrome.titleTop }]} pointerEvents="box-none">
+      <View
+        style={[styles.controls, { top: chrome.titleTop }]}
+        pointerEvents="box-none"
+        onLayout={onControlsLayout}
+      >
         <View style={styles.titleChip}>
           <AppText kind="title1" accessibilityRole="header">
             Map
@@ -142,6 +153,31 @@ export default function MapScreen() {
           accessibilityLabel="Center on me"
           style={styles.center}
         />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            showList
+              ? "Hide plant list"
+              : "Show list of plants on the map. Lists every plant so you can hear each one."
+          }
+          accessibilityHint="Lists every plant. This is how a screen reader reaches each plant."
+          onPress={() => setShowList((value) => !value)}
+          style={styles.tool}
+        >
+          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+            {showList ? "Hide list" : "Show list"}
+          </AppText>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={active ? "Filters on" : "Filters"}
+          onPress={() => setShowFilters((value) => !value)}
+          style={styles.tool}
+        >
+          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+            {active ? "Filters on" : "Filters"}
+          </AppText>
+        </Pressable>
       </View>
       {__DEV__ ? (
         <Pressable
@@ -155,22 +191,6 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       ) : null}
-      <View style={[styles.tools, { top: chrome.toolsTop }]} pointerEvents="box-none">
-        <Pressable accessibilityRole="button" onPress={() => setShowList((value) => !value)} style={styles.tool}>
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
-            {showList ? "Hide list" : "Show list"}
-          </AppText>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowFilters((value) => !value)}
-          style={styles.tool}
-        >
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
-            {active ? "Filters on" : "Filters"}
-          </AppText>
-        </Pressable>
-      </View>
       {message ? (
         <View style={[styles.message, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <AppText>{message}</AppText>
@@ -336,16 +356,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.sand,
   },
-  top: {
+  controls: {
     position: "absolute",
     top: 12,
     left: 16,
-    right: 16,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
+    width: 168,
     gap: theme.space.sm,
+    alignItems: "stretch",
   },
   titleChip: {
     backgroundColor: theme.colors.sand,
@@ -354,7 +371,7 @@ const styles = StyleSheet.create({
   },
   center: {
     backgroundColor: theme.colors.sky,
-    alignSelf: "flex-start",
+    alignSelf: "stretch",
     flexShrink: 1,
     maxWidth: "100%",
   },
@@ -370,18 +387,13 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: theme.colors.border,
   },
-  tools: {
-    position: "absolute",
-    left: 16,
-    top: 88,
-    gap: theme.space.sm,
-  },
   tool: {
     minHeight: theme.size.minTap,
     justifyContent: "center",
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.md,
     paddingHorizontal: theme.space.md,
+    alignSelf: "stretch",
   },
   toolText: {
     textDecorationLine: "underline",

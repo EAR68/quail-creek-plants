@@ -1,6 +1,8 @@
+import { mapAnnouncement } from "@/components/mapAnnouncement";
 import { clusterTapPlan } from "@/components/clusterTap";
 import { numericFilter } from "@/components/numericFilter";
-import { mapPadding } from "@/components/safeInset";
+import { pinIcons } from "@/components/pinIcons";
+import { mapChrome, mapPadding } from "@/components/safeInset";
 
 export type MapPinInput = {
   id: string;
@@ -19,8 +21,12 @@ export type MapPinInput = {
  * Pins, clusters, the selected ring, and labels are drawn in the WebGL canvas.
  * DOM markers stay stuck on this Android WebView, and left/top writes cancel drags.
  */
-export function buildMapHtml(pins: readonly MapPinInput[]): string {
+export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: string }): string {
   const payload = JSON.stringify({ pins }).replace(/</g, "\\u003c");
+  const label = escapeHtml(options?.label ?? mapAnnouncement(new Set(pins.map((pin) => pin.id)).size));
+  const iconPayload = JSON.stringify(
+    Object.fromEntries(Object.values(pinIcons).map((icon) => [icon.kind, icon.svg])),
+  ).replace(/</g, "\\u003c");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -41,7 +47,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
   </style>
 </head>
 <body>
-  <div id="map" role="region" aria-label="Map of plants"></div>
+  <div id="map" role="region" aria-label="${label}"></div>
   <p class="map-credit" style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:700 16px/1.3 sans-serif;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
   <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp.js"></script>
   <script>
@@ -111,7 +117,8 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         maxZoom: 19,
         attributionControl: true,
         fadeDuration: 0,
-        preserveDrawingBuffer: true
+        preserveDrawingBuffer: true,
+        canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true }
       });
       window.__qcMap = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -126,11 +133,13 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       let selectedId = null;
       const LABEL_ZOOM = 16;
       const STREET_ZOOM = 17;
-      const CLUSTER_PX = 72;
+      const MAX_ZOOM = 19;
+      const CLUSTER_PX = 54;
       const clusterTapPlan = ${clusterTapPlan.toString()};
       const mapPadding = ${mapPadding.toString()};
       const LABEL_FONT = ["Noto Sans Bold"];
-      window.__chrome = { statusBottom: 0, titleTop: 12, toolsTop: 84, toolsHeight: 104, zoomTop: 88, rightInset: 8 };
+      const iconSvgs = ${iconPayload};
+      window.__chrome = ${JSON.stringify(mapChrome(0))};
       function applyPadding(chrome) {
         const pad = mapPadding(chrome || window.__chrome || {});
         map.setPadding(pad);
@@ -149,7 +158,10 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         fit();
       };
       function iconName(glyph) {
-        return glyph && String(glyph).indexOf("🌵") !== -1 ? "cactus" : "leaf";
+        const text = String(glyph || "");
+        if (text.indexOf("🌵") !== -1) return "cactus";
+        if (text.indexOf("🌼") !== -1 || text.indexOf("🌸") !== -1) return "flower";
+        return "leaf";
       }
       function toFeature(pin) {
         return {
@@ -161,34 +173,128 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       function emptyCollection() {
         return { type: "FeatureCollection", features: [] };
       }
-      function paintIcon(kind) {
+      function drawFallback(kind) {
         const canvas = document.createElement("canvas");
         canvas.width = 64;
         canvas.height = 64;
         const g = canvas.getContext("2d");
-        g.lineCap = "round";
-        g.lineJoin = "round";
-        g.strokeStyle = "#FFFFFF";
-        g.fillStyle = "#FFFFFF";
-        g.lineWidth = 6;
+        g.clearRect(0, 0, 64, 64);
         if (kind === "cactus") {
+          g.fillStyle = "#5CDB3A";
+          g.strokeStyle = "#145214";
+          g.lineWidth = 3;
+          g.fillRect(10, 26, 16, 14);
+          g.strokeRect(10, 26, 16, 14);
+          g.fillRect(38, 20, 16, 14);
+          g.strokeRect(38, 20, 16, 14);
+          g.fillRect(24, 14, 16, 42);
+          g.strokeRect(24, 14, 16, 42);
+          g.fillStyle = "#FF3B6A";
           g.beginPath();
-          g.moveTo(32, 52);
-          g.lineTo(32, 16);
-          g.moveTo(32, 38);
-          g.lineTo(16, 38);
-          g.lineTo(16, 22);
-          g.moveTo(32, 30);
-          g.lineTo(48, 30);
-          g.lineTo(48, 14);
-          g.stroke();
+          g.arc(32, 12, 5, 0, Math.PI * 2);
+          g.fill();
+        } else if (kind === "flower") {
+          g.fillStyle = "#FFE14A";
+          [[32, 14], [50, 30], [43, 50], [21, 50], [14, 30]].forEach(function (point) {
+            g.beginPath();
+            g.arc(point[0], point[1], 11, 0, Math.PI * 2);
+            g.fill();
+          });
+          g.fillStyle = "#FF5A1F";
+          g.beginPath();
+          g.arc(32, 32, 8, 0, Math.PI * 2);
+          g.fill();
         } else {
+          g.fillStyle = "#B6F25A";
           g.beginPath();
-          g.ellipse(34, 34, 13, 22, -0.7, 0, Math.PI * 2);
+          g.moveTo(32, 4);
+          g.bezierCurveTo(54, 18, 60, 40, 32, 60);
+          g.bezierCurveTo(4, 40, 10, 18, 32, 4);
           g.fill();
         }
-        return g.getImageData(0, 0, canvas.width, canvas.height);
+        return g.getImageData(0, 0, 64, 64);
       }
+      function loadIcon(kind) {
+        return new Promise(function (resolve) {
+          const svg = iconSvgs[kind];
+          if (!svg) {
+            resolve(drawFallback(kind));
+            return;
+          }
+          const image = new Image();
+          image.onload = function () {
+            const canvas = document.createElement("canvas");
+            canvas.width = 64;
+            canvas.height = 64;
+            const g = canvas.getContext("2d");
+            g.clearRect(0, 0, 64, 64);
+            g.drawImage(image, 0, 0, 64, 64);
+            const pixels = g.getImageData(0, 0, 64, 64);
+            const center = (32 * 64 + 32) * 4;
+            if (pixels.data[center + 3] < 200) resolve(drawFallback(kind));
+            else resolve(pixels);
+          };
+          image.onerror = function () {
+            resolve(drawFallback(kind));
+          };
+          image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        });
+      }
+      const iconBitmaps = {};
+      let iconsReady = null;
+      function prepareIcons() {
+        if (!iconsReady) {
+          iconsReady = Promise.all(["leaf", "cactus", "flower"].map(function (kind) {
+            return loadIcon(kind).then(function (pixels) {
+              iconBitmaps[kind] = pixels;
+            });
+          }));
+        }
+        return iconsReady;
+      }
+      function standInIcon(id) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 24;
+        canvas.height = 24;
+        const g = canvas.getContext("2d");
+        const name = String(id || "");
+        g.lineWidth = 2;
+        g.strokeStyle = "#1F1A17";
+        if (name.indexOf("road") === 0) {
+          g.fillStyle = "#FFFFFF";
+          g.fillRect(3, 5, 18, 14);
+          g.strokeRect(3, 5, 18, 14);
+        } else if (name.indexOf("swim") !== -1) {
+          g.fillStyle = "#7EC8E3";
+          g.fillRect(3, 6, 18, 12);
+          g.strokeRect(3, 6, 18, 12);
+        } else if (name.indexOf("gate") !== -1) {
+          g.fillStyle = "#C4B49A";
+          g.fillRect(4, 8, 16, 10);
+          g.strokeRect(4, 8, 16, 10);
+          g.beginPath();
+          g.moveTo(4, 8);
+          g.lineTo(12, 3);
+          g.lineTo(20, 8);
+          g.stroke();
+        } else {
+          g.fillStyle = "#F4E7CF";
+          g.beginPath();
+          g.arc(12, 12, 7, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+        }
+        return g.getImageData(0, 0, 24, 24);
+      }
+      map.on("styleimagemissing", function (event) {
+        const id = event && event.id;
+        if (!id || id === "leaf" || id === "cactus" || id === "flower" || map.hasImage(id)) return;
+        try {
+          map.addImage(id, standInIcon(id), { pixelRatio: 2 });
+        } catch (err) {
+          /* Another tile asked for the same sprite during this frame. */
+        }
+      });
       function labelLayout(overlap) {
         return {
           "text-field": ["get", "name"],
@@ -196,10 +302,11 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           "text-size": 16,
           "text-max-width": 9,
           "text-line-height": 1.15,
-          "text-anchor": "top",
-          "text-offset": [0, 1.5],
-          "text-justify": "center",
-          "text-allow-overlap": overlap
+          "text-variable-anchor": ["top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"],
+          "text-radial-offset": 1.35,
+          "text-justify": "auto",
+          "text-allow-overlap": overlap,
+          "text-padding": 4
         };
       }
       const labelPaint = {
@@ -210,14 +317,17 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       let installed = false;
       function install() {
         if (installed || !map.isStyleLoaded()) return;
-        map.addImage("leaf", paintIcon("leaf"), { pixelRatio: 2 });
-        map.addImage("cactus", paintIcon("cactus"), { pixelRatio: 2 });
+        if (!iconBitmaps.leaf || !iconBitmaps.cactus || !iconBitmaps.flower) return;
+        ["leaf", "cactus", "flower"].forEach(function (kind) {
+          if (!map.hasImage(kind)) map.addImage(kind, iconBitmaps[kind], { pixelRatio: 2 });
+        });
         map.addSource("plants", {
           type: "geojson",
           data: { type: "FeatureCollection", features: data.pins.map(toFeature) },
           cluster: true,
           clusterRadius: CLUSTER_PX,
-          clusterMaxZoom: STREET_ZOOM - 1
+          clusterMaxZoom: MAX_ZOOM,
+          maxzoom: MAX_ZOOM + 1
         });
         map.addSource("selected", { type: "geojson", data: emptyCollection() });
         map.addSource("user", { type: "geojson", data: emptyCollection() });
@@ -266,7 +376,10 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           layout: {
             "icon-image": ["get", "icon"],
             "icon-size": 1,
-            "icon-allow-overlap": true
+            // Street labels are placed first. Overlap stays on so the leaf
+            // or cactus is not dropped. Nearby plants cluster instead.
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true
           }
         });
         map.addLayer({
@@ -499,12 +612,16 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         }
       }
       function announce() {
-        try { install(); } catch (err) { report(err && err.message ? err.message : err); }
-        fit();
-        if (!announced && map.getLayer("pin-body")) {
-          announced = true;
-          post({ type: "ready" });
-        }
+        prepareIcons().then(function () {
+          try { install(); } catch (err) { report(err && err.message ? err.message : err); }
+          fit();
+          if (!announced && map.getLayer("pin-body")) {
+            announced = true;
+            post({ type: "ready" });
+          }
+        }).catch(function (err) {
+          report(err && err.message ? err.message : err);
+        });
       }
       map.on("load", announce);
       setTimeout(announce, 800);
@@ -513,4 +630,8 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
   </script>
 </body>
 </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }

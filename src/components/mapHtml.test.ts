@@ -31,6 +31,16 @@ describe("map html", () => {
     expect(html).toContain('"cactus"');
     expect(html).toContain('"text-max-width": 9');
     expect(html).toContain('"text-allow-overlap": overlap');
+    expect(html).toContain("text-variable-anchor");
+    expect(html).toContain("clusterMaxZoom: MAX_ZOOM");
+    expect(html).toContain("styleimagemissing");
+    expect(html).toContain("encodeURIComponent");
+    expect(html).toContain("image.onload");
+    expect(html).toContain("#5CDB3A");
+    expect(html).toContain("#B6F25A");
+    expect(html).toContain("#FF5A1F");
+    expect(html).toContain("Map of 1 plant.");
+    expect(html).not.toContain("ellipse");
     expect(html).toContain("queryRenderedFeatures");
     expect(html).toContain('map.on("click", layer');
     expect(html).toContain("setPadding");

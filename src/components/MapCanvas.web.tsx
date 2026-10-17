@@ -25,10 +25,11 @@ export const MapCanvas = forwardRef<
   MapCanvasHandle,
   {
     html: string;
+    label?: string;
     onMessage: (data: string) => void;
     onError: () => void;
   }
->(function MapCanvas({ html, onMessage }, ref) {
+>(function MapCanvas({ html, label = "Map of plants", onMessage }, ref) {
   const frameRef = useRef<Frame | null>(null);
   // srcdoc documents have origin "null", while a blob worker keeps the page origin.
   // MapLibre ignores tile messages when those origins differ, so the map never requests tiles.
@@ -65,7 +66,7 @@ export const MapCanvas = forwardRef<
   return createElement(
     "iframe" as never,
     {
-      title: "Map of plants around Quail Creek",
+      title: label,
       src: url,
       style: { border: 0, width: "100%", height: "100%", backgroundColor: "#E7D3B0" },
       ref: (node: Frame | null) => {

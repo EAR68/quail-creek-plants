@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
 import { AppText } from "@/components/ui";
+import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import { colors } from "@/theme/colors";
 
@@ -19,6 +20,7 @@ export function PlantMap({
   onAvailability,
   onCluster,
   chrome = null,
+  announceList = false,
 }: {
   pins: MapPinInput[];
   userLocation?: LatLon | null;
@@ -30,9 +32,12 @@ export function PlantMap({
   focusId?: string | null;
   onAvailability?: (available: boolean) => void;
   chrome?: Record<string, number> | null;
+  /** On the map tab, point screen readers at Show list. */
+  announceList?: boolean;
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
-  const html = useMemo(() => buildMapHtml(pins), [pins]);
+  const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
+  const html = useMemo(() => buildMapHtml(pins, { label }), [label, pins]);
   const [status, setStatus] = useState({ token: html, ready: false, failed: false });
   const [webError, setWebError] = useState("");
   if (status.token !== html) {
@@ -112,10 +117,11 @@ export function PlantMap({
   }
 
   return (
-    <View style={[styles.frame, fill ? styles.fill : { height }]} accessibilityLabel="Map of plant places">
+    <View style={[styles.frame, fill ? styles.fill : { height }]} accessibilityLabel={label}>
       <MapCanvas
         ref={mapRef}
         html={html}
+        label={label}
         onMessage={onMessage}
         onError={() => setStatus((current) => ({ ...current, failed: true }))}
       />

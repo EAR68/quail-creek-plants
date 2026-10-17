@@ -10,19 +10,27 @@ export type MapChrome = {
 };
 
 /**
- * Positions for the controls drawn over the map.
- * `gearGap` leaves room for a button that sits on the top-right of the map,
- * such as the Expo Go dev menu on Android.
+ * Title, Center on me, Show list, and Filters stack in one column.
+ * The extra height lets Center on me wrap at large text without covering
+ * the buttons under it. `gearGap` drops the zoom buttons below a control
+ * in the top-right, such as the Expo Go dev menu on Android.
  */
+const TITLE_BLOCK = 48;
+const CENTER_BLOCK = 96;
+const TOOL_BLOCK = 56;
+const STACK_GAP = 8;
+
 export function mapChrome(safeTop: number, gearGap = 0): MapChrome {
   const top = Math.max(0, Math.round(safeTop));
   const extra = Math.max(0, Math.round(gearGap));
+  const titleTop = top + 12;
+  const stack = TITLE_BLOCK + STACK_GAP + CENTER_BLOCK + STACK_GAP + TOOL_BLOCK + STACK_GAP + TOOL_BLOCK;
   return {
     statusBottom: top,
-    titleTop: top + 12,
-    toolsTop: top + 84,
-    toolsHeight: 104,
-    zoomTop: top + 88 + extra,
+    titleTop,
+    toolsTop: titleTop + stack + STACK_GAP,
+    toolsHeight: 0,
+    zoomTop: titleTop + extra,
     rightInset: 8,
   };
 }
@@ -37,18 +45,24 @@ export function listBottomPad(bottomInset: number): number {
  * drawn over the map: the title and Center on me across the top, Show list
  * and Filters down the left, In/Out on the right, and the tab bar below.
  */
-export function mapPadding(chrome: { titleTop?: number; zoomTop?: number; rightInset?: number }) {
+export function mapPadding(chrome: {
+  titleTop?: number;
+  zoomTop?: number;
+  rightInset?: number;
+  toolsTop?: number;
+}) {
   const titleTop = Math.max(0, Math.round(Number(chrome.titleTop) || 0));
-  const zoomTop = Math.max(0, Math.round(Number(chrome.zoomTop) || titleTop + 76));
+  const zoomTop = Math.max(0, Math.round(Number(chrome.zoomTop) || titleTop));
   const rightInset = Math.max(0, Math.round(Number(chrome.rightInset) || 0));
+  const toolsTop = Math.max(0, Math.round(Number(chrome.toolsTop) || titleTop + 280));
   const pinRadius = 24;
   const gap = 8;
   const zoomStack = 96;
-  const belowTitle = titleTop + 56 + pinRadius + gap;
+  const belowControls = toolsTop + pinRadius + gap;
   const belowZoom = zoomTop + zoomStack + pinRadius + gap;
   return {
-    top: Math.max(belowTitle, belowZoom),
-    left: 196,
+    top: Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
+    left: 216,
     right: rightInset + 48 + pinRadius + gap,
     bottom: 72 + pinRadius + gap,
   };

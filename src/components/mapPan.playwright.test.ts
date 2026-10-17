@@ -1,10 +1,13 @@
 import { createServer } from "node:http";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { chromium, type CDPSession, type Page } from "playwright-core";
+import { chromium, type Browser, type CDPSession, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import { pinIcons } from "@/components/pinIcons";
 import { mapPadding } from "@/components/safeInset";
 
 const pins: MapPinInput[] = [
@@ -37,20 +40,83 @@ const pins: MapPinInput[] = [
   },
 ];
 
+const stacked: MapPinInput[] = pins.map((pin) => ({
+  ...pin,
+  latitude: 31.8936,
+  longitude: -110.943,
+}));
+
 type PinScreen = { id: string; name: string; x: number; y: number };
 
-mkdirSync("/opt/cursor/artifacts", { recursive: true });
+const GL_ARGS = [
+  "--no-sandbox",
+  "--disable-dev-shm-usage",
+  "--enable-unsafe-swiftshader",
+  "--use-gl=angle",
+  "--use-angle=swiftshader",
+  "--enable-webgl",
+  "--ignore-gpu-blocklist",
+];
+
+function screenshotDir(): string {
+  const preferred = process.env.MAP_SCREENSHOT_DIR;
+  const dir = preferred || join(tmpdir(), "quail-creek-map");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+const shots = screenshotDir();
+
+function keepShot(name: string) {
+  const artifacts = process.env.MAP_SCREENSHOT_DIR ? "" : "/opt/cursor/artifacts";
+  if (!artifacts) return;
+  try {
+    mkdirSync(artifacts, { recursive: true });
+    copyFileSync(join(shots, name), join(artifacts, name));
+  } catch {
+    // A clean checkout may not be allowed to write the artifact folder.
+  }
+}
+
+async function launchBrowser(): Promise<Browser | null> {
+  const candidates = [
+    process.env.CHROME_PATH,
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/local/bin/google-chrome",
+  ].filter((path): path is string => Boolean(path) && existsSync(path));
+  try {
+    return await chromium.launch({ headless: true, args: GL_ARGS });
+  } catch {
+    // The Playwright browser download is optional.
+  }
+  for (const executablePath of candidates) {
+    try {
+      return await chromium.launch({ executablePath, headless: true, args: GL_ARGS });
+    } catch {
+      // Try the next installed browser.
+    }
+  }
+  return null;
+}
 
 describe("map pins stay on the ground", () => {
   let server: ReturnType<typeof createServer>;
   let url = "";
-  let browser: Awaited<ReturnType<typeof chromium.launch>>;
+  let browser: Browser | null = null;
   let page: Page;
   const warnings: string[] = [];
 
   beforeAll(async () => {
-    const html = buildMapHtml(pins);
-    server = createServer((_req, res) => {
+    const pages: Record<string, string> = {
+      "/": buildMapHtml(pins),
+      "/colocated": buildMapHtml(stacked),
+    };
+    server = createServer((req, res) => {
+      const path = (req.url || "/").split("?")[0] || "/";
+      const html = pages[path] ?? pages["/"];
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(html);
     });
@@ -60,20 +126,12 @@ describe("map pins stay on the ground", () => {
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("no test server");
     url = `http://127.0.0.1:${address.port}/`;
-    browser = await chromium.launch({
-      executablePath: "/usr/local/bin/google-chrome",
-      headless: true,
-      args: [
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--enable-unsafe-swiftshader",
-        "--use-gl=angle",
-        "--use-angle=swiftshader",
-        "--enable-webgl",
-        "--ignore-gpu-blocklist",
-      ],
-    });
-    page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    browser = await launchBrowser();
+    if (!browser) {
+      console.warn("Skipping map canvas checks: no Chromium browser is installed.");
+      return;
+    }
+    page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
     page.on("pageerror", (err) => {
       console.log("PAGEERROR", err.message);
     });
@@ -89,6 +147,18 @@ describe("map pins stay on the ground", () => {
       undefined,
       { timeout: 30000 },
     );
+    await page.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: {
+          once: (event: string, fn: () => void) => void;
+          jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
+        };
+      }).__qcMap;
+      return new Promise<void>((resolve) => {
+        map.once("idle", resolve);
+        map.jumpTo({ center: [-110.943, 31.8937], zoom: 17.5 });
+      });
+    });
     await page.waitForFunction(
       () => {
         const map = (window as unknown as { __qcMap: { queryRenderedFeatures: (options: unknown) => unknown[] } }).__qcMap;
@@ -107,7 +177,11 @@ describe("map pins stay on the ground", () => {
     });
   });
 
-  it("moves every pin by the pan and keeps a long touch drag going", async () => {
+  it("moves every pin by the pan and keeps a long touch drag going", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
     const readPins = () =>
       page.evaluate(() => {
         const map = (window as unknown as {
@@ -134,10 +208,82 @@ describe("map pins stay on the ground", () => {
 
     const before = await readPins();
     expect(before.map((pin) => pin.id).sort()).toEqual(["lantana", "red-bird", "yucca"]);
-    await page.screenshot({ path: "/opt/cursor/artifacts/map-gl-before-pan.png" });
+    const iconPixels = await page.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: {
+          getCanvas: () => HTMLCanvasElement;
+          project: (lngLat: [number, number]) => { x: number; y: number };
+          queryRenderedFeatures: (options: { layers: string[] }) => {
+            properties?: { id?: string; icon?: string };
+            geometry?: { coordinates?: [number, number] };
+          }[];
+        };
+      }).__qcMap;
+      const canvas = map.getCanvas();
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      const context = copy.getContext("2d", { willReadFrequently: true });
+      if (!context) return [];
+      context.drawImage(canvas, 0, 0);
+      const scale = canvas.width / canvas.clientWidth;
+      const seen = new Set<string>();
+      const samples: { id: string; icon: string; colors: number[][] }[] = [];
+      map.queryRenderedFeatures({ layers: ["pin-icon", "pin-body"] }).forEach((feature) => {
+        const id = feature.properties?.id;
+        const coords = feature.geometry?.coordinates;
+        if (!id || !coords || seen.has(id)) return;
+        seen.add(id);
+        const point = map.project(coords);
+        const colors: number[][] = [];
+        for (let dy = -6; dy <= 6; dy += 2) {
+          for (let dx = -6; dx <= 6; dx += 2) {
+            const pixel = context.getImageData(
+              Math.round(point.x * scale) + dx,
+              Math.round(point.y * scale) + dy,
+              1,
+              1,
+            ).data;
+            colors.push([pixel[0], pixel[1], pixel[2], pixel[3]]);
+          }
+        }
+        samples.push({ id, icon: feature.properties?.icon || "", colors });
+      });
+      return samples;
+    });
+    console.log(
+      "ICON_PIXELS",
+      JSON.stringify(
+        iconPixels.map((sample) => ({
+          id: sample.id,
+          icon: sample.icon,
+          center: sample.colors[Math.floor(sample.colors.length / 2)],
+        })),
+      ),
+    );
+    await page.screenshot({ path: join(shots, "map-gl-before-pan.png") });
+    keepShot("map-gl-before-pan.png");
+    expect(iconPixels.map((sample) => sample.id).sort()).toEqual(["lantana", "red-bird", "yucca"]);
+    function nearIcon(colors: number[][] | undefined, rgb: readonly [number, number, number]) {
+      const center = colors?.[Math.floor((colors?.length ?? 0) / 2)];
+      if (!center) return false;
+      return rgb.every((channel, index) => Math.abs(center[index] - channel) < 28);
+    }
+    const cactus = iconPixels.find((sample) => sample.id === "yucca");
+    const leaf = iconPixels.find((sample) => sample.id === "lantana");
+    expect(nearIcon(cactus?.colors, pinIcons.cactus.rgb)).toBe(true);
+    expect(nearIcon(leaf?.colors, pinIcons.leaf.rgb)).toBe(true);
+    iconPixels.forEach((sample) => {
+      const white = sample.colors.filter(([r, g, b]) => r > 235 && g > 235 && b > 235).length;
+      expect(white).toBeLessThan(sample.colors.length);
+    });
 
-    const panX = -70;
-    const panY = 40;
+    const roomRight = 360 - Math.max(...before.map((pin) => pin.x));
+    const roomLeft = Math.min(...before.map((pin) => pin.x)) - 24;
+    const roomDown = 780 - Math.max(...before.map((pin) => pin.y));
+    const roomUp = Math.min(...before.map((pin) => pin.y)) - 24;
+    const panX = roomRight > 80 ? -60 : roomLeft > 80 ? 60 : roomRight > roomLeft ? -40 : 40;
+    const panY = roomDown > 60 ? -40 : roomUp > 60 ? 40 : 30;
     await page.evaluate(
       ([x, y]) => {
         const map = (window as unknown as {
@@ -154,7 +300,8 @@ describe("map pins stay on the ground", () => {
       [panX, panY] as [number, number],
     );
     const after = await readPins();
-    await page.screenshot({ path: "/opt/cursor/artifacts/map-gl-after-pan.png" });
+    await page.screenshot({ path: join(shots, "map-gl-after-pan.png") });
+    keepShot("map-gl-after-pan.png");
 
     expect(after.map((pin) => pin.id).sort()).toEqual(before.map((pin) => pin.id).sort());
     const deltas = before.map((pin) => {
@@ -210,7 +357,8 @@ describe("map pins stay on the ground", () => {
       };
       return win.__qcMap.project(win.__origin);
     });
-    await page.screenshot({ path: "/opt/cursor/artifacts/map-gl-after-touch.png" });
+    await page.screenshot({ path: join(shots, "map-gl-after-touch.png") });
+    keepShot("map-gl-after-touch.png");
     const midShift = Math.hypot(mid.x - fixed.x, mid.y - fixed.y);
     const endShift = Math.hypot(end.x - mid.x, end.y - mid.y);
     console.log("TOUCH_SHIFT", JSON.stringify({ fixed, mid, end, midShift, endShift }));
@@ -261,8 +409,11 @@ describe("map pins stay on the ground", () => {
       return { pad, width: box.width, height: box.height, spots };
     });
     console.log("PADDING", JSON.stringify(placed));
-    expect(placed.pad).toEqual(mapPadding({ titleTop: 52, zoomTop: 184, rightInset: 8 }));
+    expect(placed.pad).toEqual(
+      mapPadding({ titleTop: 52, toolsTop: 124, zoomTop: 184, rightInset: 8 }),
+    );
     expect(warnings.filter((text) => text.includes("Expected value to be of type number"))).toEqual([]);
+    expect(warnings.filter((text) => text.includes("could not be loaded"))).toEqual([]);
     expect(placed.spots.length).toBe(3);
     placed.spots.forEach((spot) => {
       expect(spot.x).toBeGreaterThanOrEqual(placed.pad.left - 4);
@@ -270,7 +421,8 @@ describe("map pins stay on the ground", () => {
       expect(spot.y).toBeGreaterThanOrEqual(placed.pad.top - 4);
       expect(spot.y).toBeLessThanOrEqual(placed.height - placed.pad.bottom + 4);
     });
-    await page.screenshot({ path: "/opt/cursor/artifacts/map-gl-padded.png" });
+    await page.screenshot({ path: join(shots, "map-gl-padded.png") });
+    keepShot("map-gl-padded.png");
 
     const label = await page.evaluate(async () => {
       const map = (window as unknown as {
@@ -287,22 +439,70 @@ describe("map pins stay on the ground", () => {
       });
       const maxWidth = map.__qcMap.getLayoutProperty("pin-label", "text-max-width");
       const overlap = map.__qcMap.getLayoutProperty("pin-label", "text-allow-overlap");
+      const anchors = map.__qcMap.getLayoutProperty("pin-label", "text-variable-anchor");
+      const iconOverlap = map.__qcMap.getLayoutProperty("pin-icon", "icon-allow-overlap");
       const selectedWidth = map.__qcMap.getLayoutProperty("selected-label", "text-max-width");
       const names = map.__qcMap
         .queryRenderedFeatures({ layers: ["selected-label", "pin-label"] })
         .map((feature) => feature.properties?.name || "");
-      return { maxWidth, overlap, selectedWidth, names };
+      return { maxWidth, overlap, anchors, iconOverlap, selectedWidth, names };
     });
     console.log("LABEL", JSON.stringify(label));
     writeFileSync(
-      "/opt/cursor/artifacts/map-gl-proof.json",
+      join(shots, "map-gl-proof.json"),
       JSON.stringify({ deltas, touch: { fixed, mid, end, midShift, endShift }, placed, label }, null, 2),
     );
     expect(label.maxWidth).toBe(9);
     expect(label.selectedWidth).toBe(9);
     expect(label.overlap).toBe(false);
+    expect(label.iconOverlap).toBe(true);
+    expect(label.anchors).toContain("bottom");
     expect(label.names).toContain("Red Bird of Paradise (Pride of Barbados)");
     expect(label.names.join(" ")).not.toContain("...");
-    await page.screenshot({ path: "/opt/cursor/artifacts/map-gl-label.png" });
+    await page.screenshot({ path: join(shots, "map-gl-label.png") });
+    keepShot("map-gl-label.png");
+    expect(pinIcons.cactus.rgb[1]).toBeGreaterThan(pinIcons.cactus.rgb[0]);
+  }, 40000);
+
+  it("shows a count when plants share one spot, even at maximum zoom", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const clusterPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    const clusterWarnings: string[] = [];
+    clusterPage.on("console", (msg) => {
+      if (msg.type() === "warning") clusterWarnings.push(msg.text());
+    });
+    await clusterPage.goto(`${url}colocated`, { waitUntil: "load" });
+    await clusterPage.waitForFunction(
+      () => {
+        const map = (window as unknown as { __qcMap?: { getLayer: (id: string) => unknown; loaded: () => boolean } }).__qcMap;
+        return Boolean(map && map.loaded() && map.getLayer("cluster-count"));
+      },
+      undefined,
+      { timeout: 30000 },
+    );
+    const counts = await clusterPage.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: {
+          once: (event: string, fn: () => void) => void;
+          jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
+          queryRenderedFeatures: (options: { layers: string[] }) => { properties?: { point_count?: number } }[];
+        };
+      }).__qcMap;
+      return new Promise<number[]>((resolve) => {
+        map.once("idle", () => {
+          const features = map.queryRenderedFeatures({ layers: ["cluster-count"] });
+          resolve(features.map((feature) => Number(feature.properties?.point_count || 0)));
+        });
+        map.jumpTo({ center: [-110.943, 31.8936], zoom: 19 });
+      });
+    });
+    await clusterPage.screenshot({ path: join(shots, "map-gl-cluster-count.png") });
+    keepShot("map-gl-cluster-count.png");
+    await clusterPage.close();
+    expect(counts).toContain(3);
+    expect(clusterWarnings.filter((text) => text.includes("could not be loaded"))).toEqual([]);
   }, 40000);
 });

@@ -18,10 +18,11 @@ export const MapCanvas = forwardRef<
   MapCanvasHandle,
   {
     html: string;
+    label?: string;
     onMessage: (data: string) => void;
     onError: () => void;
   }
->(function MapCanvas({ html, onMessage, onError }, ref) {
+>(function MapCanvas({ html, label = "Map of plants", onMessage, onError }, ref) {
   const webRef = useRef<MapWebView>(null);
 
   useImperativeHandle(ref, () => ({
@@ -60,8 +61,7 @@ export const MapCanvas = forwardRef<
     javaScriptEnabled: true,
     domStorageEnabled: true,
     setSupportMultipleWindows: false,
-    accessibilityLabel:
-      "Street map with numbered plant markers. Use the plus and minus buttons to zoom.",
+    accessibilityLabel: label,
   };
 
   return createElement(

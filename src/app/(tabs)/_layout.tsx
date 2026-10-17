@@ -36,24 +36,29 @@ export default function TabLayout() {
 
 function TabButton({ children, icon, isFocused, ...props }: TabTriggerSlotProps & { icon?: string }) {
   const label = typeof children === "string" ? children : "Tab";
+  const focused = Boolean(isFocused);
   return (
     <Pressable
       {...(props as PressableProps)}
-      accessibilityRole="tab"
+      accessibilityRole="link"
       accessibilityLabel={label}
-      accessibilityState={{ selected: Boolean(isFocused) }}
-      style={[styles.tab, isFocused ? styles.tabOn : styles.tabOff]}
+      accessibilityState={{ selected: focused }}
+      aria-current={focused ? "page" : undefined}
+      style={[styles.tab, focused ? styles.tabOn : styles.tabOff]}
     >
       <Text
         accessibilityElementsHidden
         importantForAccessibility="no"
-        style={[styles.icon, isFocused ? styles.iconOn : styles.iconOff]}
+        style={[styles.icon, focused ? styles.iconOn : styles.iconOff]}
       >
         {icon}
       </Text>
       <Text
-        maxFontSizeMultiplier={1.2}
-        style={[styles.label, isFocused ? styles.labelOn : styles.labelOff]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+        maxFontSizeMultiplier={1}
+        style={[styles.label, focused ? styles.labelOn : styles.labelOff]}
       >
         {children}
       </Text>
