@@ -1,0 +1,216 @@
+import { Stack, useLocalSearchParams } from "expo-router";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import { Disclosure } from "@/components/Disclosure";
+import { FormattedText, openLink } from "@/components/FormattedText";
+import { LookCloserCard } from "@/components/LookCloserCard";
+import { PhotoGallery } from "@/components/PhotoGallery";
+import { PlantMap } from "@/components/PlantMap";
+import { Screen } from "@/components/Screen";
+import { AppText, BackBar, FavoriteButton } from "@/components/ui";
+import type { MapPinInput } from "@/components/mapHtml";
+import { categoryChipLabel } from "@/data/filters";
+import { lookCloserForMonth } from "@/data/lookCloser";
+import { shortScientificName } from "@/data/text";
+import type { PlantView, SectionGroup } from "@/data/types";
+import { bundledCatalog } from "@/services/catalogSource";
+import { useFavorites } from "@/state/AppState";
+import { categoryGlyph, theme } from "@/theme/theme";
+
+const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
+  { group: "description", title: "Description", icon: "📖" },
+  { group: "life", title: "Life Cycle", icon: "↻" },
+  { group: "uses", title: "Uses & Edibility", icon: "🍽" },
+  { group: "history", title: "Local History", icon: "📜" },
+  { group: "wildlife", title: "Wildlife", icon: "🐦" },
+  { group: "more", title: "More notes", icon: "•" },
+];
+
+export default function PlantDetailScreen() {
+  const params = useLocalSearchParams<{ id: string }>();
+  const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  const plant = id ? bundledCatalog.getPlant(id) : undefined;
+
+  return (
+    <Screen header={<View style={styles.headerBar}><BackBar /></View>} landmark={plant?.commonName ?? "Plant"}>
+      <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
+      {plant ? <PlantBody plant={plant} /> : <Missing />}
+    </Screen>
+  );
+}
+
+function Missing() {
+  return (
+    <View style={styles.column}>
+      <AppText kind="title1" accessibilityRole="header">
+        Plant not found
+      </AppText>
+      <AppText>That plant is not in this version of the app. Go back and pick another one.</AppText>
+    </View>
+  );
+}
+
+function PlantBody({ plant }: { plant: PlantView }) {
+  const favorites = useFavorites();
+  const month = new Date().getMonth() + 1;
+  const prompts = lookCloserForMonth(plant.lookCloser, month);
+  const category = plant.category;
+  const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
+  const pins: MapPinInput[] = plant.locations.map((spot, index) => ({
+    id: plant.id,
+    name: plant.commonName,
+    number: index + 1,
+    latitude: spot.latitude,
+    longitude: spot.longitude,
+    color: theme.colors.saguaro,
+    glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
+  }));
+
+  return (
+    <View style={styles.column}>
+      <PhotoGallery photos={plant.photos} plantName={plant.commonName} />
+      <AppText kind="title1" accessibilityRole="header">
+        {plant.commonName}
+      </AppText>
+      {scientific || category ? (
+        <AppText kind="body" color={theme.colors.inkMuted} style={styles.italic}>
+          {[scientific, category ? categoryChipLabel(category) : undefined].filter(Boolean).join(" · ")}
+        </AppText>
+      ) : null}
+      {plant.summary ? <AppText kind="bodyLarge">{plant.summary}</AppText> : null}
+      {plant.caution ? <Caution summary={plant.caution.summary} level={plant.caution.level} /> : null}
+      {plant.bloomSeason ? <AppText>Blooms: {plant.bloomSeason}</AppText> : null}
+      {plant.lifeCycle ? <AppText kind="caption" color={theme.colors.inkMuted}>{plant.lifeCycle}</AppText> : null}
+      <View style={styles.buttonInset}>
+        <FavoriteButton
+          large
+          saved={favorites.isSaved(plant.id)}
+          plantName={plant.commonName}
+          onPress={() => favorites.toggle(plant.id)}
+        />
+      </View>
+      {prompts.map((entry) => (
+        <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} />
+      ))}
+      {GROUPS.map((group) => {
+        const sections = plant.sections.filter((section) => section.group === group.group);
+        if (sections.length === 0) return null;
+        return (
+          <Disclosure key={group.group} title={group.title} icon={group.icon} startOpen={group.group === "description"}>
+            {sections.map((section) => (
+              <View key={section.id} style={styles.section}>
+                {sections.length > 1 ? (
+                  <AppText kind="title3" accessibilityRole="header">
+                    {section.title}
+                  </AppText>
+                ) : null}
+                <FormattedText text={section.body} />
+              </View>
+            ))}
+          </Disclosure>
+        );
+      })}
+      <Disclosure title="Where to find it" icon="📍">
+        {plant.locations.length === 0 ? (
+          <AppText>We do not have a saved spot for this plant yet.</AppText>
+        ) : (
+          <View style={styles.section}>
+            {plant.locations.map((spot) => (
+              <AppText key={`${spot.latitude},${spot.longitude}`}>
+                {[spot.pathName, spot.note, spot.recordedOn ? `Noted ${spot.recordedOn}.` : ""]
+                  .filter(Boolean)
+                  .join(". ")}
+              </AppText>
+            ))}
+            {plant.locations.some((spot) => spot.pathNameNote) ? (
+              <AppText kind="caption" color={theme.colors.inkMuted}>
+                {plant.locations.find((spot) => spot.pathNameNote)?.pathNameNote}
+              </AppText>
+            ) : null}
+            <PlantMap pins={pins} height={240} />
+            <AppText kind="caption" color={theme.colors.inkMuted}>
+              Plus and minus zoom the map. Street map © OpenStreetMap contributors, via OpenFreeMap.
+            </AppText>
+          </View>
+        )}
+      </Disclosure>
+      {plant.sources.length > 0 ? (
+        <Disclosure title="Where these facts come from" icon="🔗">
+          {plant.sources.map((source) => (
+            <Pressable
+              key={source.url}
+              accessibilityRole="link"
+              accessibilityLabel={source.title}
+              accessibilityHint="Opens this source in the browser"
+              onPress={() => void openLink(source.url)}
+              style={styles.source}
+            >
+              <AppText kind="button" color={theme.colors.saguaro} style={styles.sourceText}>
+                {source.title}
+              </AppText>
+            </Pressable>
+          ))}
+        </Disclosure>
+      ) : null}
+    </View>
+  );
+}
+
+function Caution({ summary, level }: { summary: string; level: "danger" | "caution" }) {
+  const danger = level === "danger";
+  return (
+    <View
+      accessibilityRole="alert"
+      accessibilityLabel={summary}
+      style={[styles.caution, danger ? styles.danger : styles.warn]}
+    >
+      <AppText>{summary}</AppText>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerBar: {
+    minHeight: theme.size.minTap,
+    justifyContent: "center",
+  },
+  column: {
+    gap: theme.space.md,
+  },
+  buttonInset: {
+    marginHorizontal: theme.space.xs,
+  },
+  italic: {
+    fontStyle: "italic",
+  },
+  section: {
+    gap: theme.space.sm,
+  },
+  caution: {
+    borderLeftWidth: 4,
+    borderRadius: theme.radius.md,
+    padding: theme.space.md,
+    backgroundColor: theme.colors.surface,
+  },
+  danger: {
+    borderLeftColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerBg,
+  },
+  warn: {
+    borderLeftColor: theme.colors.terracotta,
+    backgroundColor: theme.colors.cautionBg,
+  },
+  source: {
+    minHeight: theme.size.minTap,
+    justifyContent: "center",
+    paddingVertical: theme.space.sm,
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    borderWidth: 2,
+    borderColor: theme.colors.saguaro,
+    backgroundColor: theme.colors.surface,
+  },
+  sourceText: {
+    textDecorationLine: "underline",
+  },
+});

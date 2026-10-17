@@ -1,0 +1,300 @@
+import { type Href, router } from "expo-router";
+import { type ReactNode } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type TextProps,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
+
+import { colors, theme } from "@/theme/theme";
+
+type TextKind =
+  | "display"
+  | "title1"
+  | "title2"
+  | "title3"
+  | "bodyLarge"
+  | "body"
+  | "caption"
+  | "button"
+  | "title"
+  | "heading";
+
+const kindStyle: Record<TextKind, TextStyle> = {
+  display: {
+    fontSize: theme.fontSize.display,
+    lineHeight: theme.lineHeight.display,
+    fontWeight: theme.fontWeight.bold,
+  },
+  title1: {
+    fontSize: theme.fontSize.title1,
+    lineHeight: theme.lineHeight.title1,
+    fontWeight: theme.fontWeight.bold,
+  },
+  title: {
+    fontSize: theme.fontSize.title1,
+    lineHeight: theme.lineHeight.title1,
+    fontWeight: theme.fontWeight.bold,
+  },
+  title2: {
+    fontSize: theme.fontSize.title2,
+    lineHeight: theme.lineHeight.title2,
+    fontWeight: theme.fontWeight.bold,
+  },
+  heading: {
+    fontSize: theme.fontSize.title2,
+    lineHeight: theme.lineHeight.title2,
+    fontWeight: theme.fontWeight.bold,
+  },
+  title3: {
+    fontSize: theme.fontSize.title3,
+    lineHeight: theme.lineHeight.title3,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  bodyLarge: {
+    fontSize: theme.fontSize.bodyLarge,
+    lineHeight: theme.lineHeight.bodyLarge,
+    fontWeight: theme.fontWeight.regular,
+  },
+  body: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+  },
+  caption: {
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  button: {
+    fontSize: theme.fontSize.bodyLarge,
+    lineHeight: theme.lineHeight.bodyLarge,
+    fontWeight: theme.fontWeight.semibold,
+  },
+};
+
+export function AppText({
+  kind = "body",
+  color = colors.ink,
+  style,
+  ...props
+}: TextProps & { kind?: TextKind; color?: string }) {
+  return <Text {...props} style={[kindStyle[kind], { color }, style]} />;
+}
+
+type ButtonTone = "primary" | "secondary" | "text" | "sage" | "terracotta" | "quiet" | "danger";
+
+export function AppButton({
+  label,
+  href,
+  onPress,
+  tone = "primary",
+  accessibilityLabel,
+  disabled,
+  style,
+}: {
+  label: string;
+  href?: Href;
+  onPress?: () => void;
+  tone?: ButtonTone;
+  accessibilityLabel?: string;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const resolved = tone === "sage" ? "primary" : tone === "quiet" ? "secondary" : tone === "terracotta" ? "primary" : tone === "danger" ? "primary" : tone;
+  const textColor =
+    disabled ? colors.ink : resolved === "primary" ? colors.onColor : colors.saguaro;
+  function press() {
+    if (disabled) return;
+    onPress?.();
+    if (href) router.push(href);
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={press}
+      style={({ pressed }) => [
+        styles.button,
+        resolved === "primary" ? styles.primary : resolved === "text" ? styles.textButton : styles.secondary,
+        disabled && styles.disabled,
+        pressed && styles.pressed,
+        style,
+      ]}
+    >
+      <AppText kind="button" color={textColor} style={styles.buttonLabel}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+export function BackBar({ label = "Back" }: { label?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => router.back()}
+      style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+    >
+      <AppText kind="button" color={colors.ink}>
+        ‹ {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+export function FavoriteButton({
+  saved,
+  onPress,
+  plantName,
+  large = false,
+}: {
+  saved: boolean;
+  onPress: () => void;
+  plantName: string;
+  large?: boolean;
+}) {
+  const label = saved ? "Saved" : large ? "Save to Favorites" : "Save";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={saved ? `Remove ${plantName} from favorites` : `Save ${plantName}`}
+      accessibilityState={{ selected: saved }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        large ? styles.favoriteLarge : styles.favorite,
+        pressed && styles.pressed,
+      ]}
+    >
+      <AppText kind="title3" color={colors.terracotta} style={styles.heart} accessibilityElementsHidden>
+        {saved ? "♥" : "♡"}
+      </AppText>
+      <AppText kind={large ? "button" : "caption"} color={colors.terracotta} style={styles.favoriteLabel}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+export function Badge({
+  label,
+  tone,
+}: {
+  label: string;
+  tone: "sage" | "terracotta" | "sand";
+}) {
+  const background = tone === "sand" ? colors.sandDeep : tone === "terracotta" ? colors.terracotta : colors.saguaro;
+  const color = tone === "sand" ? colors.ink : colors.onColor;
+  return (
+    <View style={[styles.badge, { backgroundColor: background }]}>
+      <AppText kind="caption" color={color}>
+        {label}
+      </AppText>
+    </View>
+  );
+}
+
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <AppText kind="title3" accessibilityRole="header">
+        {title}
+      </AppText>
+      {children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: {
+    minHeight: theme.size.button,
+    paddingHorizontal: theme.space.lg,
+    paddingVertical: theme.space.md,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primary: {
+    backgroundColor: colors.saguaro,
+  },
+  secondary: {
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: colors.saguaro,
+  },
+  textButton: {
+    backgroundColor: "transparent",
+    minHeight: theme.size.minTap,
+  },
+  buttonLabel: {
+    textAlign: "center",
+    flexShrink: 1,
+  },
+  disabled: {
+    backgroundColor: colors.sandDeep,
+    borderWidth: 0,
+  },
+  pressed: {
+    opacity: 0.88,
+  },
+  back: {
+    minHeight: theme.size.minTap,
+    minWidth: theme.size.minTap,
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    backgroundColor: colors.surface,
+    ...theme.shadow.card,
+  },
+  favorite: {
+    minWidth: theme.size.button,
+    minHeight: theme.size.button,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.xs,
+    paddingVertical: theme.space.xs,
+  },
+  favoriteLarge: {
+    minHeight: theme.size.button,
+    borderRadius: theme.radius.md,
+    borderWidth: 2,
+    borderColor: colors.terracotta,
+    backgroundColor: colors.surface,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.space.sm,
+    paddingHorizontal: theme.space.lg,
+  },
+  heart: {
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  favoriteLabel: {
+    textAlign: "center",
+  },
+  badge: {
+    alignSelf: "flex-start",
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.space.md,
+    paddingVertical: theme.space.xs,
+    minHeight: theme.size.minTap,
+    justifyContent: "center",
+  },
+  section: {
+    gap: theme.space.sm,
+  },
+});

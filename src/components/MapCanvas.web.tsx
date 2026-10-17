@@ -1,0 +1,76 @@
+import {
+  createElement,
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+} from "react";
+
+type Frame = {
+  contentWindow?: {
+    setUserLocation?: (latitude: number, longitude: number) => void;
+    setSelected?: (id: string | null, center?: boolean) => void;
+    setChrome?: (chrome: Record<string, number>) => void;
+  } | null;
+};
+
+export type MapCanvasHandle = {
+  setUserLocation: (latitude: number, longitude: number) => void;
+  setSelected: (id: string | null, center?: boolean) => void;
+  setChrome: (chrome: Record<string, number>) => void;
+};
+
+export const MapCanvas = forwardRef<
+  MapCanvasHandle,
+  {
+    html: string;
+    onMessage: (data: string) => void;
+    onError: () => void;
+  }
+>(function MapCanvas({ html, onMessage }, ref) {
+  const frameRef = useRef<Frame | null>(null);
+  // srcdoc documents have origin "null", while a blob worker keeps the page origin.
+  // MapLibre ignores tile messages when those origins differ, so the map never requests tiles.
+  const url = useMemo(
+    () => URL.createObjectURL(new Blob([html], { type: "text/html" })),
+    [html],
+  );
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+
+  useImperativeHandle(ref, () => ({
+    setUserLocation(latitude: number, longitude: number) {
+      frameRef.current?.contentWindow?.setUserLocation?.(latitude, longitude);
+    },
+    setSelected(id: string | null, center = false) {
+      frameRef.current?.contentWindow?.setSelected?.(id, center);
+    },
+    setChrome(chrome: Record<string, number>) {
+      frameRef.current?.contentWindow?.setChrome?.(chrome);
+    },
+  }));
+
+  useEffect(() => {
+    const listener = (event: { data?: unknown }) => {
+      if (typeof event.data === "string") onMessage(event.data);
+    };
+    const target = globalThis as unknown as {
+      addEventListener: (type: string, listener: (event: { data?: unknown }) => void) => void;
+      removeEventListener: (type: string, listener: (event: { data?: unknown }) => void) => void;
+    };
+    target.addEventListener("message", listener);
+    return () => target.removeEventListener("message", listener);
+  }, [onMessage]);
+
+  return createElement(
+    "iframe" as never,
+    {
+      title: "Map of plants around Quail Creek",
+      src: url,
+      style: { border: 0, width: "100%", height: "100%", backgroundColor: "#E7D3B0" },
+      ref: (node: Frame | null) => {
+        frameRef.current = node;
+      },
+    } as never,
+  );
+});
