@@ -62,6 +62,12 @@ describe("map html", () => {
     expect(html).not.toContain("function (err, leaves)");
     expect(html).toContain("canvas.width = 1");
     expect(html).toContain("setChrome");
+    expect(html).toContain("function cameraPadding()");
+    expect(html).toContain("next.padding = padding");
+    expect(html).toContain("frameNeighbors");
+    expect(html).toContain("easeCamera(");
+    expect(html).toContain("flyCamera(");
+    expect(html).toContain("fitCamera(");
     expect(html).toContain("sheetHeight");
     expect(html).toContain("nextSheet !== previousSheet");
     expect(html).toContain('map.on("style.load", rewriteNumericFilters)');

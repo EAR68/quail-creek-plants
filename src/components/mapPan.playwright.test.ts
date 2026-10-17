@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { chromium, type Browser, type CDPSession, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { plants } from "@/data/catalog";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import { pinIcons } from "@/components/pinIcons";
-import { mapPadding } from "@/components/safeInset";
+import { mapChrome, mapControlRects, mapPadding } from "@/components/safeInset";
+import { categoryGlyph, theme } from "@/theme/theme";
 
 const pins: MapPinInput[] = [
   {
@@ -110,9 +112,21 @@ describe("map pins stay on the ground", () => {
   const warnings: string[] = [];
 
   beforeAll(async () => {
+    const garden = plants.flatMap((plant) =>
+      plant.locations.map((spot, index) => ({
+        id: plant.id,
+        name: plant.commonName,
+        number: index + 1,
+        latitude: spot.latitude,
+        longitude: spot.longitude,
+        color: theme.colors.saguaro,
+        glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
+      })),
+    );
     const pages: Record<string, string> = {
       "/": buildMapHtml(pins),
       "/colocated": buildMapHtml(stacked),
+      "/map": buildMapHtml(garden),
     };
     server = createServer((req, res) => {
       const path = (req.url || "/").split("?")[0] || "/";
@@ -823,4 +837,77 @@ describe("map pins stay on the ground", () => {
     expect(posted.some((item) => item.includes("map-loaded"))).toBe(false);
     expect(posted.some((item) => item.includes('"reason":"webgl"') && item.includes('"fatal":true'))).toBe(true);
   }, 40000);
+
+  it("keeps pins and clusters out of the controls after See where", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const focus = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    try {
+      await focus.goto(`${url}map?plant=red-yucca`, { waitUntil: "load" });
+      await focus.waitForFunction(
+        () => {
+          const map = (window as unknown as { __qcMap?: { loaded: () => boolean; getLayer: (id: string) => unknown } }).__qcMap;
+          return Boolean(map && map.loaded() && map.getLayer("pin-body"));
+        },
+        undefined,
+        { timeout: 30000 },
+      );
+      const chrome = mapChrome(0);
+      const sheetHeight = 280;
+      const placed = await focus.evaluate(
+        async ({ base, sheetHeight: sheet }) => {
+          const win = window as unknown as {
+            setChrome: (chrome: Record<string, number>) => void;
+            setSelected: (id: string | null, center?: boolean) => void;
+            __qcMap: {
+              once: (event: string, fn: () => void) => void;
+              project: (lngLat: [number, number]) => { x: number; y: number };
+              getContainer: () => { getBoundingClientRect: () => { width: number; height: number } };
+              queryRenderedFeatures: (options: { layers: string[] }) => {
+                properties?: { point_count?: number; id?: string; name?: string };
+                geometry?: { coordinates?: [number, number] };
+              }[];
+            };
+          };
+          const settle = (move: () => void) =>
+            new Promise<void>((resolve) => {
+              win.__qcMap.once("idle", resolve);
+              move();
+            });
+          await settle(() => win.setChrome(base));
+          const plant = new URLSearchParams(location.search).get("plant");
+          await settle(() => win.setSelected(plant, true));
+          await settle(() => win.setChrome({ ...base, sheetHeight: sheet }));
+          const box = win.__qcMap.getContainer().getBoundingClientRect();
+          const seen = new Set<string>();
+          const spots: { name: string; x: number; y: number }[] = [];
+          win.__qcMap
+            .queryRenderedFeatures({ layers: ["clusters", "cluster-count", "pin-body", "selected-body"] })
+            .forEach((feature) => {
+              const coords = feature.geometry?.coordinates;
+              if (!coords) return;
+              const count = feature.properties?.point_count;
+              const key = `${feature.properties?.id || "cluster"}:${count || ""}:${coords.join(",")}`;
+              if (seen.has(key)) return;
+              seen.add(key);
+              const point = win.__qcMap.project(coords);
+              spots.push({ name: feature.properties?.name || (count ? String(count) : "pin"), x: point.x, y: point.y });
+            });
+          return { width: box.width, height: box.height, spots };
+        },
+        { base: { ...chrome }, sheetHeight },
+      );
+      const rects = mapControlRects(chrome, { width: placed.width, height: placed.height }, sheetHeight);
+      const hits = placed.spots.filter((spot) =>
+        rects.some((rect) => spot.x >= rect.left && spot.x <= rect.right && spot.y >= rect.top && spot.y <= rect.bottom),
+      );
+      console.log("FOCUS_SPOTS", JSON.stringify({ spots: placed.spots, hits }));
+      expect(placed.spots.length).toBeGreaterThan(0);
+      expect(hits).toEqual([]);
+    } finally {
+      await focus.close();
+    }
+  }, 45000);
 });

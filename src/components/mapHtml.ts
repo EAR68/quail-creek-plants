@@ -220,10 +220,54 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       const LABEL_FONT = ["Noto Sans Bold"];
       const iconSvgs = ${iconPayload};
       window.__chrome = ${JSON.stringify(mapChrome(0))};
+      let pinFocused = false;
       function applyPadding(chrome) {
         const pad = mapPadding(chrome || window.__chrome || {});
         map.setPadding(pad);
         return pad;
+      }
+      function cameraPadding() {
+        return applyPadding(window.__chrome);
+      }
+      function easeCamera(options) {
+        const padding = cameraPadding();
+        const next = {};
+        for (const key in options) next[key] = options[key];
+        next.padding = padding;
+        map.easeTo(next);
+      }
+      function flyCamera(options) {
+        const padding = cameraPadding();
+        const next = {};
+        for (const key in options) next[key] = options[key];
+        next.padding = padding;
+        map.flyTo(next);
+      }
+      function fitCamera(target, options) {
+        cameraPadding();
+        const next = { duration: 0, linear: true };
+        if (options) {
+          if (options.maxZoom != null) next.maxZoom = options.maxZoom;
+          if (options.duration != null) next.duration = options.duration;
+        }
+        map.fitBounds(target, next);
+      }
+      function metersBetween(a, b) {
+        const radius = 6371000;
+        const dLat = (b.latitude - a.latitude) * Math.PI / 180;
+        const dLon = (b.longitude - a.longitude) * Math.PI / 180;
+        const lat1 = a.latitude * Math.PI / 180;
+        const lat2 = b.latitude * Math.PI / 180;
+        const h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+      }
+      function frameNeighbors(pin) {
+        const box = new maplibregl.LngLatBounds();
+        box.extend([pin.longitude, pin.latitude]);
+        data.pins.forEach(function (item) {
+          if (metersBetween(pin, item) <= 160) box.extend([item.longitude, item.latitude]);
+        });
+        fitCamera(box, { maxZoom: STREET_ZOOM, duration: 450 });
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
@@ -234,16 +278,20 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           if (chrome.zoomTop != null) ctrl.style.top = chrome.zoomTop + "px";
           if (chrome.rightInset != null) ctrl.style.right = chrome.rightInset + "px";
         }
-        applyPadding(chrome);
+        cameraPadding();
         const nextSheet = chrome.sheetHeight || 0;
-        if (selectedId && nextSheet !== previousSheet) {
+        if (selectedId && (pinFocused || nextSheet !== previousSheet)) {
           const pin = findPin(selectedId);
           if (pin) {
+            if (pinFocused) {
+              frameNeighbors(pin);
+              return;
+            }
             const point = map.project([pin.longitude, pin.latitude]);
             const size = map.getContainer().getBoundingClientRect();
             const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
             const hidden = point.y > size.height - pad.bottom || point.y < pad.top || point.x < pad.left || point.x > size.width - pad.right;
-            if (hidden) map.easeTo({ center: [pin.longitude, pin.latitude], duration: 350 });
+            if (hidden) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 });
             return;
           }
         }
@@ -620,7 +668,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             return;
           }
           const center = feature.geometry && feature.geometry.coordinates;
-          map.easeTo({
+          easeCamera({
             center: center,
             zoom: Math.min(maxZoom, Math.max(expansionZoom, current + 1)),
             duration: 450
@@ -676,26 +724,27 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             properties: {}
           }]
         });
-        map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
+        flyCamera({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
       };
       window.setSelected = function (id, center) {
         showSelected(id);
-        if (!id) return;
+        if (!id) {
+          pinFocused = false;
+          return;
+        }
         const pin = findPin(id);
         if (!pin) return;
         if (center) {
-          map.easeTo({
-            center: [pin.longitude, pin.latitude],
-            zoom: Math.max(map.getZoom(), STREET_ZOOM),
-            duration: 450
-          });
+          pinFocused = true;
+          frameNeighbors(pin);
           return;
         }
+        pinFocused = false;
         const point = map.project([pin.longitude, pin.latitude]);
         const size = map.getContainer().getBoundingClientRect();
         const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
         const cramped = point.x < pad.left + 48 || point.x > size.width - pad.right - 48 || point.y < pad.top + 48 || point.y > size.height - pad.bottom - 48;
-        if (cramped) map.easeTo({ center: [pin.longitude, pin.latitude], duration: 350 });
+        if (cramped) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 });
       };
       map.on("error", function (event) {
         const err = event && event.error;
@@ -711,9 +760,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (didFit) return;
         try {
           map.resize();
-          applyPadding(window.__chrome);
+          cameraPadding();
           if (!bounds.isEmpty()) {
-            map.fitBounds(bounds, { maxZoom: 17, duration: 0 });
+            fitCamera(bounds, { maxZoom: 17, duration: 0 });
           }
           didFit = true;
         } catch (err) {

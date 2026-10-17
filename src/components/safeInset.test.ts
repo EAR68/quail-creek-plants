@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { listBottomPad, mapChrome, mapPadding } from "@/components/safeInset";
+import { listBottomPad, mapChrome, mapControlRects, mapPadding } from "@/components/safeInset";
 
 describe("map safe area", () => {
   it("places the title and zoom controls below the status bar", () => {
@@ -28,6 +28,16 @@ describe("map safe area", () => {
     expect(open.bottom).toBe(220 + 24 + 8);
     expect(open.bottom).toBeGreaterThan(closed.bottom);
     expect(open.top).toBe(closed.top);
+  });
+
+  it("covers Center on me with the camera padding", () => {
+    const chrome = mapChrome(0);
+    const center = mapControlRects(chrome, { width: 390, height: 844 }).find((rect) => rect.name === "center");
+    const pad = mapPadding(chrome);
+    expect(center).toBeDefined();
+    if (!center) return;
+    expect(center.right).toBeLessThanOrEqual(pad.left);
+    expect(center.bottom).toBeLessThanOrEqual(pad.top);
   });
 
   it("pads a plant list past the tab bar and the bottom inset", () => {

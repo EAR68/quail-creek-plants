@@ -41,6 +41,52 @@ export function listBottomPad(bottomInset: number): number {
   return theme.size.tabBar + Math.max(bottomInset || 0, theme.space.md);
 }
 
+export type ControlRect = {
+  name: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+};
+
+/** The buttons drawn over the map. Pins and clusters should stay outside these. */
+export function mapControlRects(
+  chrome: MapChrome,
+  viewport: { width: number; height: number },
+  sheetHeight = 0,
+): ControlRect[] {
+  const columnLeft = 16;
+  const columnWidth = 200;
+  const titleTop = chrome.titleTop;
+  const centerTop = titleTop + TITLE_BLOCK + STACK_GAP;
+  const listTop = centerTop + CENTER_BLOCK + STACK_GAP;
+  const filtersTop = listTop + TOOL_BLOCK + STACK_GAP;
+  const zoomWidth = 48;
+  const rects: ControlRect[] = [
+    { name: "title", left: columnLeft, top: titleTop, right: columnLeft + columnWidth, bottom: titleTop + TITLE_BLOCK },
+    { name: "center", left: columnLeft, top: centerTop, right: columnLeft + columnWidth, bottom: centerTop + CENTER_BLOCK },
+    { name: "list", left: columnLeft, top: listTop, right: columnLeft + columnWidth, bottom: listTop + TOOL_BLOCK },
+    { name: "filters", left: columnLeft, top: filtersTop, right: columnLeft + columnWidth, bottom: filtersTop + TOOL_BLOCK },
+    {
+      name: "zoom",
+      left: viewport.width - chrome.rightInset - zoomWidth,
+      top: chrome.zoomTop,
+      right: viewport.width - chrome.rightInset,
+      bottom: chrome.zoomTop + zoomWidth * 2,
+    },
+  ];
+  if (sheetHeight > 0) {
+    rects.push({
+      name: "sheet",
+      left: 0,
+      top: viewport.height - sheetHeight,
+      right: viewport.width,
+      bottom: viewport.height,
+    });
+  }
+  return rects;
+}
+
 export type MapPaddingChrome = {
   titleTop?: number;
   zoomTop?: number;
