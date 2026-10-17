@@ -1,7 +1,7 @@
 import { mapAnnouncement } from "@/components/mapAnnouncement";
-import { numericFilter } from "@/components/numericFilter";
+import { mapPaddingSource, numericFilterSource } from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
-import { mapChrome, mapPadding } from "@/components/safeInset";
+import { mapChrome } from "@/components/safeInset";
 
 export type MapPinInput = {
   id: string;
@@ -137,7 +137,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         { type: "text/javascript" }
       );
       maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
-      const numericFilter = ${numericFilter.toString()};
+      const numericFilter = ${numericFilterSource};
       function boot(style, buffer) {
       let map;
       try {
@@ -179,6 +179,28 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
       }
       post({ type: "milestone", name: "map-constructed" });
+      function rewriteNumericFilters() {
+        if (window.__numericFiltersApplied) return;
+        try {
+          const style = map.getStyle();
+          if (!style || !style.layers || !style.layers.length) return;
+          window.__numericFiltersApplied = true;
+          style.layers.forEach(function (layer) {
+            if (!layer || !layer.id || !layer.filter) return;
+            try {
+              map.setFilter(layer.id, numericFilter(layer.filter));
+            } catch (err) {
+              report(err && err.message ? err.message : err);
+            }
+          });
+        } catch (err) {
+          report(err && err.message ? err.message : err);
+        }
+      }
+      if (window.ReactNativeWebView) {
+        map.on("style.load", rewriteNumericFilters);
+        if (map.isStyleLoaded && map.isStyleLoaded()) rewriteNumericFilters();
+      }
       window.__qcMap = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
       const zoomIn = document.querySelector(".maplibregl-ctrl-zoom-in");
@@ -194,7 +216,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       const STREET_ZOOM = 17;
       const MAX_ZOOM = 19;
       const CLUSTER_PX = 54;
-      const mapPadding = ${mapPadding.toString()};
+      const mapPadding = ${mapPaddingSource};
       const LABEL_FONT = ["Noto Sans Bold"];
       const iconSvgs = ${iconPayload};
       window.__chrome = ${JSON.stringify(mapChrome(0))};
@@ -205,6 +227,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
+        const previousSheet = window.__chrome && window.__chrome.sheetHeight ? window.__chrome.sheetHeight : 0;
         window.__chrome = chrome;
         const ctrl = document.querySelector(".maplibregl-ctrl-top-right");
         if (ctrl) {
@@ -212,6 +235,18 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           if (chrome.rightInset != null) ctrl.style.right = chrome.rightInset + "px";
         }
         applyPadding(chrome);
+        const nextSheet = chrome.sheetHeight || 0;
+        if (selectedId && nextSheet !== previousSheet) {
+          const pin = findPin(selectedId);
+          if (pin) {
+            const point = map.project([pin.longitude, pin.latitude]);
+            const size = map.getContainer().getBoundingClientRect();
+            const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
+            const hidden = point.y > size.height - pad.bottom || point.y < pad.top || point.x < pad.left || point.x > size.width - pad.right;
+            if (hidden) map.easeTo({ center: [pin.longitude, pin.latitude], duration: 350 });
+            return;
+          }
+        }
         didFit = false;
         fit();
       };

@@ -62,6 +62,15 @@ describe("map html", () => {
     expect(html).not.toContain("function (err, leaves)");
     expect(html).toContain("canvas.width = 1");
     expect(html).toContain("setChrome");
+    expect(html).toContain("sheetHeight");
+    expect(html).toContain("nextSheet !== previousSheet");
+    expect(html).toContain('map.on("style.load", rewriteNumericFilters)');
+    expect(html).toContain("if (map.isStyleLoaded && map.isStyleLoaded()) rewriteNumericFilters();");
+    expect(html).toContain("map.setFilter(layer.id, numericFilter(layer.filter))");
+    expect(html).toContain("startMap(STYLE_URL, false)");
+    expect(html).not.toContain("[bytecode]");
+    expect(html).not.toContain("[native code]");
+    expect(html).not.toContain(".toString()");
     expect(html).toContain('type: "log"');
     expect(html).toContain('type: "map-loaded"');
     expect(html).toContain('type: "milestone"');
@@ -75,5 +84,46 @@ describe("map html", () => {
     expect(html).not.toContain("style.left");
     expect(html).not.toContain('map.on("move", anchorMarkers)');
     expect(html).not.toContain(": number");
+  });
+
+  it("keeps Hermes bytecode out of the WebView page", () => {
+    const original = Function.prototype.toString;
+    function hermes(body: string) {
+      // The test replaces every function's source with Hermes bytecode.
+      // eslint-disable-next-line no-extend-native
+      Function.prototype.toString = function hermesToString(this: Function) {
+        const name = this.name || "anonymous";
+        return `function ${name}() { ${body} }`;
+      };
+    }
+    const pin = {
+      id: "ocotillo",
+      name: "Ocotillo",
+      number: 1,
+      latitude: 31.89,
+      longitude: -110.94,
+      color: "#23402C",
+    };
+    let bytecodeHtml = "";
+    let nativeHtml = "";
+    try {
+      hermes("[bytecode]");
+      bytecodeHtml = buildMapHtml([pin]);
+      hermes("[native code]");
+      nativeHtml = buildMapHtml([pin]);
+    } finally {
+      // eslint-disable-next-line no-extend-native
+      Function.prototype.toString = original;
+    }
+    expect(bytecodeHtml).not.toContain("bytecode");
+    expect(bytecodeHtml).not.toContain("native code");
+    expect(nativeHtml).not.toContain("bytecode");
+    expect(nativeHtml).not.toContain("native code");
+    expect(bytecodeHtml).toContain('"coalesce"');
+    expect(bytecodeHtml).toContain("left: 216");
+    expect(bytecodeHtml).toContain("sheetHeight");
+    const paddingLine = bytecodeHtml.split("\n").find((line) => line.includes("const mapPadding"));
+    expect(paddingLine).toContain("function mapPadding(chrome)");
+    expect(paddingLine ?? "").not.toContain("[bytecode]");
   });
 });

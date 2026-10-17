@@ -1,3 +1,4 @@
+import { compilePageFunction, mapPaddingSource } from "@/components/mapPageScript";
 import { theme } from "@/theme/theme";
 
 export type MapChrome = {
@@ -40,30 +41,21 @@ export function listBottomPad(bottomInset: number): number {
   return theme.size.tabBar + Math.max(bottomInset || 0, theme.space.md);
 }
 
-/**
- * Camera padding so fitted and recentered pins sit clear of the controls
- * drawn over the map: the title and Center on me across the top, Show list
- * and Filters down the left, In/Out on the right, and the tab bar below.
- */
-export function mapPadding(chrome: {
+export type MapPaddingChrome = {
   titleTop?: number;
   zoomTop?: number;
   rightInset?: number;
   toolsTop?: number;
-}) {
-  const titleTop = Math.max(0, Math.round(Number(chrome.titleTop) || 0));
-  const zoomTop = Math.max(0, Math.round(Number(chrome.zoomTop) || titleTop));
-  const rightInset = Math.max(0, Math.round(Number(chrome.rightInset) || 0));
-  const toolsTop = Math.max(0, Math.round(Number(chrome.toolsTop) || titleTop + 280));
-  const pinRadius = 24;
-  const gap = 8;
-  const zoomStack = 96;
-  const belowControls = toolsTop + pinRadius + gap;
-  const belowZoom = zoomTop + zoomStack + pinRadius + gap;
-  return {
-    top: Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
-    left: 216,
-    right: rightInset + 48 + pinRadius + gap,
-    bottom: 72 + pinRadius + gap,
-  };
-}
+  /** Height of the open plant card. Included in the bottom inset while it covers the map. */
+  sheetHeight?: number;
+};
+
+/**
+ * Camera padding so fitted and recentered pins sit clear of the controls
+ * drawn over the map: the title and Center on me across the top, Show list
+ * and Filters down the left, In/Out on the right, the tab bar, and the open
+ * plant card. The WebView runs mapPaddingSource. This is that same function.
+ */
+export const mapPadding = compilePageFunction<
+  (chrome: MapPaddingChrome) => { top: number; left: number; right: number; bottom: number }
+>(mapPaddingSource, "mapPadding");

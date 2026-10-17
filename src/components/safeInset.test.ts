@@ -21,6 +21,15 @@ describe("map safe area", () => {
     expect(pad.bottom).toBeGreaterThanOrEqual(96);
   });
 
+  it("keeps pins above the open plant card", () => {
+    const chrome = mapChrome(40, 56);
+    const closed = mapPadding(chrome);
+    const open = mapPadding({ ...chrome, sheetHeight: 220 });
+    expect(open.bottom).toBe(220 + 24 + 8);
+    expect(open.bottom).toBeGreaterThan(closed.bottom);
+    expect(open.top).toBe(closed.top);
+  });
+
   it("pads a plant list past the tab bar and the bottom inset", () => {
     expect(listBottomPad(0)).toBe(72 + 12);
     expect(listBottomPad(28)).toBe(72 + 28);

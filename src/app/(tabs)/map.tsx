@@ -3,10 +3,12 @@ import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Vie
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { PlantDetailsButton } from "@/components/PlantDetailsButton";
 import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
 import { PlantMap } from "@/components/PlantMap";
 import { PlantRow } from "@/components/PlantRow";
+import { pinCardLayer } from "@/components/plantDetails";
 import { AppButton, AppText, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
 import { colocatedPins } from "@/data/colocatedPins";
@@ -52,15 +54,17 @@ export default function MapScreen() {
   const [mapAvailable, setMapAvailable] = useState(true);
   const [areaHeight, setAreaHeight] = useState(0);
   const [stackBottom, setStackBottom] = useState(0);
+  const [sheetHeight, setSheetHeight] = useState(0);
   const insets = useSafeAreaInsets();
+  const sheetCover = selectedId && sheetOpen ? sheetHeight : 0;
   const chrome = useMemo(() => {
     const base = mapChrome(
       Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
       Platform.OS === "android" ? 56 : 0,
     );
-    if (stackBottom > base.titleTop) return { ...base, toolsTop: stackBottom + 8 };
-    return base;
-  }, [insets.top, stackBottom]);
+    const toolsTop = stackBottom > base.titleTop ? stackBottom + 8 : base.toolsTop;
+    return { ...base, toolsTop, sheetHeight: sheetCover };
+  }, [insets.top, sheetCover, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
     fontScale: PixelRatio.getFontScale(),
@@ -320,7 +324,15 @@ export default function MapScreen() {
         </View>
       ) : null}
       {selected && sheetOpen ? (
-        <View style={styles.sheet}>
+        <View
+          style={styles.sheet}
+          collapsable={false}
+          needsOffscreenAlphaCompositing
+          onLayout={(event) => {
+            const next = Math.round(event.nativeEvent.layout.height);
+            setSheetHeight((current) => (current === next ? current : next));
+          }}
+        >
           <View style={styles.sheetBar}>
             <Pressable
               accessibilityRole="button"
@@ -377,11 +389,7 @@ export default function MapScreen() {
           {selected.caution ? <AppText>{selected.caution.summary}</AppText> : null}
           <View style={styles.sheetButtons}>
             <View style={styles.grow}>
-              <AppButton
-                label="More details ›"
-                href={{ pathname: "/plant/[id]", params: { id: selected.id } }}
-                accessibilityLabel={`More details about ${selected.commonName}`}
-              />
+              <PlantDetailsButton id={selected.id} name={selected.commonName} />
             </View>
             <FavoriteButton
               saved={favorites.isSaved(selected.id)}
@@ -395,7 +403,7 @@ export default function MapScreen() {
           accessibilityRole="button"
           accessibilityLabel={`Expand ${selected.commonName}`}
           onPress={() => setSheetOpen(true)}
-          style={styles.expand}
+          style={[styles.expand, pinCardLayer]}
         >
           <AppText kind="button" color={theme.colors.saguaro}>
             ▲ Expand {selected.commonName}
@@ -552,6 +560,8 @@ const styles = StyleSheet.create({
     padding: theme.space.md,
     gap: theme.space.sm,
     ...theme.shadow.card,
+    zIndex: pinCardLayer.zIndex,
+    elevation: pinCardLayer.elevation,
   },
   sheetBar: {
     flexDirection: "row",
