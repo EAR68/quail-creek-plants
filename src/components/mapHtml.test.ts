@@ -75,6 +75,8 @@ describe("map html", () => {
     expect(html).toContain("labelHeight");
     expect(html).toContain("sheetHeight + reach + edge");
     expect(html).toContain("function neighborLabelAnchor(");
+    expect(html).toContain("function selectedChipAnchor(");
+    expect(html).not.toContain("const cramped");
     expect(html).toContain("labeledFar = split.far.features");
     expect(html).toContain('["coalesce", ["get", "anchor"], "top"]');
     expect(html).toContain("nextSheet !== previousSheet");

@@ -11,8 +11,8 @@ import { labelScreenBoxSource } from "@/components/labelBox";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import { LABEL_HEIGHT, LABEL_TEXT_SIZE, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
-import { plantCardFit, plantCardMaxHeight } from "@/components/plantCard";
-import { controlStackBottom } from "@/components/toolRow";
+import { focusedMapLayout, plantCardFit, plantCardMaxHeight } from "@/components/plantCard";
+import { controlStackBottom, toolRowLayout } from "@/components/toolRow";
 import { mapChrome, mapControlRects, mapPadding, type ControlRect } from "@/components/safeInset";
 import { categoryGlyph, theme } from "@/theme/theme";
 
@@ -1110,16 +1110,12 @@ describe("map pins stay on the ground", () => {
         const placed = await framePlant(focus, plant.id, sheetHeight);
         const found = framingFailures(placed, sheetHeight);
         if (found.length) failures.push(`see-where ${plant.id}: ${found.join("; ")}`);
-        if (found.length) console.log("FOCUS", plant.id, "see-where", JSON.stringify({ zoom: placed.zoom, padding: placed.padding, spots: placed.spots, failures: found }));
       }
       for (const plant of plants) {
         await openGarden(focus, plant.id);
         const placed = await framePlant(focus, plant.id, sheetHeight);
         const found = framingFailures(placed, sheetHeight);
-        if (found.length) {
-          failures.push(`direct ${plant.id}: ${found.join("; ")}`);
-          console.log("FOCUS", plant.id, "direct", JSON.stringify({ zoom: placed.zoom, padding: placed.padding, failures: found }));
-        }
+        if (found.length) failures.push(`direct ${plant.id}: ${found.join("; ")}`);
       }
       expect(failures).toEqual([]);
     } finally {
@@ -1142,7 +1138,6 @@ describe("map pins stay on the ground", () => {
         const placed = await framePlant(focus, plant.id, sheetHeight);
         const found = framingFailures(placed, sheetHeight);
         if (found.length) failures.push(`see-where ${plant.id}: ${found.join("; ")}`);
-        if (found.length) console.log("FOCUS200", plant.id, JSON.stringify({ zoom: placed.zoom, padding: placed.padding, spots: placed.spots, failures: found }));
       }
       for (const plant of plants) {
         await openGarden(focus, plant.id);
@@ -1199,4 +1194,134 @@ describe("map pins stay on the ground", () => {
     }
     expect(failures).toEqual([]);
   }, 180000);
+
+  it("keeps every plant and its chip clear at 390x600 and 360x780 at 200% text", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const viewports = [
+      { width: 390, height: 600 },
+      { width: 360, height: 780 },
+    ];
+    const failures: string[] = [];
+    for (const viewport of viewports) {
+      const layout = focusedMapLayout(viewport.width, viewport.height, 2);
+      const column = layout.compact
+        ? Math.max(48, viewport.width - 16 - 48 - 16)
+        : toolRowLayout(2, viewport.width).panelWidth;
+      const focus = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+      const chromeExtra = {
+        titleTop: 0,
+        zoomTop: 0,
+        toolsTop: layout.controlsBottom,
+        fontScale: 2,
+        controlsRight: 16 + column,
+      };
+      try {
+        await openGarden(focus);
+        for (const plant of plants) {
+          const placed = await framePlant(focus, plant.id, layout.sheetHeight, 2, chromeExtra);
+          const cardTop = viewport.height - layout.sheetHeight;
+          const pin = placed.selected;
+          if (!pin) {
+            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: selected pin was not drawn`);
+            continue;
+          }
+          if (pin.y < layout.controlsBottom + 24) {
+            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: pin ${Math.round(pin.y)} is under the controls`);
+          }
+          if (pin.y > cardTop - 24) {
+            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: pin ${Math.round(pin.y)} is under the card`);
+          }
+          const label = placed.labels.find((item) => item.layer === "selected-label" && item.name === plant.commonName);
+          if (!label?.found) {
+            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: label was not drawn`);
+            continue;
+          }
+          const overControls =
+            label.left < chromeExtra.controlsRight &&
+            label.right > 16 &&
+            label.top < layout.controlsBottom &&
+            label.bottom > 0;
+          if (overControls || label.top < layout.controlsBottom + 24 && label.left < chromeExtra.controlsRight) {
+            failures.push(`${viewport.width}x${viewport.height} ${plant.id}: label overlaps the controls`);
+          }
+          if (label.bottom > cardTop - 24) {
+            failures.push(
+              `${viewport.width}x${viewport.height} ${plant.id}: label overlaps the card ` +
+                `box=${Math.round(label.left)},${Math.round(label.top)},${Math.round(label.right)},${Math.round(label.bottom)} ` +
+                `pin=${Math.round(pin.x)},${Math.round(pin.y)} cardTop=${Math.round(cardTop)} zoom=${placed.zoom.toFixed(2)} ` +
+                `pad=${Math.round(placed.padding.top)},${Math.round(placed.padding.right)},${Math.round(placed.padding.bottom)},${Math.round(placed.padding.left)}`,
+            );
+          }
+        }
+      } finally {
+        await focus.close();
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 180000);
+
+  it("frames a plant opened from the cluster list like a direct pin tap", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const focus = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    try {
+      await openGarden(focus);
+      const placed = await focus.evaluate(async () => {
+        const win = window as unknown as {
+          setChrome: (chrome: Record<string, number>) => void;
+          setSelected: (id: string | null, center?: boolean) => void;
+          __qcMap: {
+            once: (event: string, fn: () => void) => void;
+            jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
+            getPadding: () => { top: number; right: number; bottom: number; left: number };
+            getContainer: () => { getBoundingClientRect: () => { width: number; height: number } };
+            project: (lngLat: [number, number]) => { x: number; y: number };
+            queryRenderedFeatures: (options: { layers: string[] }) => {
+              properties?: { id?: string };
+              geometry?: { coordinates?: [number, number] };
+            }[];
+          };
+        };
+        const settle = (move: () => void) =>
+          new Promise<void>((resolve) => {
+            win.__qcMap.once("idle", resolve);
+            move();
+          });
+        await settle(() => win.__qcMap.jumpTo({ center: [-110.9428, 31.8938], zoom: 19 }));
+        await settle(() => win.setChrome({ titleTop: 52, toolsTop: 180, zoomTop: 52, rightInset: 8, sheetHeight: 280, controlsRight: 227 }));
+        await settle(() => win.setSelected("lantana", false));
+        const pad = win.__qcMap.getPadding();
+        const box = win.__qcMap.getContainer().getBoundingClientRect();
+        const spots: { id: string; x: number; y: number }[] = [];
+        const seen = new Set<string>();
+        const mapAny = win.__qcMap as unknown as { getZoom: () => number };
+        win.__qcMap.queryRenderedFeatures({ layers: ["pin-body", "nearby-body", "selected-body"] }).forEach((feature) => {
+          const coords = feature.geometry?.coordinates;
+          const id = feature.properties?.id;
+          if (!id || !coords || typeof coords[0] !== "number" || seen.has(id)) return;
+          seen.add(id);
+          const point = win.__qcMap.project(coords);
+          spots.push({ id, x: point.x, y: point.y });
+        });
+        return { pad, width: box.width, height: box.height, spots, zoom: mapAny.getZoom() };
+      });
+      const jubilee = placed.spots.find((spot) => spot.id === "tecoma-orange-jubilee");
+      const lantana = placed.spots.find((spot) => spot.id === "lantana");
+      expect(jubilee).toBeTruthy();
+      expect(lantana).toBeTruthy();
+      if (!jubilee || !lantana) return;
+      expect(jubilee.x).toBeGreaterThanOrEqual(placed.pad.left);
+      expect(jubilee.x).toBeLessThanOrEqual(placed.width - placed.pad.right);
+      expect(jubilee.y).toBeGreaterThanOrEqual(placed.pad.top);
+      expect(jubilee.y).toBeLessThanOrEqual(placed.height - placed.pad.bottom);
+      expect(Math.hypot(jubilee.x - lantana.x, jubilee.y - lantana.y)).toBeGreaterThan(48);
+    } finally {
+      await focus.close();
+    }
+  }, 60000);
 });

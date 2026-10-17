@@ -6,7 +6,9 @@ import {
   clusterInViewSource,
   focusPaddingSource,
   mapPaddingSource,
+  focusedPinPlacementSource,
   neighborLabelAnchorSource,
+  selectedChipAnchorSource,
   numericFilterSource,
   separationSource,
 } from "@/components/mapPageScript";
@@ -275,6 +277,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       ${clusterInViewSource}
       ${closeNeighborSource}
       ${neighborLabelAnchorSource}
+      ${selectedChipAnchorSource}
+      ${focusedPinPlacementSource}
       const LABEL_FONT = ["Noto Sans Bold"];
       const iconSvgs = ${iconPayload};
       window.__chrome = ${JSON.stringify(mapChrome(0))};
@@ -303,7 +307,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         post({ type: "log", level: "info", message: text });
       }
       function easeCamera(options, reason) {
-        const padding = cameraPadding();
+        const padding = options && options.padding ? options.padding : cameraPadding();
         const next = {};
         for (const key in options) next[key] = options[key];
         next.padding = padding;
@@ -450,22 +454,182 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
         return want;
       }
+      function chipSize(name, textSize) {
+        const maxWidth = textSize * 9;
+        const words = String(name || "").split(/\\s+/).filter(Boolean);
+        let lines = 1;
+        let current = 0;
+        let widest = 0;
+        const charW = textSize * 0.5;
+        words.forEach(function (word) {
+          const wordW = Math.max(charW, word.length * charW);
+          if (current > 0 && current + charW + wordW > maxWidth) {
+            widest = Math.max(widest, current);
+            lines += 1;
+            current = wordW;
+          } else {
+            current += (current ? charW : 0) + wordW;
+          }
+        });
+        widest = Math.max(widest, current);
+        lines = Math.max(1, Math.min(4, lines));
+        return {
+          w: Math.min(maxWidth, Math.max(textSize, widest)) + 4,
+          h: lines * textSize * 1.15 + 4
+        };
+      }
+      function neighborPinBounds(pin, zoom, size, pad) {
+        const slack = 2;
+        let minX = pad.left + slack;
+        let maxX = size.width - pad.right - slack;
+        let minY = pad.top + slack;
+        let maxY = size.height - pad.bottom - slack;
+        data.pins.forEach(function (item) {
+          if (item.id === pin.id) return;
+          const meters = metersBetween(pin, item);
+          if (!(meters <= 40)) return;
+          if (meters <= overlapMeters(zoom, pin.latitude)) return;
+          const off = projectPin(pin, item, zoom, 0, 0);
+          minX = Math.max(minX, pad.left + slack - off.x);
+          maxX = Math.min(maxX, size.width - pad.right - slack - off.x);
+          minY = Math.max(minY, pad.top + slack - off.y);
+          maxY = Math.min(maxY, size.height - pad.bottom - slack - off.y);
+        });
+        if (!(maxX >= minX) || !(maxY >= minY)) return null;
+        return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+      }
+      function centerForScreenPoint(pin, zoom, sx, sy, cx, cy) {
+        const scale = 156543.03392 * Math.cos(pin.latitude * Math.PI / 180) / Math.pow(2, zoom + 1);
+        const east = (cx - sx) * scale;
+        const north = (sy - cy) * scale;
+        const latRad = pin.latitude * Math.PI / 180;
+        return [
+          pin.longitude + east / (111320 * Math.cos(latRad)),
+          pin.latitude + north / 111320
+        ];
+      }
+      let focusedAnchor = "left";
       function frameNeighbors(pin) {
-        const pad = cameraPadding();
+        const fitted = cameraPadding();
+        // The zoom buttons are only at the top. Once the pin sits below them,
+        // the right inset can be the pin's own margin, which keeps a close
+        // neighbor on screen instead of behind the right edge.
+        const pad = {
+          top: fitted.top,
+          right: Math.min(fitted.right, 60),
+          bottom: fitted.bottom,
+          left: fitted.left
+        };
         const size = map.getContainer().getBoundingClientRect();
         const roomX = Math.max(0, size.width - pad.left - pad.right);
         const roomY = Math.max(0, size.height - pad.top - pad.bottom);
         const cx = pad.left + roomX / 2;
         const cy = pad.top + roomY / 2;
-        const zoom = size.width > 0 && size.height > 0 ? chooseFrameZoom(pin, cx, cy, size, pad) : separationZoom(pin);
-        showSelected(pin.id, zoom);
-        easeCamera({ center: [pin.longitude, pin.latitude], zoom: zoom, duration: 450 }, "see-where");
+        const chrome = window.__chrome || {};
+        const scale = Math.max(1, Number(chrome.fontScale) || 1);
+        const textSize = 16 * scale;
+        const chip = chipSize(pin.name, textSize);
+        const controlsBottom = Number(chrome.toolsTop) || 0;
+        const controlsRight = Number(chrome.controlsRight) || 0;
+        const cardTop = size.height - (Number(chrome.sheetHeight) || 0);
+        const want = separationZoom(pin);
+        const steps = [];
+        for (let zoom = want; zoom <= MAX_ZOOM + 0.001; zoom += 0.05) {
+          steps.push(Math.min(MAX_ZOOM, Math.round(zoom * 100) / 100));
+        }
+        for (let zoom = want - 0.05; zoom >= 14; zoom -= 0.05) steps.push(Math.round(zoom * 100) / 100);
+        function farPinsClear(zoom, sx, sy) {
+          const rects = obstacleRects(size);
+          let clear = true;
+          data.pins.forEach(function (item) {
+            if (!clear || item.id === pin.id) return;
+            if (metersBetween(pin, item) <= overlapMeters(zoom, pin.latitude)) return;
+            const point = projectPin(pin, item, zoom, sx, sy);
+            if (point.x < -24 || point.y < -24 || point.x > size.width + 24 || point.y > size.height + 24) return;
+            if (hitsObstacle(point.x, point.y, rects, 22)) clear = false;
+          });
+          return clear;
+        }
+        function placeIn(zoom, bounds) {
+          const nearCenter = focusedPinPlacement(
+            cx, cy, chip.w, chip.h, textSize, size.width, size.height,
+            controlsBottom, controlsRight, cardTop, 24, bounds
+          );
+          if (nearCenter && farPinsClear(zoom, nearCenter.x, nearCenter.y)) return nearCenter;
+          let best = null;
+          let bestScore = Infinity;
+          const xs = [];
+          const ys = [];
+          let x;
+          let y;
+          for (x = bounds.minX; x <= bounds.maxX; x += 4) xs.push(x);
+          xs.push(bounds.maxX);
+          for (y = bounds.minY; y <= bounds.maxY; y += 1) ys.push(y);
+          ys.push(bounds.maxY);
+          xs.forEach(function (sampleX) {
+            ys.forEach(function (sampleY) {
+              const candidate = focusedPinPlacement(
+                sampleX, sampleY, chip.w, chip.h, textSize, size.width, size.height,
+                controlsBottom, controlsRight, cardTop, 24,
+                { minX: sampleX, maxX: sampleX, minY: sampleY, maxY: sampleY }
+              );
+              if (!candidate || !farPinsClear(zoom, candidate.x, candidate.y)) return;
+              const score = Math.abs(candidate.x - cx) + Math.abs(candidate.y - cy);
+              if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+              }
+            });
+          });
+          return best;
+        }
+        function keepsLocalsSeparate(zoom) {
+          let ok = true;
+          data.pins.forEach(function (item) {
+            if (!ok || item.id === pin.id) return;
+            const meters = metersBetween(pin, item);
+            if (!(meters <= 40) || meters <= overlapMeters(MAX_ZOOM, pin.latitude)) return;
+            if (meters <= overlapMeters(zoom, pin.latitude)) ok = false;
+          });
+          return ok;
+        }
+        let picked = null;
+        if (size.width > 0 && size.height > 0) {
+          for (let i = 0; i < steps.length; i += 1) {
+            const zoom = steps[i];
+            if (!keepsLocalsSeparate(zoom)) continue;
+            const bounds = neighborPinBounds(pin, zoom, size, pad);
+            if (!bounds) continue;
+            const place = placeIn(zoom, bounds);
+            if (!place) continue;
+            picked = { zoom: zoom, x: place.x, y: place.y, anchor: place.anchor };
+            break;
+          }
+        }
+        if (!picked) {
+          const zoom = size.width > 0 && size.height > 0 ? chooseFrameZoom(pin, cx, cy, size, pad) : want;
+          const place = focusedPinPlacement(
+            cx, cy, chip.w, chip.h, textSize, size.width, size.height,
+            controlsBottom, controlsRight, cardTop, 24, null
+          );
+          picked = {
+            zoom: zoom,
+            x: place ? place.x : cx,
+            y: place ? place.y : cy,
+            anchor: place ? place.anchor : "left"
+          };
+        }
+        focusedAnchor = picked.anchor;
+        showSelected(pin.id, picked.zoom);
+        const center = centerForScreenPoint(pin, picked.zoom, picked.x, picked.y, cx, cy);
+        easeCamera({ center: center, zoom: picked.zoom, duration: 450, padding: pad }, "see-where");
         aimSelectedLabel();
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
         const previousSheet = window.__chrome && window.__chrome.sheetHeight ? window.__chrome.sheetHeight : 0;
         window.__chrome = chrome;
+        applyFontScale();
         const ctrl = document.querySelector(".maplibregl-ctrl-top-right");
         if (ctrl) {
           if (chrome.zoomTop != null) ctrl.style.top = chrome.zoomTop + "px";
@@ -691,22 +855,44 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "symbol-sort-key": 1000
         };
       }
+      function applyFontScale() {
+        const scale = Math.max(1, Number(window.__chrome && window.__chrome.fontScale) || 1);
+        const size = 16 * scale;
+        ["pin-label", "nearby-label", "selected-label"].forEach(function (layer) {
+          if (map.getLayer(layer)) map.setLayoutProperty(layer, "text-size", size);
+        });
+      }
       function aimSelectedLabel() {
         if (!selectedId || !map.getLayer("selected-label")) return;
         const pin = findPin(selectedId);
         if (!pin) return;
         const point = map.project([pin.longitude, pin.latitude]);
         const size = map.getContainer().getBoundingClientRect();
-        const chip = 160;
-        const margin = 24;
-        const roomRight = size.width - point.x;
-        const roomLeft = point.x;
-        const preferLeft = roomRight < chip + margin && roomLeft > roomRight;
-        map.setLayoutProperty(
-          "selected-label",
-          "text-variable-anchor",
-          preferLeft ? ["right", "left", "top", "bottom"] : ["left", "right", "top", "bottom"]
+        const chrome = window.__chrome || {};
+        const scale = Math.max(1, Number(chrome.fontScale) || 1);
+        const textSize = 16 * scale;
+        const chip = chipSize(pin.name, textSize);
+        const controlsBottom = Number(chrome.toolsTop) || 0;
+        const controlsRight = Number(chrome.controlsRight) || 0;
+        const cardTop = size.height - (Number(chrome.sheetHeight) || 0);
+        const place = focusedPinPlacement(
+          point.x,
+          point.y,
+          chip.w,
+          chip.h,
+          textSize,
+          size.width,
+          size.height,
+          controlsBottom,
+          controlsRight,
+          cardTop,
+          24,
+          null
         );
+        const anchored = place && Math.abs(place.x - point.x) < 2 && Math.abs(place.y - point.y) < 2;
+        const anchor = anchored ? place.anchor : focusedAnchor;
+        map.setLayoutProperty("selected-label", "text-size", textSize);
+        map.setLayoutProperty("selected-label", "text-variable-anchor", [anchor]);
       }
       function labelLayout(overlap, sortKey) {
         const layout = {
@@ -970,6 +1156,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           }
         });
         installed = true;
+        applyFontScale();
         raiseSelected();
         post({ type: "milestone", name: "sources-added" });
         ["clusters", "cluster-count", "close-cluster", "close-count", "pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
@@ -1190,17 +1377,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         showSelected(id);
         const pin = findPin(id);
         if (!pin) return;
-        if (center) {
-          pinFocused = true;
-          frameNeighbors(pin);
-          return;
-        }
-        pinFocused = false;
-        const point = map.project([pin.longitude, pin.latitude]);
-        const size = map.getContainer().getBoundingClientRect();
-        const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
-        const cramped = point.x < pad.left + 48 || point.x > size.width - pad.right - 48 || point.y < pad.top + 48 || point.y > size.height - pad.bottom - 48;
-        if (cramped) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 }, "selected");
+        pinFocused = true;
+        frameNeighbors(pin);
       };
       map.on("error", function (event) {
         const err = event && event.error;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { labelScreenBox } from "@/components/labelBox";
-import { LABEL_TEXT_SIZE, neighborLabelAnchor } from "@/components/mapPageScript";
+import { LABEL_TEXT_SIZE, focusedPinPlacement, neighborLabelAnchor, selectedChipAnchor } from "@/components/mapPageScript";
 
 describe("map label box", () => {
   it("hangs a top-anchored label below the pin", () => {
@@ -25,5 +25,28 @@ describe("map label box", () => {
     const centered = labelScreenBox("top", { x: 370, y: 200 }, { width: labelWidth, height: 40 }, LABEL_TEXT_SIZE);
     expect(centered.right).toBeGreaterThan(width);
     expect(neighborLabelAnchor(200, width, labelWidth, 24)).toBe("top");
+  });
+
+  it("moves the focused chip to the right when the left side covers the controls", () => {
+    const anchor = selectedChipAnchor(230, 340, 120, 60, 390, 600, 320, 190, 500, 24);
+    expect(anchor).toBe("left");
+  });
+
+  it("drops a long chip below the pin when neither side fits", () => {
+    const place = focusedPinPlacement(241, 402, 276, 114, 32, 360, 780, 300, 210, 504, 24);
+    expect(place).toBeTruthy();
+    if (!place) return;
+    const box = labelScreenBox(place.anchor, place, { width: 276, height: 114 }, 32);
+    expect(place.y).toBeGreaterThanOrEqual(300 + 24);
+    expect(place.y).toBeLessThanOrEqual(504 - 24);
+    expect(box.left).toBeGreaterThanOrEqual(24);
+    expect(box.right).toBeLessThanOrEqual(360 - 24);
+    expect(box.bottom).toBeLessThanOrEqual(504 - 24);
+    expect(box.top).toBeGreaterThanOrEqual(300 + 24);
+  });
+
+  it("leaves a short chip beside the pin when that side is clear", () => {
+    const place = focusedPinPlacement(200, 400, 80, 40, 16, 390, 800, 180, 120, 600, 24);
+    expect(place).toEqual({ x: 200, y: 400, anchor: "left" });
   });
 });

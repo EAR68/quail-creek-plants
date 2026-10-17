@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CHIP_EDGE_MARGIN, MIN_MAP_VIEW, focusPadding } from "@/components/mapPageScript";
-import { focusReach, plantCardFit, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
+import { focusReach, focusedMapLayout, plantCardFit, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
 import { mapChrome, mapPadding } from "@/components/safeInset";
 import { controlStackBottom } from "@/components/toolRow";
 
@@ -64,6 +64,16 @@ describe("plant card", () => {
         expect(pad.top + pad.bottom + MIN_MAP_VIEW).toBeLessThanOrEqual(viewport.height);
       }
     }
+  });
+
+  it("compacts the toolbar on a short screen at large text and leaves 360x780 stacked", () => {
+    const short = focusedMapLayout(390, 600, 2);
+    expect(short.compact).toBe(true);
+    expect(short.pinFits).toBe(true);
+    expect(short.controlsBottom).toBeLessThan(controlStackBottom(390, 2));
+    const phone = focusedMapLayout(360, 780, 2);
+    expect(phone.compact).toBe(false);
+    expect(phone.pinFits).toBe(true);
   });
 
   it("keeps the collapse bar outside the scrolling card body", () => {

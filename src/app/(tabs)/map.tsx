@@ -22,10 +22,10 @@ import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
-import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardFit, plantCardScrollMax } from "@/components/plantCard";
+import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, focusedMapLayout, plantCardFit, plantCardScrollMax } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome } from "@/components/safeInset";
-import { NORMAL_CONTROLS_RIGHT, controlStackBottom, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
+import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
 export default function MapScreen() {
@@ -68,7 +68,8 @@ export default function MapScreen() {
   const fontScale = PixelRatio.getFontScale();
   const tools = toolRowLayout(fontScale, windowSize.width);
   const mapHeight = areaHeight || windowSize.height;
-  const controlsBottom = stackBottom > 0 ? stackBottom : controlStackBottom(windowSize.width, fontScale, insets.top);
+  const focusLayout = focusedMapLayout(windowSize.width, mapHeight, fontScale);
+  const controlsBottom = stackBottom > 0 ? stackBottom : focusLayout.controlsBottom;
   const cardFit = plantCardFit(mapHeight, { fontScale, controlsBottom });
   const cardCap = cardFit.sheetHeight;
   const scrollMax = !cardFit.collapsed && cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
@@ -237,7 +238,15 @@ export default function MapScreen() {
       )}
       {mapAvailable ? (
       <View
-        style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth }]}
+        style={[
+          styles.controls,
+          {
+            top: chrome.titleTop,
+            width: focusLayout.compact
+              ? Math.max(48, windowSize.width - 16 - 48 - 16)
+              : tools.panelWidth,
+          },
+        ]}
         pointerEvents="box-none"
         onLayout={onControlsLayout}
       >
@@ -255,7 +264,7 @@ export default function MapScreen() {
           numberOfLines={centerButtonLineClamp(PixelRatio.getFontScale())}
           style={styles.center}
         />
-        <View style={styles.toolRow}>
+        <View style={[styles.toolRow, focusLayout.compact ? styles.toolRowCompact : null]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
@@ -270,13 +279,13 @@ export default function MapScreen() {
             style={[
               styles.tool,
               {
-                minWidth: toolButtonWidth(showList ? "Hide list" : "Show list", fontScale),
-                flexBasis: tools.stacked ? "100%" : 0,
+                minWidth: focusLayout.compact ? 0 : toolButtonWidth(showList ? "Hide list" : "Show list", fontScale),
+                flexBasis: focusLayout.compact ? 0 : tools.stacked ? "100%" : 0,
                 flexShrink: tools.stacked ? 1 : 0,
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro}>
+            <AppText kind="button" color={theme.colors.saguaro} numberOfLines={1}>
               {showList ? "Hide list" : "Show list"}
             </AppText>
           </Pressable>
@@ -287,13 +296,13 @@ export default function MapScreen() {
             style={[
               styles.tool,
               {
-                minWidth: toolButtonWidth(active ? "Filters on" : "Filters", fontScale),
-                flexBasis: tools.stacked ? "100%" : 0,
+                minWidth: focusLayout.compact ? 0 : toolButtonWidth(active ? "Filters on" : "Filters", fontScale),
+                flexBasis: focusLayout.compact ? 0 : tools.stacked ? "100%" : 0,
                 flexShrink: tools.stacked ? 1 : 0,
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro}>
+            <AppText kind="button" color={theme.colors.saguaro} numberOfLines={1}>
               {active ? "Filters on" : "Filters"}
             </AppText>
           </Pressable>
@@ -512,6 +521,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: theme.space.sm,
+  },
+  toolRowCompact: {
+    flexWrap: "nowrap",
+    height: theme.size.minTap,
+    overflow: "hidden",
   },
   titleChip: {
     alignSelf: "flex-start",

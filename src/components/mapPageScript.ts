@@ -69,9 +69,8 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var edge = ${CHIP_EDGE_MARGIN};
   var zoomStack = 96;
   var controlsRight = Math.max(0, Math.round(Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT}));
-  var textSize = ${LABEL_TEXT_SIZE} * fontScale;
-  var drop = (1.35 * 24 - 7) * textSize / 24;
-  var reach = Math.max(selectedPinRadius, Math.ceil(drop + labelHeight));
+  var chipHeight = labelHeight + 12;
+  var reach = Math.max(selectedPinRadius, Math.ceil(chipHeight / 2 + 8));
   var focused = sheetHeight > 0;
   var belowControls = toolsTop + (focused ? reach + edge : pinRadius + gap);
   var belowZoom = zoomTop + zoomStack + pinRadius + gap;
@@ -232,6 +231,164 @@ export const neighborLabelAnchorSource = `function neighborLabelAnchor(x, width,
   if (center - w / 2 < left) return "left";
   return "top";
 }`;
+
+/**
+ * MapLibre text-anchor for the focused name. "left" draws the chip to the
+ * right of the pin, away from the control column when that side fits.
+ */
+export const selectedChipAnchorSource = `function selectedChipAnchor(pinX, pinY, chipWidth, chipHeight, width, height, controlsBottom, controlsRight, cardTop, margin) {
+  var edge = margin == null ? ${CHIP_EDGE_MARGIN} : margin;
+  var w = Math.max(0, Number(chipWidth) || 0);
+  var h = Math.max(0, Number(chipHeight) || 0);
+  var x = Number(pinX) || 0;
+  var y = Number(pinY) || 0;
+  var limit = Math.max(0, Number(width) || 0);
+  var bottomLimit = cardTop == null ? Number(height) || 0 : Number(cardTop);
+  var controlsY = Math.max(0, Number(controlsBottom) || 0);
+  var controlsX = Math.max(0, Number(controlsRight) || 0);
+  var gap = 8;
+  function boxFor(anchor) {
+    if (anchor === "left") return { left: x + gap, top: y - h / 2, right: x + gap + w, bottom: y + h / 2 };
+    if (anchor === "right") return { left: x - gap - w, top: y - h / 2, right: x - gap, bottom: y + h / 2 };
+    if (anchor === "top") return { left: x - w / 2, top: y + gap, right: x + w / 2, bottom: y + gap + h };
+    return { left: x - w / 2, top: y - gap - h, right: x + w / 2, bottom: y - gap };
+  }
+  function overlaps(box, rect) {
+    return box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
+  }
+  function inflate(rect) {
+    return { left: rect.left - edge, top: rect.top - edge, right: rect.right + edge, bottom: rect.bottom + edge };
+  }
+  function fits(anchor) {
+    var box = boxFor(anchor);
+    if (box.left < edge || box.right > limit - edge) return false;
+    if (box.top < edge || box.bottom > (Number(height) || 0) - edge) return false;
+    if (overlaps(box, inflate({ left: 0, top: 0, right: controlsX, bottom: controlsY }))) return false;
+    if (overlaps(box, inflate({ left: 0, top: bottomLimit, right: limit, bottom: Number(height) || 0 }))) return false;
+    return true;
+  }
+  var order = ["left", "right", "top", "bottom"];
+  for (var i = 0; i < order.length; i += 1) {
+    if (fits(order[i])) return order[i];
+  }
+  return "left";
+}`;
+
+export const selectedChipAnchor = compilePageFunction<
+  (
+    pinX: number,
+    pinY: number,
+    chipWidth: number,
+    chipHeight: number,
+    width: number,
+    height: number,
+    controlsBottom: number,
+    controlsRight: number,
+    cardTop: number,
+    margin?: number,
+  ) => string
+>(selectedChipAnchorSource, "selectedChipAnchor");
+
+/**
+ * Screen point for the focused pin. The name chip has to stay 24px clear of
+ * the controls and the card. When it does not fit beside the centered pin,
+ * the pin slides up or sideways so the chip can hang below it or to one side.
+ */
+export const focusedPinPlacementSource = `function focusedPinPlacement(pinX, pinY, chipWidth, chipHeight, textSize, width, height, controlsBottom, controlsRight, cardTop, margin, bounds) {
+  var edge = margin == null ? ${CHIP_EDGE_MARGIN} : margin;
+  var w = Math.max(0, Number(chipWidth) || 0);
+  var h = Math.max(0, Number(chipHeight) || 0);
+  var size = Math.max(1, Number(textSize) || 16);
+  var limitW = Math.max(0, Number(width) || 0);
+  var limitH = Math.max(0, Number(height) || 0);
+  var controlsY = Math.max(0, Number(controlsBottom) || 0);
+  var controlsX = Math.max(0, Number(controlsRight) || 0);
+  var card = cardTop == null ? limitH : Number(cardTop);
+  var minX = edge;
+  var maxX = Math.max(minX, limitW - edge);
+  var minY = controlsY + edge;
+  var maxY = Math.max(minY, card - edge);
+  if (bounds) {
+    if (bounds.minX != null) minX = Math.max(minX, Number(bounds.minX));
+    if (bounds.maxX != null) maxX = Math.min(maxX, Number(bounds.maxX));
+    if (bounds.minY != null) minY = Math.max(minY, Number(bounds.minY));
+    if (bounds.maxY != null) maxY = Math.min(maxY, Number(bounds.maxY));
+  }
+  function boxFor(anchor, x, y) {
+    var layoutEm = 24;
+    var scale = size / layoutEm;
+    var radial = 1.35 * layoutEm;
+    var baseline = 7;
+    var ox = 0;
+    var oy = 0;
+    if (anchor === "top") oy = radial - baseline;
+    else if (anchor === "bottom") oy = -radial + baseline;
+    else if (anchor === "left") ox = radial;
+    else if (anchor === "right") ox = -radial;
+    var ax = x + ox * scale;
+    var ay = y + oy * scale;
+    var left = ax;
+    var top = ay;
+    if (anchor === "top") { left = ax - w / 2; top = ay; }
+    else if (anchor === "bottom") { left = ax - w / 2; top = ay - h; }
+    else if (anchor === "left") { left = ax; top = ay - h / 2; }
+    else { left = ax - w; top = ay - h / 2; }
+    return { left: left, top: top, right: left + w, bottom: top + h };
+  }
+  function fits(anchor, x, y) {
+    if (!(maxX >= minX) || !(maxY >= minY)) return false;
+    if (x < minX || x > maxX || y < minY || y > maxY) return false;
+    var box = boxFor(anchor, x, y);
+    if (box.left < edge || box.right > limitW - edge) return false;
+    if (box.top < edge || box.bottom > card - edge) return false;
+    var over = box.left < controlsX && box.right > edge && box.top < controlsY && box.bottom > 0;
+    var tight = box.top < controlsY + edge && box.left < controlsX;
+    return !over && !tight;
+  }
+  var order = ["left", "right", "top", "bottom"];
+  var px = Number(pinX) || 0;
+  var py = Number(pinY) || 0;
+  var i;
+  for (i = 0; i < order.length; i += 1) {
+    if (fits(order[i], px, py)) return { x: px, y: py, anchor: order[i] };
+  }
+  var best = null;
+  var bestScore = Infinity;
+  var step = 8;
+  var y;
+  var x;
+  var a;
+  for (y = minY; y <= maxY; y += step) {
+    for (x = minX; x <= maxX; x += step) {
+      for (a = 0; a < order.length; a += 1) {
+        if (!fits(order[a], x, y)) continue;
+        var score = Math.abs(x - px) + Math.abs(y - py) + a;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: x, y: y, anchor: order[a] };
+        }
+      }
+    }
+  }
+  return best;
+}`;
+
+export const focusedPinPlacement = compilePageFunction<
+  (
+    pinX: number,
+    pinY: number,
+    chipWidth: number,
+    chipHeight: number,
+    textSize: number,
+    width: number,
+    height: number,
+    controlsBottom: number,
+    controlsRight: number,
+    cardTop: number,
+    margin?: number,
+    bounds?: { minX?: number; maxX?: number; minY?: number; maxY?: number } | null,
+  ) => { x: number; y: number; anchor: string } | null
+>(focusedPinPlacementSource, "focusedPinPlacement");
 
 export const neighborLabelAnchor = compilePageFunction<
   (x: number, width: number, labelWidth: number, margin?: number, leftBound?: number) => string
