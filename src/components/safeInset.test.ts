@@ -14,10 +14,10 @@ describe("map safe area", () => {
   it("insets the camera for the controls drawn over the map", () => {
     const chrome = mapChrome(40, 56);
     const pad = mapPadding(chrome);
-    expect(pad.top).toBe(chrome.titleTop + 88);
+    expect(pad.top).toBe(chrome.zoomTop + 96 + 24 + 8);
     expect(pad.top).toBeGreaterThan(chrome.titleTop + 56);
     expect(pad.left).toBeGreaterThan(160);
-    expect(pad.right).toBe(chrome.rightInset + 80);
+    expect(pad.right).toBe(chrome.rightInset + 48 + 24 + 8);
     expect(pad.bottom).toBeGreaterThanOrEqual(96);
   });
 

@@ -34,6 +34,9 @@ describe("map html", () => {
     expect(html).toContain("queryRenderedFeatures");
     expect(html).toContain('map.on("click", layer');
     expect(html).toContain("setPadding");
+    expect(html).toContain("numericFilter");
+    expect(html).toContain('"coalesce"');
+    expect(html).not.toContain("...");
     expect(html).toContain('circle-radius": 30');
     expect(html).toContain("#A3402A");
     expect(html).toContain("maplibregl-ctrl-top-right");

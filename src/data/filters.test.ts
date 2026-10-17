@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyFilters, emptyFilters, habitsMatch } from "@/data/filters";
+import { applyFilters, categoryOptions, emptyFilters, habitsMatch, traitOptions } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { sortByDistance } from "@/data/nearby";
 import type { PlantView } from "@/data/types";
@@ -40,6 +40,15 @@ describe("filters and nearby", () => {
 
     const none = applyFilters(plants, { ...emptyFilters(), categories: ["Grass"] });
     expect(none).toEqual([]);
+    expect(categoryOptions(plants)).not.toContain("Tree");
+    expect(categoryOptions(plants)).not.toContain("Grass");
+    expect(categoryOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })])).toEqual([
+      "Shrub",
+    ]);
+    expect(
+      traitOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })]),
+    ).toEqual(["edible"]);
+    expect(traitOptions(plants)).not.toContain("edible");
   });
 
   it("sorts closest plants first and keeps nameless spots last", () => {

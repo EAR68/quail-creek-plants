@@ -37,14 +37,19 @@ export function listBottomPad(bottomInset: number): number {
  * drawn over the map: the title and Center on me across the top, Show list
  * and Filters down the left, In/Out on the right, and the tab bar below.
  */
-export function mapPadding(chrome: { titleTop?: number; rightInset?: number }) {
+export function mapPadding(chrome: { titleTop?: number; zoomTop?: number; rightInset?: number }) {
   const titleTop = Math.max(0, Math.round(Number(chrome.titleTop) || 0));
+  const zoomTop = Math.max(0, Math.round(Number(chrome.zoomTop) || titleTop + 76));
   const rightInset = Math.max(0, Math.round(Number(chrome.rightInset) || 0));
-  // Pin circles are 48px across, so each edge adds that radius past the control.
+  const pinRadius = 24;
+  const gap = 8;
+  const zoomStack = 96;
+  const belowTitle = titleTop + 56 + pinRadius + gap;
+  const belowZoom = zoomTop + zoomStack + pinRadius + gap;
   return {
-    top: titleTop + 88,
+    top: Math.max(belowTitle, belowZoom),
     left: 196,
-    right: rightInset + 80,
-    bottom: 104,
+    right: rightInset + 48 + pinRadius + gap,
+    bottom: 72 + pinRadius + gap,
   };
 }

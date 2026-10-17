@@ -1,4 +1,5 @@
 import { clusterTapPlan } from "@/components/clusterTap";
+import { numericFilter } from "@/components/numericFilter";
 import { mapPadding } from "@/components/safeInset";
 
 export type MapPinInput = {
@@ -87,9 +88,24 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         { type: "text/javascript" }
       );
       maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
+      const numericFilter = ${numericFilter.toString()};
+      fetch("https://tiles.openfreemap.org/styles/liberty").then(function (res) {
+        if (!res.ok) throw new Error("map style");
+        return res.json();
+      }).then(function (style) {
+        if (style.layers) {
+          style.layers.forEach(function (layer) {
+            if (layer.filter) layer.filter = numericFilter(layer.filter);
+          });
+        }
+        boot(style);
+      }).catch(function (err) {
+        fail(err && err.message ? err.message : err);
+      });
+      function boot(style) {
       const map = new maplibregl.Map({
         container: "map",
-        style: "https://tiles.openfreemap.org/styles/liberty",
+        style: style,
         center: [-110.945, 31.893],
         zoom: 15,
         maxZoom: 19,
@@ -444,11 +460,19 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         });
         map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
       };
-      window.setSelected = function (id) {
+      window.setSelected = function (id, center) {
         showSelected(id);
         if (!id) return;
         const pin = findPin(id);
         if (!pin) return;
+        if (center) {
+          map.easeTo({
+            center: [pin.longitude, pin.latitude],
+            zoom: Math.max(map.getZoom(), STREET_ZOOM),
+            duration: 450
+          });
+          return;
+        }
         const point = map.project([pin.longitude, pin.latitude]);
         const size = map.getContainer().getBoundingClientRect();
         const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
@@ -484,6 +508,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       }
       map.on("load", announce);
       setTimeout(announce, 800);
+      }
     }
   </script>
 </body>

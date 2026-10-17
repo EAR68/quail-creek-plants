@@ -9,6 +9,7 @@ import { PlantMap } from "@/components/PlantMap";
 import { PlantRow } from "@/components/PlantRow";
 import { AppButton, AppText, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
+import { colocatedPins } from "@/data/colocatedPins";
 import { applyFilters, categoryChipLabel } from "@/data/filters";
 import { closestMeters, distanceLabel } from "@/data/distance";
 import { shortScientificName } from "@/data/text";
@@ -19,16 +20,31 @@ import { listBottomPad, mapChrome } from "@/components/safeInset";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
 export default function MapScreen() {
-  const params = useLocalSearchParams<{ saved?: string }>();
+  const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string }>();
   const savedOnly = params.saved === "1";
+  const focusPlant = typeof params.plant === "string" ? params.plant : undefined;
+  const fixtureParam = __DEV__ && params.fixture === "colocated";
+  const [fixtureOn, setFixtureOn] = useState(fixtureParam);
+  const [sawFixtureParam, setSawFixtureParam] = useState(fixtureParam);
+  if (fixtureParam && !sawFixtureParam) {
+    setSawFixtureParam(true);
+    setFixtureOn(true);
+  }
   const plants = bundledCatalog.listPlants();
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
   const { location, message, busy, showMe } = useUserLocation();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(focusPlant ?? null);
   const [showList, setShowList] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(true);
+  const [focusedPlant, setFocusedPlant] = useState(focusPlant);
+  if (focusPlant && focusPlant !== focusedPlant) {
+    setFocusedPlant(focusPlant);
+    setSelectedId(focusPlant);
+    setSheetOpen(true);
+    setShowList(false);
+  }
   const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [areaHeight, setAreaHeight] = useState(0);
   const insets = useSafeAreaInsets();
@@ -49,10 +65,21 @@ export default function MapScreen() {
   }, [favorites.ids, filters, plants, savedOnly]);
 
   const rows = useMemo(() => sortByDistance(filtered, location), [filtered, location]);
-  const pins = useMemo<MapPinInput[]>(
-    () =>
-      filtered.flatMap((plant) =>
-        plant.locations.map((spot, index) => ({
+  const pins = useMemo<MapPinInput[]>(() => {
+    const drawn = filtered.flatMap((plant) =>
+      plant.locations.map((spot, index) => ({
+        id: plant.id,
+        name: plant.commonName,
+        number: index + 1,
+        latitude: spot.latitude,
+        longitude: spot.longitude,
+        color: theme.colors.saguaro,
+        glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
+      })),
+    );
+    if (__DEV__ && fixtureOn) {
+      const source = drawn.length >= 3 ? drawn : plants.flatMap((plant) =>
+        plant.locations.slice(0, 1).map((spot, index) => ({
           id: plant.id,
           name: plant.commonName,
           number: index + 1,
@@ -61,13 +88,15 @@ export default function MapScreen() {
           color: theme.colors.saguaro,
           glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
         })),
-      ),
-    [filtered],
-  );
+      );
+      return colocatedPins(source);
+    }
+    return drawn;
+  }, [filtered, fixtureOn, plants]);
   const clusterPlants = clusterIds
-    .map((id) => filtered.find((plant) => plant.id === id))
-    .filter((plant): plant is (typeof filtered)[number] => Boolean(plant));
-  const selected = filtered.find((plant) => plant.id === selectedId) ?? null;
+    .map((id) => plants.find((plant) => plant.id === id))
+    .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
+  const selected = plants.find((plant) => plant.id === selectedId) ?? null;
   const selectedMeters =
     selected && location ? closestMeters(location, selected.locations) : undefined;
 
@@ -77,11 +106,12 @@ export default function MapScreen() {
   }
 
   return (
-    <View style={styles.screen} onLayout={onAreaLayout}>
+    <View style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
       <PlantMap
         pins={pins}
         userLocation={location}
         chrome={chrome}
+        focusId={focusPlant}
         onSelect={(id) => {
           setClusterIds([]);
           setSelectedId(id);
@@ -100,7 +130,9 @@ export default function MapScreen() {
       />
       <View style={[styles.top, { top: chrome.titleTop }]} pointerEvents="box-none">
         <View style={styles.titleChip}>
-          <AppText kind="title1">Map</AppText>
+          <AppText kind="title1" accessibilityRole="header">
+            Map
+          </AppText>
         </View>
         <AppButton
           label={busy ? "Finding you…" : "◎ Center on me"}
@@ -111,6 +143,18 @@ export default function MapScreen() {
           style={styles.center}
         />
       </View>
+      {__DEV__ ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={fixtureOn ? "Hide the test cluster" : "Load three plants on one spot"}
+          onPress={() => setFixtureOn((value) => !value)}
+          style={styles.fixture}
+        >
+          <AppText kind="button" color={theme.colors.saguaro}>
+            {fixtureOn ? "Hide test cluster" : "Test cluster"}
+          </AppText>
+        </Pressable>
+      ) : null}
       <View style={[styles.tools, { top: chrome.toolsTop }]} pointerEvents="box-none">
         <Pressable accessibilityRole="button" onPress={() => setShowList((value) => !value)} style={styles.tool}>
           <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
@@ -298,6 +342,7 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "flex-start",
     gap: theme.space.sm,
@@ -310,6 +355,20 @@ const styles = StyleSheet.create({
   center: {
     backgroundColor: theme.colors.sky,
     alignSelf: "flex-start",
+    flexShrink: 1,
+    maxWidth: "100%",
+  },
+  fixture: {
+    position: "absolute",
+    left: 16,
+    bottom: 88,
+    minHeight: theme.size.minTap,
+    justifyContent: "center",
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
   },
   tools: {
     position: "absolute",

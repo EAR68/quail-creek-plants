@@ -6,7 +6,7 @@ import { mapWebViewLayerType } from "@/components/markerAnchor";
 
 export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
-  setSelected: (id: string | null) => void;
+  setSelected: (id: string | null, center?: boolean) => void;
   setChrome: (chrome: Record<string, number>) => void;
 };
 
@@ -30,10 +30,10 @@ export const MapCanvas = forwardRef<
         `window.setUserLocation && window.setUserLocation(${latitude}, ${longitude}); true;`,
       );
     },
-    setSelected(id: string | null) {
+    setSelected(id: string | null, center = false) {
       const value = JSON.stringify(id);
       webRef.current?.injectJavaScript(
-        `window.setSelected && window.setSelected(${value}); true;`,
+        `window.setSelected && window.setSelected(${value}, ${center ? "true" : "false"}); true;`,
       );
     },
     setChrome(chrome: Record<string, number>) {

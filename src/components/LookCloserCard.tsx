@@ -16,7 +16,7 @@ export function LookCloserCard({
 }) {
   const name = monthName(month) ?? "this month";
   return (
-    <View style={styles.card} accessibilityRole="summary">
+    <View style={styles.card}>
       <AppText kind="caption" color={theme.colors.terracotta} style={styles.eyebrow}>
         🔍 LOOK CLOSER · {name.toUpperCase()}
       </AppText>
@@ -26,7 +26,7 @@ export function LookCloserCard({
       <AppButton
         label="See where"
         tone="secondary"
-        href={{ pathname: "/plant/[id]", params: { id: plant.id } }}
+        href={{ pathname: "/map", params: { plant: plant.id } }}
         accessibilityLabel={`See where to find ${plant.commonName}`}
       />
     </View>

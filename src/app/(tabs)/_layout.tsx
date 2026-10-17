@@ -17,7 +17,8 @@ export default function TabLayout() {
     <Tabs style={styles.tabs}>
       <TabSlot style={styles.slot} />
       <TabList
-        accessibilityRole="tablist"
+        role="navigation"
+        accessibilityLabel="Sections"
         style={{
           ...styles.bar,
           paddingBottom: Math.max(insets.bottom, theme.space.sm),
@@ -51,7 +52,7 @@ function TabButton({ children, icon, isFocused, ...props }: TabTriggerSlotProps 
         {icon}
       </Text>
       <Text
-        maxFontSizeMultiplier={2}
+        maxFontSizeMultiplier={1.2}
         style={[styles.label, isFocused ? styles.labelOn : styles.labelOff]}
       >
         {children}
@@ -107,6 +108,7 @@ const styles = StyleSheet.create({
     color: theme.colors.inkMuted,
   },
   label: {
+    width: "100%",
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
     textAlign: "center",

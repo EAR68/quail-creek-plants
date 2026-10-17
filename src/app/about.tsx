@@ -9,12 +9,14 @@ const EMAIL = "plants@quailcreek.example";
 
 export default function AboutScreen() {
   return (
-    <Screen header={<BackBar label="Back" />}>
+    <Screen header={<BackBar label="Back" />} landmark="About This App">
       <AppText kind="title1" accessibilityRole="header">
         About This App
       </AppText>
       <View style={styles.card}>
-        <AppText kind="title3">Quail Creek Wonder</AppText>
+        <AppText kind="title3" accessibilityRole="header">
+          Quail Creek Wonder
+        </AppText>
         <AppText kind="bodyLarge">Every walk, a little more wonder.</AppText>
         <AppText>
           A guide to the native and desert-adapted plants around Quail Creek, a 55+ community in
@@ -22,7 +24,9 @@ export default function AboutScreen() {
         </AppText>
       </View>
       <View style={styles.card}>
-        <AppText kind="title3">Plant information</AppText>
+        <AppText kind="title3" accessibilityRole="header">
+          Plant information
+        </AppText>
         <AppText>
           The facts are saved on your phone, so you can read them without internet. Never eat a
           wild plant without expert confirmation. The street map needs a connection. If you are
@@ -30,7 +34,9 @@ export default function AboutScreen() {
         </AppText>
       </View>
       <View style={styles.card}>
-        <AppText kind="title3">Photos</AppText>
+        <AppText kind="title3" accessibilityRole="header">
+          Photos
+        </AppText>
         <AppText>Photos by Eric Rosenberg.</AppText>
         <AppText>
           The pictures in this version are labeled placeholders. They are not photographs of the
@@ -38,7 +44,9 @@ export default function AboutScreen() {
         </AppText>
       </View>
       <View style={styles.card}>
-        <AppText kind="title3">Your privacy</AppText>
+        <AppText kind="title3" accessibilityRole="header">
+          Your privacy
+        </AppText>
         <AppText>
           The app is free. There is no account, no ads, and no tracking. It does not collect
           anything from you. Saved plants stay on this phone. If you tap “Use my location” or
@@ -47,7 +55,9 @@ export default function AboutScreen() {
         </AppText>
       </View>
       <View style={styles.card}>
-        <AppText kind="title3">Text size</AppText>
+        <AppText kind="title3" accessibilityRole="header">
+          Text size
+        </AppText>
         <AppText>This app follows your phone text size setting.</AppText>
       </View>
       <AppButton

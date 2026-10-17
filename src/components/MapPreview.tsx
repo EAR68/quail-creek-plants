@@ -14,7 +14,7 @@ export function MapPreview({
 }) {
   const photo = plant.photos[0];
   return (
-    <View style={styles.card} accessibilityRole="summary">
+    <View style={styles.card}>
       <AppText kind="heading" accessibilityRole="header">
         {plant.commonName}
       </AppText>

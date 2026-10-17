@@ -26,7 +26,7 @@ export default function BrowseScreen() {
   }, [filtered, query]);
 
   return (
-    <Screen>
+    <Screen landmark="Browse Plants">
       <AppText kind="title1" accessibilityRole="header">
         Browse Plants
       </AppText>

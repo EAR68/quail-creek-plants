@@ -14,16 +14,20 @@ export function Screen({
   header,
   scroll = true,
   topInset = true,
+  landmark = "Main",
 }: {
   children: ReactNode;
   header?: ReactNode;
   scroll?: boolean;
   topInset?: boolean;
+  landmark?: string;
 }) {
   const insets = useSafeAreaInsets();
   const paddingTop = topInset ? topInsetPx(insets.top) + theme.space.md : theme.space.md;
   return (
     <View
+      role="main"
+      accessibilityLabel={landmark}
       style={[
         styles.screen,
         { paddingTop, paddingBottom: scroll ? 0 : Math.max(insets.bottom, theme.space.md) },

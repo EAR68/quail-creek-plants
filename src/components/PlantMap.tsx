@@ -15,6 +15,7 @@ export function PlantMap({
   height = 360,
   fill = false,
   selectedId = null,
+  focusId = null,
   onAvailability,
   onCluster,
   chrome = null,
@@ -26,6 +27,7 @@ export function PlantMap({
   height?: number;
   fill?: boolean;
   selectedId?: string | null;
+  focusId?: string | null;
   onAvailability?: (available: boolean) => void;
   chrome?: Record<string, number> | null;
 }) {
@@ -45,14 +47,14 @@ export function PlantMap({
   }, [ready, userLocation]);
 
   useEffect(() => {
-    if (!ready) return;
-    mapRef.current?.setSelected(selectedId);
-  }, [ready, selectedId]);
-
-  useEffect(() => {
     if (!ready || !chrome) return;
     mapRef.current?.setChrome(chrome);
   }, [chrome, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    mapRef.current?.setSelected(selectedId, Boolean(focusId && selectedId === focusId));
+  }, [focusId, ready, selectedId]);
 
   useEffect(() => {
     if (failed) onAvailability?.(false);

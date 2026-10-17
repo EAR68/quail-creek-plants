@@ -80,9 +80,18 @@ export function PhotoGallery({
           showsHorizontalScrollIndicator={false}
           onScroll={onScroll}
           scrollEventThrottle={32}
+          accessible
+          focusable
           accessibilityRole="adjustable"
           accessibilityLabel={`${plantName} photos`}
           accessibilityHint="Swipe sideways for another photo, or use Previous and Next."
+          accessibilityValue={{
+            min: 1,
+            max: photos.length,
+            now: index + 1,
+            text: `Photo ${index + 1} of ${photos.length}`,
+          }}
+          {...galleryValue(index, photos.length)}
         >
           {photos.map((item, itemIndex) => (
             <View key={item.file} style={{ width, height: PHOTO_HEIGHT }}>
@@ -127,8 +136,17 @@ export function PhotoGallery({
   );
 }
 
+function galleryValue(index: number, count: number) {
+  return {
+    "aria-valuemin": 1,
+    "aria-valuemax": count,
+    "aria-valuenow": index + 1,
+    "aria-valuetext": `Photo ${index + 1} of ${count}`,
+  } as object;
+}
+
 function photoAccessLabel(photo: PlantPhoto, plantName: string, index: number, count: number) {
-  const position = `Photo ${index + 1} of ${count}. ${plantName}. ${photo.caption}`;
+  const position = `Photo of ${plantName}. Photo ${index + 1} of ${count}. ${photo.caption}`;
   if (isPlaceholderPhoto(photo.file)) {
     return `${position}. This picture is a placeholder, not the real photo.`;
   }

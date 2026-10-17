@@ -65,13 +65,25 @@ export function habitsMatch(plantHabits: readonly LifeHabit[], selected: readonl
 }
 
 export function categoryOptions(plants: readonly PlantView[]): string[] {
+  const present = new Set<string>();
   const extras = new Set<string>();
   for (const plant of plants) {
-    if (plant.category && !CATEGORIES.includes(plant.category as (typeof CATEGORIES)[number])) {
-      extras.add(plant.category);
-    }
+    if (!plant.category) continue;
+    present.add(plant.category);
+    if (!CATEGORIES.includes(plant.category as (typeof CATEGORIES)[number])) extras.add(plant.category);
   }
-  return [...CATEGORIES, ...[...extras].sort((a, b) => a.localeCompare(b, "en"))];
+  return [
+    ...CATEGORIES.filter((category) => present.has(category)),
+    ...[...extras].sort((a, b) => a.localeCompare(b, "en")),
+  ];
+}
+
+/** Chips for traits that at least one plant has. Empty traits would filter to nothing. */
+export function traitOptions(plants: readonly PlantView[]): PlantTrait[] {
+  const traits: PlantTrait[] = [];
+  if (plants.some((plant) => plant.edible)) traits.push("edible");
+  if (plants.some((plant) => plant.attractsWildlife)) traits.push("wildlife");
+  return traits;
 }
 
 export function familyOptions(plants: readonly PlantView[]): string[] {

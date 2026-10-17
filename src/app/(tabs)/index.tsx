@@ -28,7 +28,7 @@ export default function NearMeScreen() {
   );
 
   return (
-    <Screen>
+    <Screen landmark="Plants Near Me">
       <AppText kind="title1" accessibilityRole="header">
         Plants Near Me
       </AppText>

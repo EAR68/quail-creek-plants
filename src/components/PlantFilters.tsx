@@ -10,6 +10,7 @@ import {
   familyOptions,
   habitLabel,
   habitOptions,
+  traitOptions,
 } from "@/data/filters";
 import type { LifeHabit, PlantView } from "@/data/types";
 import { usePlantFilters } from "@/state/AppState";
@@ -26,13 +27,16 @@ export function PlantFilters({
   const categories = categoryOptions(plants);
   const families = familyOptions(plants);
   const habits = habitOptions(plants);
+  const traits = traitOptions(plants);
   const moreActive = filters.filters.families.length > 0 || filters.filters.habits.length > 0;
   const [moreOpen, setMoreOpen] = useState(moreActive);
   const hasMore = families.length > 0 || habits.length > 0;
 
   return (
     <View style={styles.wrap}>
-      <AppText kind="title3">Filter by type</AppText>
+      <AppText kind="title3" accessibilityRole="header">
+        Filter by type
+      </AppText>
       <View style={styles.row}>
         {categories.map((category) => (
           <Chip
@@ -43,16 +47,20 @@ export function PlantFilters({
             onPress={() => filters.toggleCategory(category)}
           />
         ))}
-        <Chip
-          label="🍽 Edible"
-          selected={filters.filters.traits.includes("edible")}
-          onPress={() => filters.toggleTrait("edible")}
-        />
-        <Chip
-          label="🐦 Attracts wildlife"
-          selected={filters.filters.traits.includes("wildlife")}
-          onPress={() => filters.toggleTrait("wildlife")}
-        />
+        {traits.includes("edible") ? (
+          <Chip
+            label="🍽 Edible"
+            selected={filters.filters.traits.includes("edible")}
+            onPress={() => filters.toggleTrait("edible")}
+          />
+        ) : null}
+        {traits.includes("wildlife") ? (
+          <Chip
+            label="🐦 Attracts wildlife"
+            selected={filters.filters.traits.includes("wildlife")}
+            onPress={() => filters.toggleTrait("wildlife")}
+          />
+        ) : null}
       </View>
       {hasMore ? (
         <Pressable
@@ -111,7 +119,9 @@ export function PlantFilters({
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <View style={styles.group}>
-      <AppText kind="title3">{label}</AppText>
+      <AppText kind="title3" accessibilityRole="header">
+        {label}
+      </AppText>
       <View style={styles.row}>{children}</View>
     </View>
   );

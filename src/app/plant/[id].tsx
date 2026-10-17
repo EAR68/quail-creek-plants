@@ -32,7 +32,7 @@ export default function PlantDetailScreen() {
   const plant = id ? bundledCatalog.getPlant(id) : undefined;
 
   return (
-    <Screen header={<View style={styles.headerBar}><BackBar /></View>}>
+    <Screen header={<View style={styles.headerBar}><BackBar /></View>} landmark={plant?.commonName ?? "Plant"}>
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
       {plant ? <PlantBody plant={plant} /> : <Missing />}
     </Screen>
@@ -99,7 +99,11 @@ function PlantBody({ plant }: { plant: PlantView }) {
           <Disclosure key={group.group} title={group.title} icon={group.icon} startOpen={group.group === "description"}>
             {sections.map((section) => (
               <View key={section.id} style={styles.section}>
-                {sections.length > 1 ? <AppText kind="title3">{section.title}</AppText> : null}
+                {sections.length > 1 ? (
+                  <AppText kind="title3" accessibilityRole="header">
+                    {section.title}
+                  </AppText>
+                ) : null}
                 <FormattedText text={section.body} />
               </View>
             ))}
@@ -156,7 +160,7 @@ function Caution({ summary, level }: { summary: string; level: "danger" | "cauti
   const danger = level === "danger";
   return (
     <View
-      accessibilityRole={danger ? "alert" : "summary"}
+      accessibilityRole="alert"
       accessibilityLabel={summary}
       style={[styles.caution, danger ? styles.danger : styles.warn]}
     >

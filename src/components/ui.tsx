@@ -1,4 +1,4 @@
-import { Link, type Href, router } from "expo-router";
+import { type Href, router } from "expo-router";
 import { type ReactNode } from "react";
 import {
   Pressable,
@@ -109,13 +109,18 @@ export function AppButton({
   const resolved = tone === "sage" ? "primary" : tone === "quiet" ? "secondary" : tone === "terracotta" ? "primary" : tone === "danger" ? "primary" : tone;
   const textColor =
     disabled ? colors.ink : resolved === "primary" ? colors.onColor : colors.saguaro;
-  const button = (
+  function press() {
+    if (disabled) return;
+    onPress?.();
+    if (href) router.push(href);
+  }
+  return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      onPress={onPress}
+      onPress={press}
       style={({ pressed }) => [
         styles.button,
         resolved === "primary" ? styles.primary : resolved === "text" ? styles.textButton : styles.secondary,
@@ -129,15 +134,6 @@ export function AppButton({
       </AppText>
     </Pressable>
   );
-
-  if (href && !disabled) {
-    return (
-      <Link href={href} asChild>
-        {button}
-      </Link>
-    );
-  }
-  return button;
 }
 
 export function BackBar({ label = "Back" }: { label?: string }) {
@@ -240,6 +236,7 @@ const styles = StyleSheet.create({
   },
   buttonLabel: {
     textAlign: "center",
+    flexShrink: 1,
   },
   disabled: {
     backgroundColor: colors.sandDeep,

@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { AppText } from "@/components/ui";
 import { photoAssets } from "@/data/photoManifest";
@@ -25,13 +25,14 @@ export function PlantImage({
   decorative?: boolean;
 }) {
   const asset = photoAssets[file];
+  const name = decorative ? "" : label;
   if (!asset) {
     return (
       <View
         style={[styles.missing, height ? { height } : null]}
         accessibilityElementsHidden={decorative}
         importantForAccessibility={decorative ? "no-hide-descendants" : "yes"}
-        accessibilityLabel={decorative ? undefined : label}
+        accessibilityLabel={name || undefined}
       >
         <AppText style={styles.missingText}>Picture not here yet</AppText>
       </View>
@@ -42,9 +43,10 @@ export function PlantImage({
       source={thumb ? asset.thumb : asset.full}
       style={[styles.image, height ? { height, width: width ?? "100%" } : null]}
       contentFit={thumb ? "cover" : "contain"}
+      alt={name}
       accessible={!decorative}
-      accessibilityLabel={decorative ? undefined : label}
-      accessibilityRole={decorative ? undefined : "image"}
+      accessibilityLabel={name}
+      accessibilityRole={decorative || Platform.OS === "web" ? undefined : "image"}
       accessibilityElementsHidden={decorative}
       importantForAccessibility={decorative ? "no-hide-descendants" : "yes"}
     />

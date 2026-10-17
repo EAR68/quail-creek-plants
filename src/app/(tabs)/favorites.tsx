@@ -26,7 +26,7 @@ export default function FavoritesScreen() {
   const closer = firstLookCloser(saved, month);
 
   return (
-    <Screen>
+    <Screen landmark="My Favorites">
       <AppText kind="title1" accessibilityRole="header">
         My Favorites
       </AppText>

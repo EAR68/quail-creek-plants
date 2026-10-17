@@ -26,7 +26,7 @@ export function Disclosure({
         onPress={() => setOpen((value) => !value)}
         style={styles.header}
       >
-        <AppText kind="title3" style={styles.title}>
+        <AppText kind="title3" accessibilityRole="header" style={styles.title}>
           {icon ? `${icon} ` : ""}
           {title}
         </AppText>

@@ -5,6 +5,7 @@ import { chromium, type CDPSession, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import { mapPadding } from "@/components/safeInset";
 
 const pins: MapPinInput[] = [
   {
@@ -45,6 +46,7 @@ describe("map pins stay on the ground", () => {
   let url = "";
   let browser: Awaited<ReturnType<typeof chromium.launch>>;
   let page: Page;
+  const warnings: string[] = [];
 
   beforeAll(async () => {
     const html = buildMapHtml(pins);
@@ -74,6 +76,9 @@ describe("map pins stay on the ground", () => {
     page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.on("pageerror", (err) => {
       console.log("PAGEERROR", err.message);
+    });
+    page.on("console", (msg) => {
+      if (msg.type() === "warning") warnings.push(msg.text());
     });
     await page.goto(url, { waitUntil: "load" });
     await page.waitForFunction(
@@ -256,7 +261,8 @@ describe("map pins stay on the ground", () => {
       return { pad, width: box.width, height: box.height, spots };
     });
     console.log("PADDING", JSON.stringify(placed));
-    expect(placed.pad.top).toBe(52 + 88);
+    expect(placed.pad).toEqual(mapPadding({ titleTop: 52, zoomTop: 184, rightInset: 8 }));
+    expect(warnings.filter((text) => text.includes("Expected value to be of type number"))).toEqual([]);
     expect(placed.spots.length).toBe(3);
     placed.spots.forEach((spot) => {
       expect(spot.x).toBeGreaterThanOrEqual(placed.pad.left - 4);

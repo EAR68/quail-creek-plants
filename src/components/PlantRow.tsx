@@ -11,7 +11,7 @@ import { categoryThumb, theme } from "@/theme/theme";
 
 export function LocationDistanceBanner() {
   return (
-    <View style={styles.banner} accessibilityRole="summary">
+    <View style={styles.banner}>
       <AppText>Turn on location for distance</AppText>
     </View>
   );
@@ -43,10 +43,9 @@ export function PlantRow({
           <PlantImage
             file={photo.file}
             thumb
-            label=""
+            label={`Photo of ${plant.commonName}`}
             width={theme.size.listThumb}
             height={theme.size.listThumb}
-            decorative
           />
         ) : null}
       </View>
