@@ -70,6 +70,7 @@ export function adaptPlant(input: unknown): PlantView | undefined {
     nativeStatus: cleanText(record.native_status),
     confidence: confidenceLine(record.id_confidence),
     summary: cleanText(record.summary),
+    dailyFacts: cleanList(record.daily_facts),
     description: cleanText(record.description),
     bloomSeason: cleanText(record.bloom_season),
     funFacts: cleanList(record.fun_facts),

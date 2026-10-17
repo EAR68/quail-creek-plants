@@ -1,7 +1,22 @@
-/** The open plant card stays at most half the map, so large text cannot cover the garden. */
-export function plantCardMaxHeight(availableHeight: number): number {
+import { CARD_MARGIN, LABEL_HEIGHT, MIN_MAP_VIEW, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
+
+/**
+ * The open plant card stays at most half the map.
+ * On a short screen, or at large text, it gets shorter so the focused pin
+ * and its name still fit above the card. The card body scrolls inside that cap.
+ */
+export function plantCardMaxHeight(
+  availableHeight: number,
+  options?: { fontScale?: number; topInset?: number },
+): number {
   const available = Math.max(0, Math.round(Number(availableHeight) || 0));
-  return Math.round(available * 0.5);
+  const half = Math.round(available * 0.5);
+  if (!options) return half;
+  const scale = Math.max(1, Number(options.fontScale) || 1);
+  const top = Math.max(0, Math.round(Number(options.topInset) || 0));
+  const clearance = SELECTED_PIN_RADIUS + Math.ceil(LABEL_HEIGHT * scale) + CARD_MARGIN + MIN_MAP_VIEW;
+  const fit = available - top - clearance;
+  return Math.max(0, Math.min(half, fit));
 }
 
 /**

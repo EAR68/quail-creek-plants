@@ -30,33 +30,43 @@ export default function BrowseScreen() {
       <AppText kind="title1" accessibilityRole="header">
         Browse Plants
       </AppText>
-      <TextInput
-        accessibilityLabel="Search plant names"
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Search plant names"
-        placeholderTextColor={theme.colors.inkMuted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        clearButtonMode="while-editing"
-        style={styles.search}
-      />
+      <View style={styles.searchRow}>
+        <TextInput
+          accessibilityLabel="Search plant names"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search plant names"
+          placeholderTextColor={theme.colors.inkMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={styles.search}
+        />
+        {query.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            onPress={() => setQuery("")}
+            style={styles.searchClear}
+          >
+            <AppText kind="button" color={theme.colors.ink}>
+              ✕
+            </AppText>
+          </Pressable>
+        ) : null}
+      </View>
       <PlantFilters plants={plants} showClear={false} />
       <View style={styles.countRow}>
         <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
           {visible.length === 1 ? "1 plant" : `${visible.length} plants`}
         </AppText>
-        {active || query.trim().length > 0 ? (
+        {active ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
-            onPress={() => {
-              clear();
-              setQuery("");
-            }}
+            onPress={clear}
             style={styles.clear}
           >
-            <AppText kind="button" color={theme.colors.saguaro} style={styles.clearText}>
+            <AppText kind="button" color={theme.colors.saguaro}>
               Clear filters
             </AppText>
           </Pressable>
@@ -79,7 +89,13 @@ export default function BrowseScreen() {
 }
 
 const styles = StyleSheet.create({
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+  },
   search: {
+    flex: 1,
     minHeight: theme.size.button,
     borderWidth: 1.5,
     borderColor: theme.colors.border,
@@ -90,6 +106,16 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.body,
     paddingHorizontal: theme.space.md,
   },
+  searchClear: {
+    width: theme.size.minTap,
+    minHeight: theme.size.minTap,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.radius.md,
+    borderWidth: 2,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+  },
   countRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -99,10 +125,11 @@ const styles = StyleSheet.create({
   clear: {
     minHeight: theme.size.minTap,
     justifyContent: "center",
-    paddingHorizontal: theme.space.sm,
-  },
-  clearText: {
-    textDecorationLine: "underline",
+    paddingHorizontal: theme.space.lg,
+    borderRadius: theme.radius.md,
+    borderWidth: 2,
+    borderColor: theme.colors.saguaro,
+    backgroundColor: theme.colors.surface,
   },
   list: {
     gap: theme.space.md,

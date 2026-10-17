@@ -8,8 +8,11 @@ import {
   LABEL_OVERHANG,
   MIN_MAP_VIEW,
   clampMapPadding,
+  closeNeighborPlan,
+  clusterFullyInView,
   focusPadding,
   overlapMeters,
+  plantCountPhrase,
   zoomToSeparate,
 } from "@/components/mapPageScript";
 import { SHEET_ACTION_GAP } from "@/components/plantCard";
@@ -47,6 +50,24 @@ describe("focused pin framing", () => {
     });
     expect(open.top + open.bottom).toBeLessThan(500);
     expect(open.left + open.right).toBeLessThan(390);
+  });
+});
+
+describe("nearby pins and clusters", () => {
+  it("draws a single hidden neighbor as its own pin and fixes the plural", () => {
+    expect(closeNeighborPlan(0)).toBe("none");
+    expect(closeNeighborPlan(1)).toBe("offset-pin");
+    expect(closeNeighborPlan(2)).toBe("badge");
+    expect(plantCountPhrase(1)).toBe("1 plant");
+    expect(plantCountPhrase(2)).toBe("2 plants");
+  });
+
+  it("keeps a cluster that sits under the title fully inside the padded map", () => {
+    const size = { width: 390, height: 844 };
+    const pad = { top: 120, left: 216, right: 80, bottom: 360 };
+    expect(clusterFullyInView(40, 20, 24, size, pad)).toBe(false);
+    expect(clusterFullyInView(280, 220, 24, size, pad)).toBe(true);
+    expect(clusterFullyInView(280, -400, 24, size, pad)).toBe(true);
   });
 });
 

@@ -854,8 +854,14 @@ describe("map pins stay on the ground", () => {
     );
   }
 
-  async function framePlant(focus: Page, plantId: string, sheetHeight: number) {
-    const chrome = mapChrome(0);
+  async function framePlant(
+    focus: Page,
+    plantId: string,
+    sheetHeight: number,
+    fontScale = 1,
+    chromeExtra: Record<string, number> = {},
+  ) {
+    const chrome = { ...mapChrome(0), ...chromeExtra };
     return focus.evaluate(
       async ({ base, sheet, plantId: id, boxSource, textSize, labelHeight }) => {
         const labelScreenBox = new Function(`${boxSource}\nreturn labelScreenBox;`)() as (
@@ -1018,12 +1024,12 @@ describe("map pins stay on the ground", () => {
         };
       },
       {
-        base: { ...chrome },
+        base: { ...chrome, fontScale },
         sheet: sheetHeight,
         plantId,
         boxSource: labelScreenBoxSource,
-        textSize: LABEL_TEXT_SIZE,
-        labelHeight: LABEL_HEIGHT,
+        textSize: LABEL_TEXT_SIZE * fontScale,
+        labelHeight: LABEL_HEIGHT * fontScale,
       },
     );
   }
@@ -1147,5 +1153,40 @@ describe("map pins stay on the ground", () => {
     } finally {
       await focus.close();
     }
+  }, 180000);
+
+  it("frames the pin and label on a short screen and in landscape at 200% text", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const viewports = [
+      { width: 390, height: 600, topInset: 200 },
+      { width: 844, height: 390, topInset: 160 },
+    ];
+    const failures: string[] = [];
+    for (const viewport of viewports) {
+      const focus = await browser.newPage({
+        viewport: { width: viewport.width, height: viewport.height },
+        deviceScaleFactor: 1,
+      });
+      const cap = plantCardMaxHeight(viewport.height, { fontScale: 2, topInset: viewport.topInset });
+      const chromeExtra = {
+        titleTop: 0,
+        zoomTop: 0,
+        toolsTop: viewport.topInset - PIN_RADIUS - 8,
+      };
+      try {
+        await openGarden(focus);
+        for (const plant of plants) {
+          const placed = await framePlant(focus, plant.id, cap, 2, chromeExtra);
+          const found = framingFailures(placed, cap).filter((failure) => /card|padding|selected pin/.test(failure));
+          if (found.length) failures.push(`${viewport.width}x${viewport.height} ${plant.id}: ${found.join("; ")}`);
+        }
+      } finally {
+        await focus.close();
+      }
+    }
+    expect(failures).toEqual([]);
   }, 180000);
 });

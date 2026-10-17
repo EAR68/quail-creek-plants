@@ -4,10 +4,10 @@ import {
   emptyFilters,
   filtersAreActive,
   toggleValue,
+  type FilterHabit,
   type PlantFilterState,
   type PlantTrait,
 } from "@/data/filters";
-import type { LifeHabit } from "@/data/types";
 import { useOptionalLocation } from "@/hooks/useOptionalLocation";
 import { deviceFavorites } from "@/services/deviceFavorites";
 
@@ -19,7 +19,7 @@ const FilterContext = createContext<{
   active: boolean;
   toggleCategory: (category: string) => void;
   toggleFamily: (family: string) => void;
-  toggleHabit: (habit: LifeHabit) => void;
+  toggleHabit: (habit: FilterHabit) => void;
   toggleTrait: (trait: import("@/data/filters").PlantTrait) => void;
   clear: () => void;
 } | null>(null);
@@ -62,7 +62,7 @@ function FilterProvider({ children }: { children: ReactNode }) {
         setFilters((current) => ({ ...current, categories: toggleValue(current.categories, category) })),
       toggleFamily: (family: string) =>
         setFilters((current) => ({ ...current, families: toggleValue(current.families, family) })),
-      toggleHabit: (habit: LifeHabit) =>
+      toggleHabit: (habit: FilterHabit) =>
         setFilters((current) => ({ ...current, habits: toggleValue(current.habits, habit) })),
       toggleTrait: (trait: PlantTrait) =>
         setFilters((current) => ({ ...current, traits: toggleValue(current.traits, trait) })),

@@ -40,4 +40,11 @@ describe("plant search", () => {
   it("returns nothing when nothing is close", () => {
     expect(ids("pineapple pizza")).toEqual([]);
   });
+
+  it("matches names only, not the description or other sections", () => {
+    expect(ids("leaflets")).toEqual([]);
+    expect(ids("toothed leaflets")).toEqual([]);
+    expect(ids("plebeian sphinx")).toEqual([]);
+    expect(ids("ocotillo").length).toBeGreaterThan(0);
+  });
 });

@@ -2,6 +2,8 @@ import { mapAnnouncement } from "@/components/mapAnnouncement";
 import {
   LABEL_OVERHANG,
   MIN_MAP_VIEW,
+  closeNeighborSource,
+  clusterInViewSource,
   focusPaddingSource,
   mapPaddingSource,
   numericFilterSource,
@@ -229,6 +231,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       const mapPadding = ${mapPaddingSource};
       ${focusPaddingSource}
       ${separationSource}
+      ${clusterInViewSource}
+      ${closeNeighborSource}
       const LABEL_FONT = ["Noto Sans Bold"];
       const iconSvgs = ${iconPayload};
       window.__chrome = ${JSON.stringify(mapChrome(0))};
@@ -321,17 +325,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const zoomTop = chrome.zoomTop == null ? titleTop : Number(chrome.zoomTop);
         const rightInset = Number(chrome.rightInset) || 0;
         const sheet = Number(chrome.sheetHeight) || 0;
-        const gap = 8;
         const columnLeft = 16;
         const columnRight = 216;
-        const centerTop = titleTop + 48 + gap;
-        const listTop = centerTop + 96 + gap;
-        const filtersTop = listTop + 56 + gap;
+        const toolsBottom = Number(chrome.toolsTop) || titleTop + 236;
         const rects = [
-          { left: columnLeft, top: titleTop, right: columnRight, bottom: titleTop + 48 },
-          { left: columnLeft, top: centerTop, right: columnRight, bottom: centerTop + 96 },
-          { left: columnLeft, top: listTop, right: columnRight, bottom: listTop + 56 },
-          { left: columnLeft, top: filtersTop, right: columnRight, bottom: filtersTop + 56 },
+          { left: columnLeft, top: titleTop, right: columnRight, bottom: toolsBottom },
           { left: size.width - rightInset - 48, top: zoomTop, right: size.width - rightInset, bottom: zoomTop + 96 }
         ];
         if (sheet > 0) rects.push({ left: 0, top: size.height - sheet, right: size.width, bottom: size.height });
@@ -344,7 +342,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
         return false;
       }
-      function frameIsClear(pin, zoom, cx, cy, size) {
+      function frameIsClear(pin, zoom, cx, cy, size, pad) {
         const rects = obstacleRects(size);
         const margin = 26;
         const points = [];
@@ -386,6 +384,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           x /= group.length;
           y /= group.length;
           const drawn = x + 24 >= 0 && x - 24 <= size.width && y + 24 >= 0 && y - 24 <= size.height;
+          if (drawn && !clusterFullyInView(x, y, 24, size, pad)) return false;
           if (drawn && hitsObstacle(x, y, rects, margin)) return false;
           if (group.length === 1 && zoom >= LABEL_ZOOM && sheet > 0) {
             const labelTop = y - 80;
@@ -399,13 +398,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (points.some(function (point) { return point.dist < 60; }) && hitsObstacle(cx + CLOSE_OFFSET, cy - CLOSE_OFFSET, rects, margin)) return false;
         return true;
       }
-      function chooseFrameZoom(pin, cx, cy, size) {
+      function chooseFrameZoom(pin, cx, cy, size, pad) {
         const want = separationZoom(pin);
         const steps = [];
         for (let zoom = want; zoom <= MAX_ZOOM + 0.001; zoom += 0.05) steps.push(Math.min(MAX_ZOOM, Math.round(zoom * 100) / 100));
         for (let zoom = want - 0.05; zoom >= 14; zoom -= 0.05) steps.push(Math.round(zoom * 100) / 100);
         for (let i = 0; i < steps.length; i += 1) {
-          if (frameIsClear(pin, steps[i], cx, cy, size)) return steps[i];
+          if (frameIsClear(pin, steps[i], cx, cy, size, pad)) return steps[i];
         }
         return want;
       }
@@ -416,7 +415,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const roomY = Math.max(0, size.height - pad.top - pad.bottom);
         const cx = pad.left + roomX / 2;
         const cy = pad.top + roomY / 2;
-        const zoom = size.width > 0 && size.height > 0 ? chooseFrameZoom(pin, cx, cy, size) : separationZoom(pin);
+        const zoom = size.width > 0 && size.height > 0 ? chooseFrameZoom(pin, cx, cy, size, pad) : separationZoom(pin);
         showSelected(pin.id, zoom);
         easeCamera({ center: [pin.longitude, pin.latitude], zoom: zoom, duration: 450 }, "see-where");
       }
@@ -445,6 +444,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             if (hidden) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 }, "selected");
             return;
           }
+        }
+        if (selectedId || cameraBeforePin || restoredView) {
+          restoredView = false;
+          return;
         }
         didFit = false;
         fit();
@@ -611,6 +614,32 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         "text-halo-width": 2
       };
       let installed = false;
+      let cameraBeforePin = null;
+      let restoredView = false;
+      function rememberCamera() {
+        if (cameraBeforePin) return;
+        const center = map.getCenter();
+        cameraBeforePin = {
+          lng: center.lng,
+          lat: center.lat,
+          zoom: map.getZoom(),
+          bearing: map.getBearing ? map.getBearing() : 0,
+          pitch: map.getPitch ? map.getPitch() : 0
+        };
+      }
+      function restoreCamera() {
+        const saved = cameraBeforePin;
+        cameraBeforePin = null;
+        restoredView = true;
+        if (!saved) return;
+        easeCamera({
+          center: [saved.lng, saved.lat],
+          zoom: saved.zoom,
+          bearing: saved.bearing,
+          pitch: saved.pitch,
+          duration: 350
+        }, "restore-view");
+      }
       function install() {
         if (installed || !map.isStyleLoaded()) return;
         let iconsOk = true;
@@ -645,8 +674,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           source: "plants",
           filter: ["has", "point_count"],
           paint: {
-            "circle-color": "#1E5A85",
-            "circle-radius": 24,
+            "circle-color": "#2F5D3A",
+            "circle-radius": 22,
             "circle-stroke-width": 3,
             "circle-stroke-color": "#FFFFFF"
           }
@@ -659,7 +688,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           layout: {
             "text-field": ["to-string", ["get", "point_count"]],
             "text-font": LABEL_FONT,
-            "text-size": 20,
+            "text-size": 18,
             "text-allow-overlap": true
           },
           paint: { "text-color": "#FFFFFF" }
@@ -736,8 +765,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           type: "circle",
           source: "close",
           paint: {
-            "circle-color": "#1E5A85",
-            "circle-radius": 24,
+            "circle-color": "#2F5D3A",
+            "circle-radius": 22,
             "circle-stroke-width": 3,
             "circle-stroke-color": "#FFFFFF",
             "circle-translate": [CLOSE_OFFSET, -CLOSE_OFFSET],
@@ -751,7 +780,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           layout: {
             "text-field": ["to-string", ["get", "count"]],
             "text-font": LABEL_FONT,
-            "text-size": 20,
+            "text-size": 18,
             "text-offset": [CLOSE_OFFSET / 20, -CLOSE_OFFSET / 20],
             "text-allow-overlap": true,
             "text-ignore-placement": true
@@ -759,12 +788,22 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           paint: { "text-color": "#FFFFFF" }
         });
         map.addLayer({
+          id: "user-halo",
+          type: "circle",
+          source: "user",
+          paint: {
+            "circle-radius": 20,
+            "circle-color": "#1E5A85",
+            "circle-opacity": 0.25
+          }
+        });
+        map.addLayer({
           id: "user-dot",
           type: "circle",
           source: "user",
           paint: {
-            "circle-radius": 8,
-            "circle-color": "#1D4E89",
+            "circle-radius": 9,
+            "circle-color": "#1E5A85",
             "circle-stroke-width": 3,
             "circle-stroke-color": "#FFFFFF"
           }
@@ -861,9 +900,24 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const split = splitPins(selectedId, zoom);
         source.setData(pin ? { type: "FeatureCollection", features: [toFeature(pin)] } : emptyCollection());
         plants.setData(split.far);
-        if (nearby) nearby.setData(emptyCollection());
+        const plan = closeNeighborPlan(split.close.length);
+        if (nearby) {
+          if (plan === "offset-pin" && pin) {
+            const other = split.close[0];
+            nearby.setData({
+              type: "FeatureCollection",
+              features: [{
+                type: "Feature",
+                geometry: { type: "Point", coordinates: offsetLonLat(pin, zoom || MAX_ZOOM) },
+                properties: { id: other.id, name: other.name, icon: iconName(other.glyph) }
+              }]
+            });
+          } else {
+            nearby.setData(emptyCollection());
+          }
+        }
         if (closeSource) {
-          closeSource.setData(pin && split.close.length ? {
+          closeSource.setData(plan === "badge" && pin ? {
             type: "FeatureCollection",
             features: [{
               type: "Feature",
@@ -881,6 +935,16 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           map.setFilter(layer, ["all", ["!", ["has", "point_count"]], hide]);
         });
         raiseSelected();
+      }
+      function offsetLonLat(origin, zoom) {
+        const scale = 156543.03392 * Math.cos(origin.latitude * Math.PI / 180) / Math.pow(2, (zoom || MAX_ZOOM) + 1);
+        const east = CLOSE_OFFSET * scale;
+        const north = CLOSE_OFFSET * scale;
+        const latRad = origin.latitude * Math.PI / 180;
+        return [
+          origin.longitude + east / (111320 * Math.cos(latRad)),
+          origin.latitude + north / 111320
+        ];
       }
       function sameCoordinates(leaves) {
         const origin = leaves[0].geometry && leaves[0].geometry.coordinates;
@@ -1001,11 +1065,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         flyCamera({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) }, "center-on-me");
       };
       window.setSelected = function (id, center) {
-        showSelected(id);
         if (!id) {
+          showSelected(null);
           pinFocused = false;
+          restoreCamera();
           return;
         }
+        rememberCamera();
+        showSelected(id);
         const pin = findPin(id);
         if (!pin) return;
         if (center) {

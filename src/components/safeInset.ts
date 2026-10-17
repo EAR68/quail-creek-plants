@@ -11,21 +11,31 @@ export type MapChrome = {
 };
 
 /**
- * Title, Center on me, Show list, and Filters stack in one column.
- * The extra height lets Center on me wrap at large text without covering
- * the buttons under it. `gearGap` drops the zoom buttons below a control
- * in the top-right, such as the Expo Go dev menu on Android.
+ * Title and Center on me stack. Show list and Filters share the next row.
+ * `gearGap` drops In/Out below a control in the top-right. Only Expo Go
+ * and other dev builds need that gap.
  */
 const TITLE_BLOCK = 48;
 const CENTER_BLOCK = 96;
 const TOOL_BLOCK = 56;
 const STACK_GAP = 8;
 
+/** The 56px In/Out shift clears Expo Go's dev gear. Store builds leave it out. */
+export function androidZoomShift(input: {
+  platform: string;
+  dev: boolean;
+  executionEnvironment?: string | null;
+}): number {
+  if (input.platform !== "android") return 0;
+  if (input.dev || input.executionEnvironment === "storeClient") return 56;
+  return 0;
+}
+
 export function mapChrome(safeTop: number, gearGap = 0): MapChrome {
   const top = Math.max(0, Math.round(safeTop));
   const extra = Math.max(0, Math.round(gearGap));
   const titleTop = top + 12;
-  const stack = TITLE_BLOCK + STACK_GAP + CENTER_BLOCK + STACK_GAP + TOOL_BLOCK + STACK_GAP + TOOL_BLOCK;
+  const stack = TITLE_BLOCK + STACK_GAP + CENTER_BLOCK + STACK_GAP + TOOL_BLOCK;
   return {
     statusBottom: top,
     titleTop,
@@ -60,13 +70,19 @@ export function mapControlRects(
   const titleTop = chrome.titleTop;
   const centerTop = titleTop + TITLE_BLOCK + STACK_GAP;
   const listTop = centerTop + CENTER_BLOCK + STACK_GAP;
-  const filtersTop = listTop + TOOL_BLOCK + STACK_GAP;
+  const toolWidth = Math.floor((columnWidth - STACK_GAP) / 2);
   const zoomWidth = 48;
   const rects: ControlRect[] = [
     { name: "title", left: columnLeft, top: titleTop, right: columnLeft + columnWidth, bottom: titleTop + TITLE_BLOCK },
     { name: "center", left: columnLeft, top: centerTop, right: columnLeft + columnWidth, bottom: centerTop + CENTER_BLOCK },
-    { name: "list", left: columnLeft, top: listTop, right: columnLeft + columnWidth, bottom: listTop + TOOL_BLOCK },
-    { name: "filters", left: columnLeft, top: filtersTop, right: columnLeft + columnWidth, bottom: filtersTop + TOOL_BLOCK },
+    { name: "list", left: columnLeft, top: listTop, right: columnLeft + toolWidth, bottom: listTop + TOOL_BLOCK },
+    {
+      name: "filters",
+      left: columnLeft + toolWidth + STACK_GAP,
+      top: listTop,
+      right: columnLeft + columnWidth,
+      bottom: listTop + TOOL_BLOCK,
+    },
     {
       name: "zoom",
       left: viewport.width - chrome.rightInset - zoomWidth,
@@ -94,6 +110,8 @@ export type MapPaddingChrome = {
   toolsTop?: number;
   /** Height of the open plant card. Included in the bottom inset while it covers the map. */
   sheetHeight?: number;
+  /** Phone text size. 2 means 200%. The plant name on the map grows with it. */
+  fontScale?: number;
 };
 
 /**

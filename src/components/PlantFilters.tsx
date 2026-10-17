@@ -6,13 +6,17 @@ import {
   categoryChipLabel,
   categoryGlyphFor,
   categoryOptions,
+  chipChrome,
   familyChipLabel,
   familyOptions,
+  habitGroups,
   habitLabel,
-  habitOptions,
+  LEAF_UNSPECIFIED,
+  LIFE_UNSPECIFIED,
   traitOptions,
+  type FilterHabit,
 } from "@/data/filters";
-import type { LifeHabit, PlantView } from "@/data/types";
+import type { PlantView } from "@/data/types";
 import { usePlantFilters } from "@/state/AppState";
 import { theme } from "@/theme/theme";
 
@@ -26,11 +30,11 @@ export function PlantFilters({
   const filters = usePlantFilters();
   const categories = categoryOptions(plants);
   const families = familyOptions(plants);
-  const habits = habitOptions(plants);
+  const habits = habitGroups(plants);
   const traits = traitOptions(plants);
   const moreActive = filters.filters.families.length > 0 || filters.filters.habits.length > 0;
   const [moreOpen, setMoreOpen] = useState(moreActive);
-  const hasMore = families.length > 0 || habits.length > 0;
+  const hasMore = families.length > 0 || habits.cycle.length > 0 || habits.foliage.length > 0;
 
   return (
     <View style={styles.wrap}>
@@ -88,14 +92,26 @@ export function PlantFilters({
           ))}
         </Group>
       ) : null}
-      {moreOpen && habits.length > 0 ? (
+      {moreOpen && habits.cycle.length > 0 ? (
         <Group label="Life cycle">
-          {habits.map((habit) => (
-            <Chip
+          {habits.cycle.map((habit) => (
+            <HabitChip
               key={habit}
-              label={habitLabel(habit)}
+              habit={habit}
               selected={filters.filters.habits.includes(habit)}
-              onPress={() => filters.toggleHabit(habit as LifeHabit)}
+              onPress={() => filters.toggleHabit(habit)}
+            />
+          ))}
+        </Group>
+      ) : null}
+      {moreOpen && habits.foliage.length > 0 ? (
+        <Group label="Leaves">
+          {habits.foliage.map((habit) => (
+            <HabitChip
+              key={habit}
+              habit={habit}
+              selected={filters.filters.habits.includes(habit)}
+              onPress={() => filters.toggleHabit(habit)}
             />
           ))}
         </Group>
@@ -107,7 +123,7 @@ export function PlantFilters({
           onPress={filters.clear}
           style={styles.clear}
         >
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.clearText}>
+          <AppText kind="button" color={theme.colors.saguaro}>
             Clear filters
           </AppText>
         </Pressable>
@@ -127,6 +143,24 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function HabitChip({
+  habit,
+  selected,
+  onPress,
+}: {
+  habit: FilterHabit;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const label =
+    habit === LIFE_UNSPECIFIED
+      ? "Life cycle not specified"
+      : habit === LEAF_UNSPECIFIED
+        ? "Leaves not specified"
+        : habitLabel(habit);
+  return <Chip label={habitLabel(habit)} accessibilityLabel={label} selected={selected} onPress={onPress} />;
+}
+
 function Chip({
   label,
   selected,
@@ -138,16 +172,24 @@ function Chip({
   onPress: () => void;
   accessibilityLabel?: string;
 }) {
+  const chrome = chipChrome(selected);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={[styles.chip, selected ? styles.chipOn : styles.chipOff]}
+      style={[
+        styles.chip,
+        {
+          backgroundColor: chrome.backgroundColor,
+          borderColor: chrome.borderColor,
+          borderWidth: chrome.borderWidth,
+        },
+      ]}
     >
-      <AppText kind="button" color={selected ? theme.colors.onColor : theme.colors.ink} style={styles.chipText}>
-        {selected ? "✓ " : ""}
+      <AppText kind="button" color={chrome.color} style={[styles.chipText, { fontWeight: chrome.fontWeight }]}>
+        {chrome.prefix}
         {label}
       </AppText>
     </Pressable>
@@ -171,15 +213,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: theme.space.lg,
     borderRadius: theme.radius.pill,
-    borderWidth: 1.5,
-  },
-  chipOn: {
-    backgroundColor: theme.colors.saguaro,
-    borderColor: theme.colors.saguaro,
-  },
-  chipOff: {
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
   },
   chipText: {
     fontSize: theme.fontSize.body,
@@ -201,10 +234,11 @@ const styles = StyleSheet.create({
   clear: {
     minHeight: theme.size.minTap,
     justifyContent: "center",
-    alignSelf: "flex-end",
-    paddingHorizontal: theme.space.sm,
-  },
-  clearText: {
-    textDecorationLine: "underline",
+    alignSelf: "flex-start",
+    paddingHorizontal: theme.space.lg,
+    borderRadius: theme.radius.md,
+    borderWidth: 2,
+    borderColor: theme.colors.saguaro,
+    backgroundColor: theme.colors.surface,
   },
 });

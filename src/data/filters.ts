@@ -1,11 +1,21 @@
-import { CATEGORIES, LIFE_HABITS, type LifeHabit, type PlantView } from "@/data/types";
+import { CATEGORIES, type LifeHabit, type PlantView } from "@/data/types";
+import { colors } from "@/theme/theme";
 
 export type PlantTrait = "edible" | "wildlife";
+
+/** A plant with no tag on an axis matches this chip, not the other axis. */
+export const LIFE_UNSPECIFIED = "life-unspecified";
+export const LEAF_UNSPECIFIED = "leaf-unspecified";
+
+export type FilterHabit = LifeHabit | typeof LIFE_UNSPECIFIED | typeof LEAF_UNSPECIFIED;
+
+const CYCLE_AXIS: readonly FilterHabit[] = ["perennial", "annual", LIFE_UNSPECIFIED];
+const LEAF_AXIS: readonly FilterHabit[] = ["evergreen", "deciduous", LEAF_UNSPECIFIED];
 
 export type PlantFilterState = {
   categories: string[];
   families: string[];
-  habits: LifeHabit[];
+  habits: FilterHabit[];
   traits: PlantTrait[];
 };
 
@@ -40,28 +50,56 @@ export function plantMatches(plant: PlantView, filters: PlantFilterState): boole
     if (!plant.family || !filters.families.includes(plant.family)) return false;
   }
   if (!habitsMatch(plant.habits, filters.habits)) return false;
-  if (filters.traits.includes("edible") && !plant.edible) return false;
-  if (filters.traits.includes("wildlife") && !plant.attractsWildlife) return false;
+  if (!traitsMatch(plant, filters.traits)) return false;
+  return true;
+}
+
+/** Each selected trait is required. An empty list does not filter. */
+export function traitsMatch(plant: PlantView, selected: readonly PlantTrait[]): boolean {
+  if (selected.length === 0) return true;
+  if (selected.includes("edible") && !plant.edible) return false;
+  if (selected.includes("wildlife") && !plant.attractsWildlife) return false;
   return true;
 }
 
 /**
- * Perennial/annual is one choice. Evergreen/deciduous is another.
- * Picking both axes means the plant must match each axis.
- * Picking two choices on the same axis means either one is fine.
+ * Life cycle and leaves are separate choices.
+ * A plant missing tags on an axis matches "Not specified" for that axis only.
+ * Picking every choice on an axis matches every plant on that axis.
  */
-export function habitsMatch(plantHabits: readonly LifeHabit[], selected: readonly LifeHabit[]): boolean {
+export function habitsMatch(plantHabits: readonly LifeHabit[], selected: readonly FilterHabit[]): boolean {
   if (selected.length === 0) return true;
-  const axes: readonly (readonly LifeHabit[])[] = [
-    ["perennial", "annual"],
-    ["evergreen", "deciduous"],
-  ];
-  for (const axis of axes) {
-    const wanted = selected.filter((habit) => axis.includes(habit));
-    if (wanted.length === 0) continue;
-    if (!wanted.some((habit) => plantHabits.includes(habit))) return false;
+  return axisMatches(plantHabits, selected, CYCLE_AXIS, LIFE_UNSPECIFIED) &&
+    axisMatches(plantHabits, selected, LEAF_AXIS, LEAF_UNSPECIFIED);
+}
+
+function axisMatches(
+  plantHabits: readonly LifeHabit[],
+  selected: readonly FilterHabit[],
+  axis: readonly FilterHabit[],
+  unspecified: FilterHabit,
+): boolean {
+  const wanted = selected.filter((habit) => axis.includes(habit));
+  if (wanted.length === 0) return true;
+  const tagged = plantHabits.filter((habit) => axis.includes(habit));
+  if (tagged.length === 0) return wanted.includes(unspecified);
+  return tagged.some((habit) => wanted.includes(habit));
+}
+
+export function habitGroups(plants: readonly PlantView[]): { cycle: FilterHabit[]; foliage: FilterHabit[] } {
+  const cycle: FilterHabit[] = [];
+  if (plants.some((plant) => plant.habits.includes("perennial"))) cycle.push("perennial");
+  if (plants.some((plant) => plant.habits.includes("annual"))) cycle.push("annual");
+  if (plants.some((plant) => !plant.habits.some((habit) => habit === "perennial" || habit === "annual"))) {
+    cycle.push(LIFE_UNSPECIFIED);
   }
-  return true;
+  const foliage: FilterHabit[] = [];
+  if (plants.some((plant) => plant.habits.includes("evergreen"))) foliage.push("evergreen");
+  if (plants.some((plant) => plant.habits.includes("deciduous"))) foliage.push("deciduous");
+  if (plants.some((plant) => !plant.habits.some((habit) => habit === "evergreen" || habit === "deciduous"))) {
+    foliage.push(LEAF_UNSPECIFIED);
+  }
+  return { cycle, foliage };
 }
 
 export function categoryOptions(plants: readonly PlantView[]): string[] {
@@ -96,12 +134,9 @@ export function familyOptions(plants: readonly PlantView[]): string[] {
   );
 }
 
-export function habitOptions(plants: readonly PlantView[]): LifeHabit[] {
-  const present = new Set<LifeHabit>();
-  for (const plant of plants) {
-    for (const habit of plant.habits) present.add(habit);
-  }
-  return LIFE_HABITS.filter((habit) => present.has(habit));
+export function habitOptions(plants: readonly PlantView[]): FilterHabit[] {
+  const groups = habitGroups(plants);
+  return [...groups.cycle, ...groups.foliage];
 }
 
 export function familyChipLabel(family: string): string {
@@ -130,11 +165,31 @@ export function categoryGlyphFor(category: string): string {
   return "•";
 }
 
-export function habitLabel(habit: LifeHabit): string {
+export function habitLabel(habit: FilterHabit): string {
   if (habit === "perennial") return "Perennial";
   if (habit === "annual") return "Annual";
   if (habit === "evergreen") return "Evergreen";
-  return "Deciduous";
+  if (habit === "deciduous") return "Deciduous";
+  return "Not specified";
+}
+
+/** Selected and resting chips keep the same border and weight, so the row does not jump. */
+export function chipChrome(selected: boolean): {
+  borderWidth: number;
+  fontWeight: "700";
+  prefix: "";
+  backgroundColor: string;
+  borderColor: string;
+  color: string;
+} {
+  return {
+    borderWidth: 2,
+    fontWeight: "700",
+    prefix: "",
+    backgroundColor: selected ? colors.saguaro : colors.surface,
+    borderColor: selected ? colors.saguaro : colors.border,
+    color: selected ? colors.onColor : colors.ink,
+  };
 }
 
 export function toggleValue<T>(list: readonly T[], value: T): T[] {

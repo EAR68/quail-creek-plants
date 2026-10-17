@@ -5,13 +5,8 @@ import { AppText } from "@/components/ui";
 import { photoAssets } from "@/data/photoManifest";
 import { theme } from "@/theme/theme";
 
-export function isPlaceholderPhoto(filename: string): boolean {
-  return photoAssets[filename]?.placeholder ?? true;
-}
-
 export function PlantImage({
   file,
-  thumb = false,
   label,
   height,
   width,
@@ -26,7 +21,7 @@ export function PlantImage({
 }) {
   const asset = photoAssets[file];
   const name = decorative ? "" : label;
-  if (!asset) {
+  if (asset == null) {
     return (
       <View
         style={[styles.missing, height ? { height } : null]}
@@ -40,9 +35,9 @@ export function PlantImage({
   }
   return (
     <Image
-      source={thumb ? asset.thumb : asset.full}
+      source={asset}
       style={[styles.image, height ? { height, width: width ?? "100%" } : null]}
-      contentFit={thumb ? "cover" : "contain"}
+      contentFit="cover"
       alt={name}
       accessible={!decorative}
       accessibilityLabel={name}

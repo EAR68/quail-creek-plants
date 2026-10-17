@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { LookCloserCard } from "@/components/LookCloserCard";
+import { FactOfTheDay } from "@/components/FactOfTheDay";
+import { LocationStrip } from "@/components/LocationStrip";
 import { PlantFilters } from "@/components/PlantFilters";
-import { LocationDistanceBanner, PlantRow } from "@/components/PlantRow";
+import { PlantRow } from "@/components/PlantRow";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText } from "@/components/ui";
+import { dailyFactEntries, factOfTheDay, nextFactOffset } from "@/data/dailyFact";
 import { applyFilters } from "@/data/filters";
-import { firstLookCloser } from "@/data/lookCloser";
 import { sortByDistance } from "@/data/nearby";
 import { bundledCatalog } from "@/services/catalogSource";
 import { usePlantFilters, useUserLocation } from "@/state/AppState";
@@ -16,35 +17,30 @@ import { theme } from "@/theme/theme";
 export default function NearMeScreen() {
   const plants = bundledCatalog.listPlants();
   const { filters, active } = usePlantFilters();
-  const { location, message, busy, showMe } = useUserLocation();
+  const { location, phase, showMe } = useUserLocation();
   const [showFilters, setShowFilters] = useState(false);
-  const month = new Date().getMonth() + 1;
+  const [factOffset, setFactOffset] = useState(0);
+  const factCount = dailyFactEntries(plants).length;
+  const fact = useMemo(
+    () => factOfTheDay(plants, new Date(), factOffset),
+    [factOffset, plants],
+  );
 
   const filtered = useMemo(() => applyFilters(plants, filters), [filters, plants]);
   const rows = useMemo(() => sortByDistance(filtered, location), [filtered, location]);
-  const closer = firstLookCloser(
-    rows.map((row) => row.plant),
-    month,
-  );
 
   return (
     <Screen landmark="Plants Near Me">
       <AppText kind="title1" accessibilityRole="header">
         Plants Near Me
       </AppText>
-      <AppText kind="caption" color={theme.colors.inkMuted}>
-        {location ? "📍 Near you · Updated just now" : "📍 Quail Creek, Green Valley"}
-      </AppText>
-      {location ? null : (
-        <AppButton
-          label={busy ? "Finding you…" : "Use my location"}
-          onPress={() => void showMe()}
-          disabled={busy}
-          tone="secondary"
+      <LocationStrip phase={phase} onAsk={() => void showMe()} />
+      {fact ? (
+        <FactOfTheDay
+          fact={fact}
+          onAnother={() => setFactOffset((current) => nextFactOffset(current, factCount))}
         />
-      )}
-      {message ? <AppText>{message}</AppText> : null}
-      {closer ? <LookCloserCard plant={closer.plant} prompt={closer.prompt} month={month} /> : null}
+      ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: showFilters }}
@@ -59,10 +55,9 @@ export default function NearMeScreen() {
       <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
         {rows.length === 1 ? "1 plant" : `${rows.length} plants`}
       </AppText>
-      {location || rows.length === 0 ? null : <LocationDistanceBanner />}
       <View style={styles.list}>
         {rows.map(({ plant, meters }) => (
-          <PlantRow key={plant.id} plant={plant} meters={meters} />
+          <PlantRow key={plant.id} plant={plant} meters={location ? meters : undefined} />
         ))}
       </View>
       {rows.length === 0 ? (

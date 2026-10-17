@@ -52,9 +52,10 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var rightInset = Math.max(0, Math.round(Number(chrome.rightInset) || 0));
   var toolsTop = Math.max(0, Math.round(Number(chrome.toolsTop) || titleTop + 280));
   var sheetHeight = Math.max(0, Math.round(Number(chrome.sheetHeight) || 0));
+  var fontScale = Math.max(1, Number(chrome.fontScale) || 1);
   var pinRadius = ${PIN_RADIUS};
   var selectedPinRadius = ${SELECTED_PIN_RADIUS};
-  var labelHeight = ${LABEL_HEIGHT};
+  var labelHeight = ${LABEL_HEIGHT} * fontScale;
   var cardMargin = ${CARD_MARGIN};
   var gap = 8;
   var zoomStack = 96;
@@ -167,6 +168,52 @@ export const clampMapPadding = compilePageFunction<
     minRoom: number,
   ) => { top: number; left: number; right: number; bottom: number }
 >(clampMapPaddingSource, "clampMapPadding");
+/** A cluster that would show on screen has to sit fully inside the padded map. */
+export const clusterInViewSource = `function clusterFullyInView(x, y, radius, size, pad) {
+  var r = Math.max(0, Number(radius) || 0);
+  var width = Number(size && size.width) || 0;
+  var height = Number(size && size.height) || 0;
+  var left = Number(pad && pad.left) || 0;
+  var right = Number(pad && pad.right) || 0;
+  var top = Number(pad && pad.top) || 0;
+  var bottom = Number(pad && pad.bottom) || 0;
+  var near = x > -r && x < width + r && y > -r && y < height + r;
+  if (!near) return true;
+  return x - r >= left && x + r <= width - right && y - r >= top && y + r <= height - bottom;
+}`;
+
+/** One hidden neighbor is its own pin. Two or more stay a count badge. */
+export const closeNeighborSource = `function closeNeighborPlan(count) {
+  var n = Number(count) || 0;
+  if (n <= 0) return "none";
+  if (n === 1) return "offset-pin";
+  return "badge";
+}
+function plantCountPhrase(count) {
+  var n = Math.max(0, Math.round(Number(count) || 0));
+  return n === 1 ? "1 plant" : n + " plants";
+}`;
+
+export const clusterFullyInView = compilePageFunction<
+  (
+    x: number,
+    y: number,
+    radius: number,
+    size: { width: number; height: number },
+    pad: { top: number; left: number; right: number; bottom: number },
+  ) => boolean
+>(clusterInViewSource, "clusterFullyInView");
+
+export const closeNeighborPlan = compilePageFunction<(count: number) => "none" | "offset-pin" | "badge">(
+  closeNeighborSource,
+  "closeNeighborPlan",
+);
+
+export const plantCountPhrase = compilePageFunction<(count: number) => string>(
+  closeNeighborSource,
+  "plantCountPhrase",
+);
+
 export const focusPadding = compilePageFunction<
   (
     pad: { top: number; left: number; right: number; bottom: number },

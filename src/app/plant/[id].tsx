@@ -158,12 +158,14 @@ function PlantBody({ plant }: { plant: PlantView }) {
 
 function Caution({ summary, level }: { summary: string; level: "danger" | "caution" }) {
   const danger = level === "danger";
+  const label = danger ? "⚠️ DANGER" : "⚠️ CAUTION";
   return (
     <View
       accessibilityRole="alert"
-      accessibilityLabel={summary}
+      accessibilityLabel={`${label}. ${summary}`}
       style={[styles.caution, danger ? styles.danger : styles.warn]}
     >
+      <AppText style={[styles.calloutLabel, danger ? styles.dangerLabel : styles.cautionLabel]}>{label}</AppText>
       <AppText>{summary}</AppText>
     </View>
   );
@@ -199,6 +201,18 @@ const styles = StyleSheet.create({
   warn: {
     borderLeftColor: theme.colors.terracotta,
     backgroundColor: theme.colors.cautionBg,
+  },
+  calloutLabel: {
+    fontSize: theme.fontSize.eyebrow,
+    lineHeight: 20,
+    fontWeight: theme.fontWeight.bold,
+    letterSpacing: 0.4,
+  },
+  dangerLabel: {
+    color: theme.colors.danger,
+  },
+  cautionLabel: {
+    color: theme.colors.terracotta,
   },
   source: {
     minHeight: theme.size.minTap,

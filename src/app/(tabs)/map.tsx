@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import Constants from "expo-constants";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -21,7 +22,8 @@ import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
 import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
-import { listBottomPad, mapChrome } from "@/components/safeInset";
+import { PIN_RADIUS, plantCountPhrase } from "@/components/mapPageScript";
+import { androidZoomShift, listBottomPad, mapChrome } from "@/components/safeInset";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
 export default function MapScreen() {
@@ -38,7 +40,7 @@ export default function MapScreen() {
   const plants = bundledCatalog.listPlants();
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
-  const { location, message, busy, showMe } = useUserLocation();
+  const { location, busy, showMe } = useUserLocation();
   const [selectedId, setSelectedId] = useState<string | null>(focusPlant ?? null);
   const [showList, setShowList] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
@@ -59,7 +61,14 @@ export default function MapScreen() {
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
   const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
-  const cardCap = areaHeight > 0 ? plantCardMaxHeight(areaHeight) : 0;
+  const fontScale = PixelRatio.getFontScale();
+  const cardCap =
+    areaHeight > 0
+      ? plantCardMaxHeight(areaHeight, {
+          fontScale,
+          topInset: stackBottom > 0 ? stackBottom + PIN_RADIUS + 8 : undefined,
+        })
+      : 0;
   const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
   const sheetCover = selectedId && sheetOpen ? sheetHeight : 0;
   useEffect(() => {
@@ -74,11 +83,15 @@ export default function MapScreen() {
   const chrome = useMemo(() => {
     const base = mapChrome(
       Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
-      Platform.OS === "android" ? 56 : 0,
+      androidZoomShift({
+        platform: Platform.OS,
+        dev: typeof __DEV__ !== "undefined" && __DEV__,
+        executionEnvironment: Constants.executionEnvironment,
+      }),
     );
     const toolsTop = stackBottom > base.titleTop ? stackBottom + 8 : base.toolsTop;
-    return { ...base, toolsTop, sheetHeight: sheetCover };
-  }, [insets.top, sheetCover, stackBottom]);
+    return { ...base, toolsTop, sheetHeight: sheetCover, fontScale };
+  }, [fontScale, insets.top, sheetCover, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
     fontScale: PixelRatio.getFontScale(),
@@ -231,33 +244,35 @@ export default function MapScreen() {
           numberOfLines={centerButtonLineClamp(PixelRatio.getFontScale())}
           style={styles.center}
         />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            showList
-              ? "Hide plant list"
-              : "Show list of plants on the map. Lists every plant so you can hear each one."
-          }
-          accessibilityHint="Lists every plant. This is how a screen reader reaches each plant."
-          accessibilityState={{ expanded: showList }}
-          aria-expanded={showList}
-          onPress={() => setShowList((value) => !value)}
-          style={styles.tool}
-        >
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
-            {showList ? "Hide list" : "Show list"}
-          </AppText>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={active ? "Filters on" : "Filters"}
-          onPress={() => setShowFilters((value) => !value)}
-          style={styles.tool}
-        >
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
-            {active ? "Filters on" : "Filters"}
-          </AppText>
-        </Pressable>
+        <View style={styles.toolRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              showList
+                ? "Hide plant list"
+                : "Show list of plants on the map. Lists every plant so you can hear each one."
+            }
+            accessibilityHint="Lists every plant. This is how a screen reader reaches each plant."
+            accessibilityState={{ expanded: showList }}
+            aria-expanded={showList}
+            onPress={() => setShowList((value) => !value)}
+            style={styles.tool}
+          >
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+              {showList ? "Hide list" : "Show list"}
+            </AppText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={active ? "Filters on" : "Filters"}
+            onPress={() => setShowFilters((value) => !value)}
+            style={styles.tool}
+          >
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+              {active ? "Filters on" : "Filters"}
+            </AppText>
+          </Pressable>
+        </View>
       </View>
       ) : null}
       {mapAvailable && __DEV__ ? (
@@ -271,11 +286,6 @@ export default function MapScreen() {
             {fixtureOn ? "Hide test cluster" : "Test cluster"}
           </AppText>
         </Pressable>
-      ) : null}
-      {mapAvailable && message ? (
-        <View style={[styles.message, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
-          <AppText>{message}</AppText>
-        </View>
       ) : null}
       {mapAvailable && showFilters ? (
         <View style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
@@ -314,7 +324,7 @@ export default function MapScreen() {
           <View style={styles.listHeader}>
             <View style={styles.grow}>
               <AppText kind="title3" accessibilityRole="header">
-                {clusterPlants.length} plants in this spot
+                {plantCountPhrase(clusterPlants.length)} in this spot
               </AppText>
               <AppText kind="caption" color={theme.colors.inkMuted}>
                 They are too close to show as separate pins.
@@ -334,6 +344,7 @@ export default function MapScreen() {
               <PlantRow
                 key={plant.id}
                 plant={plant}
+                compact
                 meters={location ? closestMeters(location, plant.locations) : undefined}
                 onPress={() => {
                   setClusterIds([]);
@@ -362,7 +373,10 @@ export default function MapScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Collapse preview"
-              onPress={() => setSheetOpen(false)}
+              onPress={() => {
+                setSheetOpen(false);
+                setSelectedId(null);
+              }}
               style={styles.sheetAction}
             >
               <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
@@ -372,7 +386,10 @@ export default function MapScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close preview"
-              onPress={() => setSelectedId(null)}
+              onPress={() => {
+                setSheetOpen(false);
+                setSelectedId(null);
+              }}
               style={styles.close}
             >
               <AppText kind="button">✕ Close</AppText>
@@ -395,7 +412,7 @@ export default function MapScreen() {
                     thumb
                     width={72}
                     height={72}
-                    label={`${selected.commonName}, ${selected.photos[0].caption}`}
+                    label={selected.photos[0].caption}
                   />
                 ) : null}
               </View>
@@ -456,6 +473,11 @@ const styles = StyleSheet.create({
     width: 200,
     gap: theme.space.sm,
     alignItems: "stretch",
+  },
+  toolRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.space.sm,
   },
   titleChip: {
     backgroundColor: theme.colors.sand,
@@ -524,20 +546,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.md,
-    paddingHorizontal: theme.space.md,
-    alignSelf: "stretch",
+    paddingHorizontal: theme.space.sm,
+    flexGrow: 1,
+    flexBasis: 90,
+    flexShrink: 1,
   },
   toolText: {
     textDecorationLine: "underline",
-  },
-  message: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    top: 150,
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
-    padding: theme.space.md,
   },
   panel: {
     position: "absolute",

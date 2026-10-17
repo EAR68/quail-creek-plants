@@ -21,10 +21,12 @@ export function PlantRow({
   plant,
   meters,
   onPress,
+  compact = false,
 }: {
   plant: PlantView;
   meters?: number;
   onPress?: () => void;
+  compact?: boolean;
 }) {
   const favorites = useFavorites();
   const photo = plant.photos[0];
@@ -36,6 +38,7 @@ export function PlantRow({
       <View
         style={[
           styles.thumb,
+          compact ? styles.thumbCompact : null,
           { backgroundColor: categoryThumb[plant.category ?? ""] ?? theme.colors.sandDeep },
         ]}
       >
@@ -43,9 +46,9 @@ export function PlantRow({
           <PlantImage
             file={photo.file}
             thumb
-            label={`Photo of ${plant.commonName}`}
-            width={theme.size.listThumb}
-            height={theme.size.listThumb}
+            label={photo.caption}
+            width={compact ? 40 : theme.size.listThumb}
+            height={compact ? 40 : theme.size.listThumb}
           />
         ) : null}
       </View>
@@ -69,7 +72,7 @@ export function PlantRow({
   );
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, compact ? styles.rowCompact : null]}>
       {onPress ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.main}>
           {body}
@@ -100,6 +103,14 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     ...theme.shadow.card,
+  },
+  rowCompact: {
+    minHeight: 56,
+    paddingVertical: theme.space.xs,
+  },
+  thumbCompact: {
+    width: 40,
+    height: 40,
   },
   main: {
     flex: 1,

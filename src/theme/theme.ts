@@ -29,10 +29,13 @@ export const colors = {
   danger: "#7F1D1D",
   dangerBg: "#F8D6D0",
   cautionBg: "#F8E6C8",
+  factBg: "#EEF3F8",
+  lookCloserBg: "#E8F1E4",
   line: "#8A7B6A",
 } as const;
 
 export const fontSize = {
+  eyebrow: 15,
   caption: 16,
   body: 18,
   bodyLarge: 20,

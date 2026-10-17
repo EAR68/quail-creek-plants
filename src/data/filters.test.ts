@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { applyFilters, categoryOptions, emptyFilters, habitsMatch, traitOptions } from "@/data/filters";
+import {
+  applyFilters,
+  categoryOptions,
+  chipChrome,
+  emptyFilters,
+  familyOptions,
+  habitGroups,
+  habitsMatch,
+  traitOptions,
+} from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { sortByDistance } from "@/data/nearby";
 import type { PlantView } from "@/data/types";
@@ -17,6 +26,7 @@ function plant(partial: Partial<PlantView> & Pick<PlantView, "id" | "commonName"
     native: false,
     nativeLabel: "Planted",
     funFacts: [],
+    dailyFacts: [],
     edible: false,
     attractsWildlife: false,
     lookCloser: [],
@@ -49,6 +59,37 @@ describe("filters and nearby", () => {
       traitOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })]),
     ).toEqual(["edible"]);
     expect(traitOptions(plants)).not.toContain("edible");
+  });
+
+  it("keeps every plant when every option in each filter group is on", () => {
+    const groups = habitGroups(plants);
+    expect(groups.foliage).toContain("leaf-unspecified");
+    expect(habitsMatch(["perennial"], ["perennial", "evergreen"])).toBe(false);
+    expect(habitsMatch(["perennial"], ["perennial", "leaf-unspecified"])).toBe(true);
+
+    const habits = [...groups.cycle, ...groups.foliage];
+    const allOn = applyFilters(plants, {
+      ...emptyFilters(),
+      categories: categoryOptions(plants),
+      families: familyOptions(plants),
+      habits,
+      traits: traitOptions(plants),
+    });
+    expect(allOn.map((plant) => plant.id).sort()).toEqual(plants.map((plant) => plant.id).sort());
+  });
+
+  it("does not change chip width when a filter turns on", () => {
+    const off = chipChrome(false);
+    const on = chipChrome(true);
+    expect(off.prefix).toBe("");
+    expect(on.prefix).toBe("");
+    expect(off.borderWidth).toBe(2);
+    expect(on.borderWidth).toBe(off.borderWidth);
+    expect(on.fontWeight).toBe(off.fontWeight);
+    expect(off.borderColor).toBe("#8A7B6A");
+    expect(on.backgroundColor).toBe("#2F5D3A");
+    expect(on.color).toBe("#FFFFFF");
+    expect(off.color).toBe("#1F1A17");
   });
 
   it("sorts closest plants first and keeps nameless spots last", () => {

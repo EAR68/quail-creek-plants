@@ -60,6 +60,12 @@ describe("catalog adapter", () => {
     expect(byId["tecoma-orange-jubilee"].habits).toEqual(["perennial", "evergreen"]);
     expect(byId["tecoma-orange-jubilee"].locations[0]?.pathName).toBe("North Oak Hill Lane");
     expect(byId["tecoma-orange-jubilee"].photos[0]?.file).toBe("orange-jubilee_1_shrub.jpg");
+    expect(byId["tecoma-orange-jubilee"].dailyFacts.length).toBeGreaterThan(0);
+    for (const plant of plants) {
+      for (const fact of plant.dailyFacts) {
+        expect(fact.length).toBeLessThanOrEqual(140);
+      }
+    }
     expect(byId["tecoma-orange-jubilee"].lookCloser.length).toBeGreaterThan(0);
     expect(byId["slipper-plant"]).toMatchObject({
       category: "Cactus/Succulent",
@@ -152,6 +158,7 @@ describe("catalog adapter", () => {
         summary: "A small tree by the gate.",
         safety_notes: "No reliable source found.",
         fun_facts: ["No reliable source found.", "It smells like rain after a storm."],
+        daily_facts: ["No reliable source found.", "It flowers after summer rain."],
         photos: [{ file: "sample_1_leaf.jpg", caption: "A leaf" }, { file: "" }, 12],
         look_closer: [
           { months: [10], prompt: "Look for yellow leaves." },
@@ -182,6 +189,7 @@ describe("catalog adapter", () => {
     expect(sample.summary).toMatch(/small tree/i);
     expect(sample.habits).toEqual(["perennial", "deciduous"]);
     expect(sample.funFacts).toEqual(["It smells like rain after a storm."]);
+    expect(sample.dailyFacts).toEqual(["It flowers after summer rain."]);
     expect(sample.photos).toEqual([{ file: "sample_1_leaf.jpg", caption: "A leaf" }]);
     expect(sample.lookCloser).toEqual([{ months: [10], prompt: "Look for yellow leaves." }]);
     expect(sample.locations).toEqual([
