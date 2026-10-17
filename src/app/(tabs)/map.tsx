@@ -24,7 +24,7 @@ import { centerButtonLineClamp } from "@/components/centerControl";
 import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
 import { readFontScale } from "@/components/fontScale";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
-import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardMaxHeight, plantCardScrollMax, sheetActionLayout } from "@/components/plantCard";
+import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -48,12 +48,10 @@ export default function MapScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(focusPlant ?? null);
   const [showList, setShowList] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(true);
   const [focusedPlant, setFocusedPlant] = useState(focusPlant);
   if (focusPlant && focusPlant !== focusedPlant) {
     setFocusedPlant(focusPlant);
     setSelectedId(focusPlant);
-    setSheetOpen(true);
     setShowList(false);
   }
   const [clusterIds, setClusterIds] = useState<string[]>([]);
@@ -64,7 +62,6 @@ export default function MapScreen() {
   const [controlsRight, setControlsRight] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
-  const [collapsedHeight, setCollapsedHeight] = useState<number>(theme.size.button);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [browseHidden, setBrowseHidden] = useState(Boolean(focusPlant));
   const [browseOpacity] = useState(() => new Animated.Value(focusPlant ? 0 : 1));
@@ -75,16 +72,16 @@ export default function MapScreen() {
   const windowSize = useWindowDimensions();
   const fontScale = readFontScale();
   const tools = toolRowLayout(fontScale, windowSize.width);
-  const actions = sheetActionLayout(windowSize.width, fontScale);
+  const header = cardHeaderLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
   const cardCap = plantCardMaxHeight(mapHeight);
   const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
   const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardCap) : cardCap;
-  const sheetCover = selectedId ? (sheetOpen ? measuredSheet : collapsedHeight) : 0;
+  const sheetCover = selectedId ? measuredSheet : 0;
   useEffect(() => {
-    if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId || !sheetOpen) return;
+    if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId) return;
     console.warn("[map]", "card-open " + selectedId);
-  }, [selectedId, sheetOpen]);
+  }, [selectedId]);
   useEffect(() => {
     return () => {
       if (sheetTimer.current) clearTimeout(sheetTimer.current);
@@ -149,7 +146,7 @@ export default function MapScreen() {
       clearTimeout(show);
       clearTimeout(focusTimer);
     };
-  }, [browseOpacity, reduceMotion, selectedId, sheetOpen]);
+  }, [browseOpacity, reduceMotion, selectedId]);
   const chrome = useMemo(() => {
     const base = mapChrome(
       Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
@@ -256,7 +253,6 @@ export default function MapScreen() {
         onSelect={(id) => {
           setClusterIds([]);
           setSelectedId(id);
-          setSheetOpen(true);
         }}
         onCluster={(ids) => {
           setShowList(false);
@@ -442,14 +438,13 @@ export default function MapScreen() {
                 onPress={() => {
                   setClusterIds([]);
                   setSelectedId(plant.id);
-                  setSheetOpen(true);
                 }}
               />
             ))}
           </ScrollView>
         </View>
       ) : null}
-      {selected && sheetOpen ? (
+      {selected ? (
         <View
           style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap) }]}
           collapsable={false}
@@ -457,40 +452,14 @@ export default function MapScreen() {
           onLayout={onSheetLayout}
         >
           <View
-            style={[styles.sheetBar, actions.stacked ? styles.sheetBarStacked : null]}
+            style={header.stacked ? styles.stackedName : styles.identityRow}
             onLayout={(event) => {
+              if (header.stacked) return;
               const next = Math.round(event.nativeEvent.layout.height);
               setBarHeight((current) => (current === next ? current : next));
             }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Collapse preview"
-              onPress={() => setSheetOpen(false)}
-              style={[styles.sheetAction, actions.stacked ? styles.sheetActionFull : null]}
-            >
-              <AppText kind="button" color={theme.colors.saguaro}>
-                ▼ Collapse
-              </AppText>
-            </Pressable>
-            <Pressable
-              ref={closeRef}
-              accessibilityRole="button"
-              accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
-              onPress={() => {
-                setSheetOpen(false);
-                setSelectedId(null);
-              }}
-              style={[styles.close, actions.stacked ? styles.sheetActionFull : null]}
-            >
-              <AppText kind="button">✕ Close</AppText>
-            </Pressable>
-          </View>
-          <ScrollView
-            style={[styles.sheetScroll, scrollMax > 0 ? { maxHeight: scrollMax } : null]}
-            contentContainerStyle={styles.sheetScrollContent}
-          >
-            <View style={styles.sheetBody}>
+            {header.stacked ? null : (
               <View
                 style={[
                   styles.sheetThumb,
@@ -507,6 +476,8 @@ export default function MapScreen() {
                   />
                 ) : null}
               </View>
+            )}
+            {header.stacked ? null : (
               <View style={styles.sheetCopy}>
                 <AppText kind="title3">{selected.commonName}</AppText>
                 {selected.scientificName ? (
@@ -521,7 +492,60 @@ export default function MapScreen() {
                   {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
                 </AppText>
               </View>
-            </View>
+            )}
+            <Pressable
+              ref={closeRef}
+              accessibilityRole="button"
+              accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
+              onPress={() => setSelectedId(null)}
+              onLayout={(event) => {
+                if (!header.stacked) return;
+                const next = Math.round(event.nativeEvent.layout.height);
+                setBarHeight((current) => (current === next ? current : next));
+              }}
+              style={[styles.cardClose, header.stacked ? styles.cardCloseFull : null]}
+            >
+              <AppText kind="button" color={theme.colors.ink}>
+                ✕ Close
+              </AppText>
+            </Pressable>
+          </View>
+          <ScrollView
+            style={[styles.sheetScroll, scrollMax > 0 ? { maxHeight: scrollMax } : null]}
+            contentContainerStyle={styles.sheetScrollContent}
+          >
+            {header.stacked ? (
+              <View style={styles.stackedName}>
+                <AppText kind="title3">{selected.commonName}</AppText>
+                {selected.scientificName ? (
+                  <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+                    {shortScientificName(selected.scientificName)}
+                  </AppText>
+                ) : null}
+                <View
+                  style={[
+                    styles.sheetThumb,
+                    { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
+                  ]}
+                >
+                  {selected.photos[0] ? (
+                    <PlantImage
+                      file={selected.photos[0].file}
+                      thumb
+                      width={72}
+                      height={72}
+                      label={selected.photos[0].caption}
+                    />
+                  ) : null}
+                </View>
+                <AppText kind="caption" color={theme.colors.sky}>
+                  {selectedMeters === undefined
+                    ? "📍 Turn on location to see distance"
+                    : `📍 ${distanceLabel(selectedMeters)}`}
+                  {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
+                </AppText>
+              </View>
+            ) : null}
             {selected.summary ? <AppText>{selected.summary}</AppText> : null}
             {selected.caution ? (
               <View
@@ -546,37 +570,6 @@ export default function MapScreen() {
               />
             </View>
           </ScrollView>
-        </View>
-      ) : selected ? (
-        <View
-          style={[styles.expand, pinCardLayer, actions.stacked ? styles.expandStacked : null]}
-          onLayout={(event) => {
-            const next = Math.round(event.nativeEvent.layout.height);
-            setCollapsedHeight((current) => (current === next ? current : next));
-          }}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Expand ${selected.commonName}`}
-            onPress={() => setSheetOpen(true)}
-            style={[styles.sheetAction, actions.stacked ? styles.sheetActionFull : null]}
-          >
-            <AppText kind="button" color={theme.colors.saguaro}>
-              ▲ Expand {selected.commonName}
-            </AppText>
-          </Pressable>
-          <Pressable
-            ref={closeRef}
-            accessibilityRole="button"
-            accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
-            onPress={() => {
-              setSheetOpen(false);
-              setSelectedId(null);
-            }}
-            style={[styles.close, actions.stacked ? styles.sheetActionFull : null]}
-          >
-            <AppText kind="button">✕ Close</AppText>
-          </Pressable>
         </View>
       ) : null}
     </View>
@@ -741,25 +734,31 @@ const styles = StyleSheet.create({
   sheetScrollContent: {
     gap: theme.space.sm,
   },
-  sheetBar: {
+  identityRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    gap: SHEET_ACTION_GAP,
+    gap: theme.space.md,
   },
-  sheetBarStacked: {
-    flexDirection: "column",
-    alignItems: "stretch",
-  },
-  sheetAction: {
-    minHeight: theme.size.minTap,
-    flexShrink: 1,
-    justifyContent: "center",
-  },
-  sheetActionFull: {
-    width: "100%",
-    minHeight: 48,
+  stackedName: {
+    alignItems: "flex-start",
     alignSelf: "stretch",
+    gap: theme.space.sm,
+  },
+  cardClose: {
+    minHeight: 48,
+    minWidth: 48,
+    flexShrink: 0,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: theme.space.sm,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: theme.colors.ink,
+    backgroundColor: theme.colors.surface,
+  },
+  cardCloseFull: {
+    alignSelf: "stretch",
+    width: "100%",
   },
   close: {
     minHeight: theme.size.minTap,
@@ -779,6 +778,7 @@ const styles = StyleSheet.create({
   sheetThumb: {
     width: 72,
     height: 72,
+    flexShrink: 0,
     borderRadius: theme.radius.md,
     overflow: "hidden",
   },
@@ -822,25 +822,5 @@ const styles = StyleSheet.create({
   },
   grow: {
     flex: 1,
-  },
-  expand: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    minHeight: theme.size.button,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: SHEET_ACTION_GAP,
-    backgroundColor: theme.colors.white,
-    paddingHorizontal: theme.space.lg,
-    paddingVertical: theme.space.sm,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.sandDeep,
-  },
-  expandStacked: {
-    flexDirection: "column",
-    alignItems: "stretch",
   },
 });

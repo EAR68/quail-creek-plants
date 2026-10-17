@@ -1120,7 +1120,7 @@ describe("map pins stay on the ground", () => {
     }
     const focus = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
     const sheetHeight = plantCardMaxHeight(844);
-    expect(sheetHeight).toBe(464);
+    expect(sheetHeight).toBe(422);
     const failures: string[] = [];
     try {
       await openGarden(focus);
@@ -1158,7 +1158,7 @@ describe("map pins stay on the ground", () => {
         deviceScaleFactor: 1,
       });
       const cap = plantCardMaxHeight(viewport.height);
-      expect(cap).toBe(Math.round(viewport.height * 0.55));
+      expect(cap).toBe(Math.round(viewport.height * 0.5));
       const chromeExtra = {
         titleTop: 12,
         zoomTop: 12,

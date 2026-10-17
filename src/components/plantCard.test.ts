@@ -6,14 +6,17 @@ import { mapChrome, mapPadding } from "@/components/safeInset";
 import { controlStackBottom } from "@/components/toolRow";
 
 describe("plant card", () => {
-  it("caps the open plant card at 55% of the screen at every text size", () => {
+  it("caps the open plant card at 50% of the map at every text size", () => {
     const available = 844;
     const cap = plantCardMaxHeight(available);
-    expect(cap).toBe(464);
-    expect(cap).toBe(Math.round(available * 0.55));
+    expect(cap).toBe(422);
+    expect(cap).toBe(Math.round(available * 0.5));
     expect(plantCardMaxHeight(available, { fontScale: 2 })).toBe(cap);
-    expect(plantCardMaxHeight(600)).toBe(330);
-    expect(plantCardMaxHeight(780)).toBe(429);
+    expect(plantCardMaxHeight(600)).toBe(300);
+    expect(plantCardMaxHeight(780)).toBe(390);
+    const mapAt390x600 = 528;
+    expect(plantCardMaxHeight(mapAt390x600)).toBe(264);
+    expect(mapAt390x600 - plantCardMaxHeight(mapAt390x600)).toBe(264);
     const pad = mapPadding({ ...mapChrome(0), sheetHeight: cap });
     expect(pad.bottom).toBe(cap + focusReach(1) + CHIP_EDGE_MARGIN);
   });
@@ -31,7 +34,7 @@ describe("plant card", () => {
     expect(atLargeText.bottom).toBe(tallCard + focusReach(2) + CHIP_EDGE_MARGIN);
   });
 
-  it("centers the pin in the gap above a 55% card at every text size", () => {
+  it("centers the pin in the gap above a 50% card at every text size", () => {
     const viewports = [
       { width: 390, height: 600 },
       { width: 390, height: 844 },
@@ -41,8 +44,7 @@ describe("plant card", () => {
     for (const scale of [1, 1.5, 2]) {
       for (const viewport of viewports) {
         const fit = plantCardFit(viewport.height, { fontScale: scale, viewportWidth: viewport.width });
-        expect(fit.collapsed).toBe(false);
-        expect(fit.sheetHeight).toBe(Math.round(viewport.height * 0.55));
+        expect(fit.sheetHeight).toBe(Math.round(viewport.height * 0.5));
         const zoomTop = 12;
         const zoomHeight = 96;
         const pad = focusedGapPadding(
@@ -72,12 +74,14 @@ describe("plant card", () => {
     expect(phone.compact).toBe(false);
     expect(short.controlsBottom).toBe(controlStackBottom(390, 2));
     expect(phone.controlsBottom).toBe(controlStackBottom(360, 2));
-    expect(short.collapsed).toBe(false);
-    expect(short.sheetHeight).toBe(Math.round(600 * 0.55));
-    expect(phone.sheetHeight).toBe(Math.round(780 * 0.55));
-    expect(short.actions.stacked).toBe(true);
-    expect(phone.actions.stacked).toBe(true);
-    expect(short.actions.rowHeight).toBe(48);
+    expect(short.sheetHeight).toBe(Math.round(600 * 0.5));
+    expect(phone.sheetHeight).toBe(Math.round(780 * 0.5));
+    expect(short.header.stacked).toBe(true);
+    expect(phone.header.stacked).toBe(true);
+    expect(short.header.thumbBelowName).toBe(true);
+    expect(short.header.rowMinHeight).toBe(48);
+    expect(focusedMapLayout(390, 844, 1).header.stacked).toBe(false);
+    expect(focusedMapLayout(360, 780, 1).header.thumbBelowName).toBe(false);
   });
 
   it("keeps the collapse bar outside the scrolling card body", () => {
