@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import Constants from "expo-constants";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,6 +9,7 @@ import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
 import { PlantMap } from "@/components/PlantMap";
 import { PlantRow } from "@/components/PlantRow";
+import { calloutBody } from "@/components/calloutText";
 import { pinCardLayer } from "@/components/plantDetails";
 import { AppButton, AppText, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
@@ -21,10 +22,10 @@ import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
-import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
-import { PIN_RADIUS, plantCountPhrase } from "@/components/mapPageScript";
+import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardFit, plantCardScrollMax } from "@/components/plantCard";
+import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome } from "@/components/safeInset";
-import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
+import { NORMAL_CONTROLS_RIGHT, controlStackBottom, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
 export default function MapScreen() {
@@ -63,17 +64,16 @@ export default function MapScreen() {
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
   const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
+  const windowSize = useWindowDimensions();
   const fontScale = PixelRatio.getFontScale();
-  const tools = toolRowLayout(fontScale);
-  const cardCap =
-    areaHeight > 0
-      ? plantCardMaxHeight(areaHeight, {
-          fontScale,
-          topInset: stackBottom > 0 ? stackBottom + PIN_RADIUS + 8 : undefined,
-        })
-      : 0;
-  const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
-  const sheetCover = selectedId && sheetOpen ? sheetHeight : 0;
+  const tools = toolRowLayout(fontScale, windowSize.width);
+  const mapHeight = areaHeight || windowSize.height;
+  const controlsBottom = stackBottom > 0 ? stackBottom : controlStackBottom(windowSize.width, fontScale, insets.top);
+  const cardFit = plantCardFit(mapHeight, { fontScale, controlsBottom });
+  const cardCap = cardFit.sheetHeight;
+  const scrollMax = !cardFit.collapsed && cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
+  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? sheetHeight : cardCap;
+  const sheetCover = selectedId && sheetOpen ? measuredSheet : 0;
   useEffect(() => {
     if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId || !sheetOpen) return;
     console.warn("[map]", "card-open " + selectedId);
@@ -349,10 +349,7 @@ export default function MapScreen() {
           <View style={styles.listHeader}>
             <View style={styles.grow}>
               <AppText kind="title3" accessibilityRole="header">
-                {plantCountPhrase(clusterPlants.length)} in this spot
-              </AppText>
-              <AppText kind="caption" color={theme.colors.inkMuted}>
-                They are too close to show as separate pins.
+                {plantCountPhrase(clusterPlants.length)} at this spot
               </AppText>
             </View>
             <Pressable
@@ -383,7 +380,7 @@ export default function MapScreen() {
       ) : null}
       {selected && sheetOpen ? (
         <View
-          style={[styles.sheet, cardCap > 0 ? { maxHeight: cardCap } : null]}
+          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap) }]}
           collapsable={false}
           needsOffscreenAlphaCompositing
           onLayout={onSheetLayout}
@@ -420,6 +417,7 @@ export default function MapScreen() {
               <AppText kind="button">✕ Close</AppText>
             </Pressable>
           </View>
+          {cardFit.collapsed ? null : (
           <ScrollView
             style={[styles.sheetScroll, scrollMax > 0 ? { maxHeight: scrollMax } : null]}
             contentContainerStyle={styles.sheetScrollContent}
@@ -457,7 +455,18 @@ export default function MapScreen() {
               </View>
             </View>
             {selected.summary ? <AppText>{selected.summary}</AppText> : null}
-            {selected.caution ? <AppText>{selected.caution.summary}</AppText> : null}
+            {selected.caution ? (
+              <View
+                accessibilityRole="alert"
+                accessibilityLabel={`${selected.caution.level === "danger" ? "DANGER" : "CAUTION"}. ${calloutBody(selected.caution.summary)}`}
+                style={[styles.cardCallout, selected.caution.level === "danger" ? styles.cardDanger : styles.cardCaution]}
+              >
+                <AppText style={[styles.cardCalloutLabel, selected.caution.level === "danger" ? styles.cardDangerLabel : styles.cardCautionLabel]}>
+                  {selected.caution.level === "danger" ? "⚠️ DANGER" : "⚠️ CAUTION"}
+                </AppText>
+                <AppText>{calloutBody(selected.caution.summary)}</AppText>
+              </View>
+            ) : null}
             <View style={styles.sheetButtons}>
               <View style={styles.grow}>
                 <PlantDetailsButton id={selected.id} name={selected.commonName} />
@@ -469,6 +478,7 @@ export default function MapScreen() {
               />
             </View>
           </ScrollView>
+          )}
         </View>
       ) : selected ? (
         <Pressable
@@ -676,6 +686,32 @@ const styles = StyleSheet.create({
   },
   italic: {
     fontStyle: "italic",
+  },
+  cardCallout: {
+    borderLeftWidth: 4,
+    borderRadius: theme.radius.md,
+    padding: theme.space.md,
+    gap: theme.space.xs,
+  },
+  cardDanger: {
+    borderLeftColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerBg,
+  },
+  cardCaution: {
+    borderLeftColor: theme.colors.terracotta,
+    backgroundColor: theme.colors.cautionBg,
+  },
+  cardCalloutLabel: {
+    fontSize: theme.fontSize.eyebrow,
+    lineHeight: 20,
+    fontWeight: theme.fontWeight.bold,
+    letterSpacing: 0.4,
+  },
+  cardDangerLabel: {
+    color: theme.colors.danger,
+  },
+  cardCautionLabel: {
+    color: theme.colors.terracotta,
   },
   sheetButtons: {
     flexDirection: "row",

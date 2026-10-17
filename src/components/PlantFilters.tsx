@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { filterChipAccessibility } from "@/components/filterChip";
 import { AppText } from "@/components/ui";
 import {
   categoryChipLabel,
@@ -173,11 +174,13 @@ function Chip({
   accessibilityLabel?: string;
 }) {
   const chrome = chipChrome(selected);
+  const a11y = filterChipAccessibility(selected);
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={a11y.accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ selected }}
+      accessibilityState={a11y.accessibilityState}
+      aria-pressed={a11y["aria-pressed"]}
       onPress={onPress}
       style={[
         styles.chip,

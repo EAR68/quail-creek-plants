@@ -78,6 +78,17 @@ describe("nearby pins and clusters", () => {
   });
 });
 
+describe("map card copy", () => {
+  it("strips caution prefixes on the pin card and does not call a cluster too close", () => {
+    const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
+    expect(source).toContain("calloutBody");
+    expect(source).toContain("⚠️ CAUTION");
+    expect(source).toContain("⚠️ DANGER");
+    expect(source).toContain("at this spot");
+    expect(source).not.toContain("too close to show as separate pins");
+  });
+});
+
 describe("plant card actions", () => {
   it("leaves a gap between Collapse and Close at 200% text", () => {
     expect(SHEET_ACTION_GAP).toBeGreaterThanOrEqual(8);

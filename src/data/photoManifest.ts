@@ -18,8 +18,6 @@ export const photoAssets: Record<string, PhotoAsset> = {
   "red-yucca_2_rosette.jpg": require("../../assets/plants/red-yucca_2_rosette.jpg"),
   "red-yucca_3_seedpods.jpg": require("../../assets/plants/red-yucca_3_seedpods.jpg"),
   "red-yucca_4_flowers.jpg": require("../../assets/plants/red-yucca_4_flowers.jpg"),
-  "red-yucca_5_flowers.jpg": require("../../assets/plants/red-yucca_5_flowers.jpg"),
-  "red-yucca_6_flowers.jpg": require("../../assets/plants/red-yucca_6_flowers.jpg"),
   "red-yucca_7_flower-stalk.jpg": require("../../assets/plants/red-yucca_7_flower-stalk.jpg"),
   "sacred-datura_1_habit.jpg": require("../../assets/plants/sacred-datura_1_habit.jpg"),
   "sacred-datura_2_flower.jpg": require("../../assets/plants/sacred-datura_2_flower.jpg"),

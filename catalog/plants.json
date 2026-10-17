@@ -513,14 +513,6 @@
         "caption": "Red Yucca: the flowers"
       },
       {
-        "file": "red-yucca_5_flowers.jpg",
-        "caption": "Red Yucca: the flowers"
-      },
-      {
-        "file": "red-yucca_6_flowers.jpg",
-        "caption": "Red Yucca: the flowers"
-      },
-      {
         "file": "red-yucca_7_flower-stalk.jpg",
         "caption": "Red Yucca: the flower stalk"
       }
@@ -771,12 +763,12 @@
     "description": "A sprawling native wildflower with huge, fragrant white trumpet flowers that open in the evening. It vanishes underground each winter and comes back with warm weather. Beautiful to look at, but very poisonous.",
     "photos": [
       {
-        "file": "sacred-datura_1_habit.jpg",
-        "caption": "Sacred Datura: the whole plant"
-      },
-      {
         "file": "sacred-datura_2_flower.jpg",
         "caption": "Sacred Datura: a close look at the flowers"
+      },
+      {
+        "file": "sacred-datura_1_habit.jpg",
+        "caption": "Sacred Datura: the whole plant"
       },
       {
         "file": "sacred-datura_3_leaf.jpg",

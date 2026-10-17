@@ -1,18 +1,11 @@
-import Fuse from "fuse.js";
-
 import type { PlantView } from "@/data/types";
 
 /**
  * Search common names, other names, and scientific names.
- * A few wrong letters are fine.
+ * A query matches when every word is a substring or prefix of a name word,
+ * or the name word is a prefix of the query (so "lady's" still finds "Lady").
+ * Descriptions are not searched, and a stray similar word is not a match.
  */
-
-type SearchRow = {
-  plant: PlantView;
-  commonName: string;
-  otherNames: string;
-  scientificName: string;
-};
 
 export function normalizeSearchText(value: string): string {
   return value
@@ -22,28 +15,25 @@ export function normalizeSearchText(value: string): string {
     .trim();
 }
 
+function nameText(plant: PlantView): string {
+  return normalizeSearchText([plant.commonName, plant.scientificName ?? "", ...plant.otherNames].join(" "));
+}
+
+function tokenHit(queryToken: string, nameToken: string): boolean {
+  if (nameToken.includes(queryToken)) return true;
+  return nameToken.length >= 3 && queryToken.startsWith(nameToken);
+}
+
+/** True when every query word matches a common, other, or scientific name word. */
+export function nameMatchesQuery(name: string, query: string): boolean {
+  const queryTokens = query.split(" ").filter(Boolean);
+  const nameTokens = name.split(" ").filter(Boolean);
+  if (queryTokens.length === 0 || nameTokens.length === 0) return false;
+  return queryTokens.every((queryToken) => nameTokens.some((nameToken) => tokenHit(queryToken, nameToken)));
+}
+
 export function searchPlants(plants: readonly PlantView[], query: string): PlantView[] {
   const normalized = normalizeSearchText(query);
   if (normalized.length < 2) return [];
-
-  const rows: SearchRow[] = plants.map((plant) => ({
-    plant,
-    commonName: normalizeSearchText(plant.commonName),
-    otherNames: normalizeSearchText(plant.otherNames.join(" ")),
-    scientificName: normalizeSearchText(plant.scientificName ?? ""),
-  }));
-
-  const fuse = new Fuse(rows, {
-    keys: [
-      { name: "commonName", weight: 0.5 },
-      { name: "otherNames", weight: 0.3 },
-      { name: "scientificName", weight: 0.2 },
-    ],
-    threshold: 0.4,
-    ignoreLocation: true,
-    minMatchCharLength: 2,
-    includeScore: true,
-  });
-
-  return fuse.search(normalized).map((result) => result.item.plant);
+  return plants.filter((plant) => nameMatchesQuery(nameText(plant), normalized));
 }

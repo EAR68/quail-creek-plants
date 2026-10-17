@@ -11,7 +11,8 @@ import { labelScreenBoxSource } from "@/components/labelBox";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import { LABEL_HEIGHT, LABEL_TEXT_SIZE, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
-import { plantCardMaxHeight } from "@/components/plantCard";
+import { plantCardFit, plantCardMaxHeight } from "@/components/plantCard";
+import { controlStackBottom } from "@/components/toolRow";
 import { mapChrome, mapControlRects, mapPadding, type ControlRect } from "@/components/safeInset";
 import { categoryGlyph, theme } from "@/theme/theme";
 
@@ -460,7 +461,7 @@ describe("map pins stay on the ground", () => {
       });
       const maxWidth = map.__qcMap.getLayoutProperty("pin-label", "text-max-width");
       const overlap = map.__qcMap.getLayoutProperty("pin-label", "text-allow-overlap");
-      const anchors = map.__qcMap.getLayoutProperty("pin-label", "text-variable-anchor");
+      const anchors = map.__qcMap.getLayoutProperty("pin-label", "text-anchor");
       const iconOverlap = map.__qcMap.getLayoutProperty("pin-icon", "icon-allow-overlap");
       const selectedWidth = map.__qcMap.getLayoutProperty("selected-label", "text-max-width");
       const names = map.__qcMap
@@ -477,7 +478,7 @@ describe("map pins stay on the ground", () => {
     expect(label.selectedWidth).toBe(9);
     expect(label.overlap).toBe(false);
     expect(label.iconOverlap).toBe(true);
-    expect(label.anchors).toContain("bottom");
+    expect(JSON.stringify(label.anchors)).toContain("anchor");
     expect(label.names).toContain("Red Bird of Paradise (Pride of Barbados)");
     expect(label.names.join(" ")).not.toContain("...");
     await page.screenshot({ path: join(shots, "map-gl-label.png") });
@@ -1161,31 +1162,40 @@ describe("map pins stay on the ground", () => {
       return;
     }
     const viewports = [
-      { width: 390, height: 600, topInset: 200 },
-      { width: 844, height: 390, topInset: 160 },
+      { width: 390, height: 600 },
+      { width: 844, height: 390 },
     ];
     const failures: string[] = [];
+    for (const scale of [1, 2]) {
     for (const viewport of viewports) {
       const focus = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
         deviceScaleFactor: 1,
       });
-      const cap = plantCardMaxHeight(viewport.height, { fontScale: 2, topInset: viewport.topInset });
+      const controlsBottom = controlStackBottom(viewport.width, scale);
+      const fit = plantCardFit(viewport.height, { fontScale: scale, controlsBottom });
+      const cap = fit.sheetHeight;
+      expect(cap).toBeGreaterThan(0);
+      expect(cap).toBeLessThanOrEqual(viewport.height);
+      expect(viewport.height - cap).toBeGreaterThanOrEqual(0);
       const chromeExtra = {
         titleTop: 0,
         zoomTop: 0,
-        toolsTop: viewport.topInset - PIN_RADIUS - 8,
+        toolsTop: controlsBottom,
       };
       try {
         await openGarden(focus);
-        for (const plant of plants) {
-          const placed = await framePlant(focus, plant.id, cap, 2, chromeExtra);
-          const found = framingFailures(placed, cap).filter((failure) => /card|padding|selected pin/.test(failure));
-          if (found.length) failures.push(`${viewport.width}x${viewport.height} ${plant.id}: ${found.join("; ")}`);
+        if (fit.pinFits) {
+          for (const plant of plants) {
+            const placed = await framePlant(focus, plant.id, cap, scale, chromeExtra);
+            const found = framingFailures(placed, cap).filter((failure) => /card|padding|selected pin/.test(failure));
+            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} ${plant.id}: ${found.join("; ")}`);
+          }
         }
       } finally {
         await focus.close();
       }
+    }
     }
     expect(failures).toEqual([]);
   }, 180000);

@@ -20,11 +20,24 @@ describe("plant search", () => {
     expect(ids("lady's slipper")).toContain("slipper-plant");
   });
 
-  it("forgives a small typo", () => {
-    expect(ids("ocotilo")[0]).toBe("ocotillo");
+  it("matches a word prefix or substring and ignores a fuzzy lookalike", () => {
+    expect(ids("ocotil")[0]).toBe("ocotillo");
+    expect(ids("cotillo")).toContain("ocotillo");
     expect(ids("jubile")).toContain("tecoma-orange-jubilee");
-    expect(ids("lantna")).toContain("lantana");
-    expect(ids("datra")).toContain("sacred-datura");
+    expect(ids("lant")).toContain("lantana");
+    expect(ids("ocotilo")).toEqual([]);
+    expect(ids("lantna")).toEqual([]);
+    expect(ids("datra")).toEqual([]);
+    expect(ids("curly")).toEqual([]);
+  });
+
+  it("returns Hesperaloe only when that word is in a name", () => {
+    const hits = searchPlants(plants, "Hesperaloe");
+    expect(hits.map((plant) => plant.id)).toEqual(["red-yucca"]);
+    for (const plant of hits) {
+      const names = [plant.commonName, plant.scientificName ?? "", ...plant.otherNames].join(" ").toLowerCase();
+      expect(names).toContain("hesperaloe");
+    }
   });
 
   it("ignores extra spaces and capital letters", () => {

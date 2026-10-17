@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { CARD_MARGIN, LABEL_HEIGHT, MIN_MAP_VIEW, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
-import { plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
+import { CHIP_EDGE_MARGIN, MIN_MAP_VIEW, focusPadding } from "@/components/mapPageScript";
+import { focusReach, plantCardFit, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
 import { mapChrome, mapPadding } from "@/components/safeInset";
+import { controlStackBottom } from "@/components/toolRow";
 
 describe("plant card", () => {
   it("caps the open plant card at half the map at 200% text", () => {
@@ -11,7 +12,7 @@ describe("plant card", () => {
     expect(cap).toBe(422);
     expect(cap).toBeLessThanOrEqual(available / 2);
     const pad = mapPadding({ ...mapChrome(0), sheetHeight: cap });
-    expect(pad.bottom).toBe(cap + SELECTED_PIN_RADIUS + LABEL_HEIGHT + CARD_MARGIN);
+    expect(pad.bottom).toBe(cap + focusReach(1) + CHIP_EDGE_MARGIN);
   });
 
   it("uses the measured card height, and a taller wrapped header, for the bottom inset", () => {
@@ -24,32 +25,44 @@ describe("plant card", () => {
     const atLargeText = mapPadding({ ...chrome, sheetHeight: tallCard, fontScale: 2 });
     const assumed = mapPadding({ ...chrome, sheetHeight: shortCard, fontScale: 2 });
     expect(atLargeText.bottom - assumed.bottom).toBe(wrappedHeader - assumedHeader);
-    expect(atLargeText.bottom).toBe(
-      tallCard + SELECTED_PIN_RADIUS + Math.ceil(LABEL_HEIGHT * 2) + CARD_MARGIN,
-    );
+    expect(atLargeText.bottom).toBe(tallCard + focusReach(2) + CHIP_EDGE_MARGIN);
   });
 
-  it("caps the card so the pin and label fit at 390x600 and 844x390 at 200% text", () => {
+  it("keeps the pin, its chip, and 24dp visible at 390x600 and 844x390", () => {
     const viewports = [
-      { width: 390, height: 600, topInset: 200 },
-      { width: 844, height: 390, topInset: 160 },
+      { width: 390, height: 600 },
+      { width: 844, height: 390 },
     ];
-    for (const viewport of viewports) {
-      const cap = plantCardMaxHeight(viewport.height, { fontScale: 2, topInset: viewport.topInset });
-      const pad = mapPadding({
-        ...mapChrome(0),
-        titleTop: 0,
-        zoomTop: 0,
-        toolsTop: viewport.topInset - PIN_RADIUS - 8,
-        sheetHeight: cap,
-        fontScale: 2,
-      });
-      expect(cap).toBeLessThan(viewport.height / 2);
-      expect(cap).toBeGreaterThan(0);
-      expect(pad.top + pad.bottom + MIN_MAP_VIEW).toBeLessThanOrEqual(viewport.height);
-      expect(pad.bottom).toBeGreaterThanOrEqual(
-        cap + SELECTED_PIN_RADIUS + Math.ceil(LABEL_HEIGHT * 2) + CARD_MARGIN,
-      );
+    for (const scale of [1, 2]) {
+      for (const viewport of viewports) {
+        const controlsBottom = controlStackBottom(viewport.width, scale);
+        const fit = plantCardFit(viewport.height, { fontScale: scale, controlsBottom });
+        const headerTop = viewport.height - fit.sheetHeight;
+        expect(fit.sheetHeight).toBeGreaterThan(0);
+        expect(fit.sheetHeight).toBeLessThanOrEqual(viewport.height);
+        expect(headerTop).toBeGreaterThanOrEqual(0);
+        expect(headerTop + Math.min(fit.headerHeight, fit.sheetHeight)).toBeLessThanOrEqual(viewport.height);
+        if (!fit.pinFits) {
+          expect(fit.collapsed).toBe(true);
+          continue;
+        }
+        const pad = focusPadding(
+          mapPadding({
+            ...mapChrome(0),
+            titleTop: 0,
+            zoomTop: 0,
+            toolsTop: controlsBottom,
+            sheetHeight: fit.sheetHeight,
+            fontScale: scale,
+          }),
+          viewport,
+        );
+        const reach = focusReach(scale);
+        const pinY = (pad.top + (viewport.height - pad.bottom)) / 2;
+        expect(pinY - reach).toBeGreaterThanOrEqual(controlsBottom + CHIP_EDGE_MARGIN);
+        expect(pinY + reach).toBeLessThanOrEqual(viewport.height - fit.sheetHeight - CHIP_EDGE_MARGIN);
+        expect(pad.top + pad.bottom + MIN_MAP_VIEW).toBeLessThanOrEqual(viewport.height);
+      }
     }
   });
 

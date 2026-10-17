@@ -3,7 +3,7 @@
     "name": "Quail Creek Wonder",
     "slug": "quail-creek-plants",
     "version": "1.0.0",
-    "orientation": "default",
+    "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "quailcreekplants",
     "userInterfaceStyle": "light",

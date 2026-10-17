@@ -19,7 +19,8 @@ describe("map tool row", () => {
     );
     expect(toolLabelWidth("Show list", 1)).toBeLessThanOrEqual(toolButtonWidth("Show list", 1) - 8);
     const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
-    expect(source).toContain("toolRowLayout");
+    expect(source).toContain("useWindowDimensions");
+    expect(source).toContain("toolRowLayout(fontScale, windowSize.width)");
     expect(source).toContain('alignSelf: "flex-start"');
     expect(source).not.toContain("width: 200");
   });
@@ -32,6 +33,20 @@ describe("map tool row", () => {
     expect(row.panelWidth).toBeGreaterThanOrEqual(toolButtonWidth("Filters on", 2));
     for (const label of ["Show list", "Hide list", "Filters", "Filters on"]) {
       expect(toolLabelWidth(label, 2)).toBeLessThanOrEqual(row.panelWidth - 8);
+    }
+  });
+});
+
+describe("narrow phones", () => {
+  it("stacks the tool row on a 360dp screen at 1.5x and 2x", () => {
+    for (const scale of [1.5, 2]) {
+      const row = toolRowLayout(scale, 360);
+      const room = 360 - 16 - 48 - 16;
+      expect(row.stacked).toBe(true);
+      expect(row.fits).toBe(true);
+      expect(row.panelWidth).toBeLessThanOrEqual(room);
+      expect(row.panelWidth).toBeGreaterThanOrEqual(toolButtonWidth("Filters on", scale));
+      expect(toolButtonWidth("Show list", scale) + row.gap + toolButtonWidth("Filters on", scale)).toBeGreaterThan(room);
     }
   });
 });

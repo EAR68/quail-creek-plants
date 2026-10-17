@@ -73,8 +73,10 @@ describe("map html", () => {
     expect(html).toContain("sheetHeight");
     expect(html).toContain("selectedPinRadius");
     expect(html).toContain("labelHeight");
-    expect(html).toContain("cardMargin");
-    expect(html).toContain("sheetHeight + selectedPinRadius + labelHeight + cardMargin");
+    expect(html).toContain("sheetHeight + reach + edge");
+    expect(html).toContain("function neighborLabelAnchor(");
+    expect(html).toContain("labeledFar = split.far.features");
+    expect(html).toContain('["coalesce", ["get", "anchor"], "top"]');
     expect(html).toContain("nextSheet !== previousSheet");
     expect(html).toContain("symbol-sort-key");
     expect(html).toContain("nearby-body");

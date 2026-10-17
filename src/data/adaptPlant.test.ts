@@ -22,6 +22,19 @@ function stringsIn(value: unknown, found: string[] = []): string[] {
 }
 
 describe("catalog adapter", () => {
+  it("uses the first catalog photo as the hero", () => {
+    const datura = plants.find((plant) => plant.id === "sacred-datura");
+    expect(datura?.photos.map((photo) => photo.file)).toEqual([
+      "sacred-datura_2_flower.jpg",
+      "sacred-datura_1_habit.jpg",
+      "sacred-datura_3_leaf.jpg",
+    ]);
+    expect(datura?.photos[0]).toEqual({
+      file: "sacred-datura_2_flower.jpg",
+      caption: "Sacred Datura: a close look at the flowers",
+    });
+  });
+
   it("loads every plant in the draft catalog", () => {
     expect(plants.map((plant) => plant.id).sort()).toEqual([
       "lantana",

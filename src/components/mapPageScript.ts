@@ -65,19 +65,23 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var pinRadius = ${PIN_RADIUS};
   var selectedPinRadius = ${SELECTED_PIN_RADIUS};
   var labelHeight = ${LABEL_HEIGHT} * fontScale;
-  var cardMargin = ${CARD_MARGIN};
   var gap = 8;
+  var edge = ${CHIP_EDGE_MARGIN};
   var zoomStack = 96;
   var controlsRight = Math.max(0, Math.round(Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT}));
-  var belowControls = toolsTop + pinRadius + gap;
+  var textSize = ${LABEL_TEXT_SIZE} * fontScale;
+  var drop = (1.35 * 24 - 7) * textSize / 24;
+  var reach = Math.max(selectedPinRadius, Math.ceil(drop + labelHeight));
+  var focused = sheetHeight > 0;
+  var belowControls = toolsTop + (focused ? reach + edge : pinRadius + gap);
   var belowZoom = zoomTop + zoomStack + pinRadius + gap;
   var tabClearance = 72 + pinRadius + gap;
-  var aboveCard = sheetHeight + selectedPinRadius + labelHeight + cardMargin;
+  var aboveCard = sheetHeight + reach + edge;
   return {
     top: Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
     left: controlsRight,
     right: rightInset + 48 + pinRadius + gap,
-    bottom: sheetHeight > 0 ? Math.max(tabClearance, aboveCard) : tabClearance
+    bottom: focused ? Math.max(tabClearance, aboveCard) : tabClearance
   };
 }`;
 
@@ -213,6 +217,25 @@ export const plantCountPhrase = compilePageFunction<(count: number) => string>(
   closeNeighborSource,
   "plantCountPhrase",
 );
+
+/**
+ * Neighbor names are centered under the pin. Near a screen edge that box is
+ * clipped, so the label hangs inward instead.
+ */
+export const neighborLabelAnchorSource = `function neighborLabelAnchor(x, width, labelWidth, margin, leftBound) {
+  var edge = margin == null ? ${CHIP_EDGE_MARGIN} : margin;
+  var left = leftBound == null ? edge : leftBound;
+  var w = Math.max(0, Number(labelWidth) || 0);
+  var limit = Math.max(0, Number(width) || 0);
+  var center = Number(x) || 0;
+  if (center + w / 2 > limit - edge) return "right";
+  if (center - w / 2 < left) return "left";
+  return "top";
+}`;
+
+export const neighborLabelAnchor = compilePageFunction<
+  (x: number, width: number, labelWidth: number, margin?: number, leftBound?: number) => string
+>(neighborLabelAnchorSource, "neighborLabelAnchor");
 
 export const focusPadding = compilePageFunction<
   (

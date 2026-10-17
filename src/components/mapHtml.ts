@@ -6,6 +6,7 @@ import {
   clusterInViewSource,
   focusPaddingSource,
   mapPaddingSource,
+  neighborLabelAnchorSource,
   numericFilterSource,
   separationSource,
 } from "@/components/mapPageScript";
@@ -225,6 +226,45 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         bounds.extend([pin.longitude, pin.latitude]);
       });
       let selectedId = null;
+      let labeledFar = data.pins.map(toFeature);
+      let labeledNearby = [];
+      function stampAnchors(features) {
+        if (!map.project) return features;
+        const size = map.getContainer().getBoundingClientRect();
+        const pad = map.getPadding ? map.getPadding() : { left: 24 };
+        const left = Math.max(24, Number(pad.left) || 0);
+        const labelWidth = 16 * 9;
+        return features.map(function (feature) {
+          const coords = feature.geometry && feature.geometry.coordinates;
+          if (!coords) return feature;
+          const point = map.project(coords);
+          const anchor = neighborLabelAnchor(point.x, size.width, labelWidth, 24, left);
+          const props = {};
+          const current = feature.properties || {};
+          Object.keys(current).forEach(function (key) { props[key] = current[key]; });
+          props.anchor = anchor;
+          return { type: "Feature", geometry: feature.geometry, properties: props };
+        });
+      }
+      function anchorKey(features) {
+        return features.map(function (feature) {
+          const props = feature.properties || {};
+          return String(props.id || "") + ":" + String(props.anchor || "");
+        }).join("|");
+      }
+      function aimNeighborLabels() {
+        const nextFar = stampAnchors(labeledFar);
+        const nextNear = stampAnchors(labeledNearby);
+        const farKey = anchorKey(nextFar);
+        const nearKey = anchorKey(nextNear);
+        if (farKey === window.__farAnchorKey && nearKey === window.__nearAnchorKey) return;
+        window.__farAnchorKey = farKey;
+        window.__nearAnchorKey = nearKey;
+        const plants = map.getSource("plants");
+        const nearby = map.getSource("nearby");
+        if (plants) plants.setData({ type: "FeatureCollection", features: nextFar });
+        if (nearby) nearby.setData({ type: "FeatureCollection", features: nextNear });
+      }
       const LABEL_ZOOM = 16;
       const STREET_ZOOM = 17;
       const MAX_ZOOM = 19;
@@ -234,6 +274,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       ${separationSource}
       ${clusterInViewSource}
       ${closeNeighborSource}
+      ${neighborLabelAnchorSource}
       const LABEL_FONT = ["Noto Sans Bold"];
       const iconSvgs = ${iconPayload};
       window.__chrome = ${JSON.stringify(mapChrome(0))};
@@ -674,7 +715,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "text-size": 16,
           "text-max-width": 9,
           "text-line-height": 1.15,
-          "text-variable-anchor": ["top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"],
+          "text-anchor": ["coalesce", ["get", "anchor"], "top"],
           "text-radial-offset": 1.35,
           "text-justify": "auto",
           "text-allow-overlap": overlap,
@@ -972,29 +1013,24 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         selectedId = id || null;
         const source = map.getSource("selected");
         const plants = map.getSource("plants");
-        const nearby = map.getSource("nearby");
         const closeSource = map.getSource("close");
         if (!source || !plants) return;
         const pin = selectedId ? findPin(selectedId) : null;
         const split = splitPins(selectedId, zoom);
         source.setData(pin ? { type: "FeatureCollection", features: [toFeature(pin)] } : emptyCollection());
-        plants.setData(split.far);
+        labeledFar = split.far.features;
         const plan = closeNeighborPlan(split.close.length);
-        if (nearby) {
-          if (plan === "offset-pin" && pin) {
-            const other = split.close[0];
-            nearby.setData({
-              type: "FeatureCollection",
-              features: [{
-                type: "Feature",
-                geometry: { type: "Point", coordinates: offsetLonLat(pin, zoom || MAX_ZOOM) },
-                properties: { id: other.id, name: other.name, icon: iconName(other.glyph) }
-              }]
-            });
-          } else {
-            nearby.setData(emptyCollection());
-          }
+        if (plan === "offset-pin" && pin) {
+          const other = split.close[0];
+          labeledNearby = [{
+            type: "Feature",
+            geometry: { type: "Point", coordinates: offsetLonLat(pin, zoom || MAX_ZOOM) },
+            properties: { id: other.id, name: other.name, icon: iconName(other.glyph) }
+          }];
+        } else {
+          labeledNearby = [];
         }
+        aimNeighborLabels();
         if (closeSource) {
           closeSource.setData(plan === "badge" && pin ? {
             type: "FeatureCollection",
@@ -1208,7 +1244,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           finishSetup();
         });
       }
-      map.on("moveend", aimSelectedLabel);
+      map.on("moveend", function () {
+        aimSelectedLabel();
+        aimNeighborLabels();
+      });
       map.on("load", function () {
         markLoaded("load");
         announce();

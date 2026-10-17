@@ -53,3 +53,17 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390) {
 
 /** Right edge of the control column at normal text, in screen pixels. */
 export const NORMAL_CONTROLS_RIGHT = COLUMN_LEFT + toolRowLayout(1, 390).panelWidth;
+
+/**
+ * Bottom of the title, Center on me, and the tool row before onLayout runs.
+ * A wrapped tool row adds a second 48dp line.
+ */
+export function controlStackBottom(viewportWidth: number, fontScale: number, safeTop = 0): number {
+  const scale = Math.max(1, Number(fontScale) || 1);
+  const tools = toolRowLayout(scale, viewportWidth);
+  const title = Math.max(48, Math.ceil(36 * scale));
+  const center = scale >= 1.5 ? Math.max(96, Math.ceil(48 * scale)) : 56;
+  const toolRows = tools.stacked ? 2 : 1;
+  const toolBlock = toolRows * MIN_TAP + (toolRows - 1) * tools.gap;
+  return Math.round(Math.max(0, safeTop)) + 12 + title + 8 + center + 8 + toolBlock;
+}

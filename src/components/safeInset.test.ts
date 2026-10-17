@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { CARD_MARGIN, LABEL_HEIGHT, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
+import { CHIP_EDGE_MARGIN, PIN_RADIUS } from "@/components/mapPageScript";
+import { focusReach } from "@/components/plantCard";
 import { androidZoomShift, listBottomPad, mapChrome, mapControlRects, mapPadding } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
 
@@ -28,11 +29,12 @@ describe("map safe area", () => {
     const closed = mapPadding(chrome);
     const open = mapPadding({ ...chrome, sheetHeight: 220 });
     const taller = mapPadding({ ...chrome, sheetHeight: 280 });
-    expect(open.bottom).toBe(220 + SELECTED_PIN_RADIUS + LABEL_HEIGHT + CARD_MARGIN);
+    expect(open.bottom).toBe(220 + focusReach(1) + CHIP_EDGE_MARGIN);
     expect(taller.bottom - open.bottom).toBe(60);
     expect(open.bottom).toBeGreaterThan(closed.bottom);
     expect(closed.bottom).toBe(72 + PIN_RADIUS + 8);
-    expect(open.top).toBe(closed.top);
+    expect(open.top).toBe(chrome.toolsTop + focusReach(1) + CHIP_EDGE_MARGIN);
+    expect(open.top).toBeGreaterThan(closed.top);
   });
 
   it("covers Center on me with the camera padding", () => {
