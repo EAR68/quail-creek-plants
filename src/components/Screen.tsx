@@ -1,5 +1,5 @@
-import { ReactNode } from "react";
-import { Platform, ScrollView, StatusBar, StyleSheet, View } from "react-native";
+import { ReactNode, useState } from "react";
+import { Platform, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { theme } from "@/theme/theme";
@@ -23,30 +23,54 @@ export function Screen({
   landmark?: string;
 }) {
   const insets = useSafeAreaInsets();
-  const paddingTop = topInset ? topInsetPx(insets.top) + theme.space.md : theme.space.md;
+  const topPad = (topInset ? topInsetPx(insets.top) : 0) + theme.space.md;
+  const [headerHeight, setHeaderHeight] = useState(topPad + theme.size.minTap + theme.space.md);
+
+  function onHeaderLayout(event: LayoutChangeEvent) {
+    const next = Math.ceil(event.nativeEvent.layout.height);
+    setHeaderHeight((current) => (current === next ? current : next));
+  }
+
   return (
     <View
       role="main"
       accessibilityLabel={landmark}
       style={[
         styles.screen,
-        { paddingTop, paddingBottom: scroll ? 0 : Math.max(insets.bottom, theme.space.md) },
+        { paddingTop: header ? 0 : topPad, paddingBottom: scroll ? 0 : Math.max(insets.bottom, theme.space.md) },
       ]}
     >
-      {header ? <View style={styles.header}>{header}</View> : null}
       {scroll ? (
         <ScrollView
+          style={styles.scroll}
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: Math.max(insets.bottom, theme.space.lg) + theme.space.xl },
+            {
+              paddingTop: header ? headerHeight + theme.space.sm : theme.space.sm,
+              paddingBottom: Math.max(insets.bottom, theme.space.lg) + theme.space.xl,
+            },
           ]}
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.column}>{children}</View>
         </ScrollView>
       ) : (
-        <View style={[styles.content, styles.column, { flex: 1 }]}>{children}</View>
+        <View
+          style={[
+            styles.content,
+            styles.column,
+            styles.scroll,
+            { paddingTop: header ? headerHeight + theme.space.sm : theme.space.sm },
+          ]}
+        >
+          {children}
+        </View>
       )}
+      {header ? (
+        <View onLayout={onHeaderLayout} style={[styles.header, { paddingTop: topPad }]}>
+          {header}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -56,13 +80,23 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.sand,
   },
+  scroll: {
+    flex: 1,
+  },
   header: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 2,
     paddingHorizontal: theme.space.lg,
-    paddingBottom: theme.space.xs,
+    paddingBottom: theme.space.md,
+    backgroundColor: theme.colors.sand,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.line,
   },
   content: {
     paddingHorizontal: theme.space.lg,
-    paddingTop: theme.space.sm,
   },
   column: {
     width: "100%",

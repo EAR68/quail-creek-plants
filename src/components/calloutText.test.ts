@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calloutBody } from "@/components/calloutText";
+import { calloutBody, lookCloserBody } from "@/components/calloutText";
 
 describe("callout body", () => {
   it("strips a leading DANGER, CAUTION, or LOOK CLOSER label and the space after it", () => {
@@ -13,5 +13,27 @@ describe("callout body", () => {
   it("leaves sentences that do not repeat the callout label", () => {
     expect(calloutBody("Dangerous if eaten.")).toBe("Dangerous if eaten.");
     expect(calloutBody("Look for the orange trumpet flowers.")).toBe("Look for the orange trumpet flowers.");
+  });
+});
+
+describe("look closer body", () => {
+  const name = "Orange Jubilee (Orange Bells)";
+  const prompt = "Look for the orange trumpet flowers.";
+
+  it("strips a leading plant name on the plant's own page", () => {
+    expect(lookCloserBody(name, `${name}. ${prompt}`, { onPlantPage: true })).toBe(prompt);
+    expect(lookCloserBody(name, prompt, { onPlantPage: true })).toBe(prompt);
+    expect(lookCloserBody(name, `look closer: ${name}. ${prompt}`, { onPlantPage: true })).toBe(prompt);
+    expect(
+      lookCloserBody(name, "Hunt for a few seed pods. Orange Jubilee sets very little fruit.", {
+        onPlantPage: true,
+      }),
+    ).toBe("Hunt for a few seed pods. Orange Jubilee sets very little fruit.");
+  });
+
+  it("keeps the plant name when the card is shown out of context", () => {
+    expect(lookCloserBody(name, prompt, { onPlantPage: false })).toBe(`${name}. ${prompt}`);
+    expect(lookCloserBody(name, `${name}. ${prompt}`, { onPlantPage: false })).toBe(`${name}. ${prompt}`);
+    expect(lookCloserBody(name, `LOOK CLOSER: ${prompt}`, { onPlantPage: false })).toBe(`${name}. ${prompt}`);
   });
 });

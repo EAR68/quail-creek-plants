@@ -91,7 +91,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
         />
       </View>
       {prompts.map((entry) => (
-        <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} />
+        <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} onPlantPage />
       ))}
       {GROUPS.map((group) => {
         const sections = plant.sections.filter((section) => section.group === group.group);
