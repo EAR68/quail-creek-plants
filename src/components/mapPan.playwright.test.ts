@@ -876,11 +876,17 @@ describe("map pins stay on the ground", () => {
               geometry?: { x: number; y: number } | { layers: string[] } | [number, number],
               options?: { layers: string[] },
             ) => {
-              properties?: { point_count?: number; id?: string; name?: string };
+              properties?: { point_count?: number; count?: number; id?: string; name?: string };
               geometry?: { coordinates?: [number, number] };
               layer?: { id?: string };
             }[];
           };
+        };
+        const fitWarnings: string[] = [];
+        const originalWarn = console.warn;
+        console.warn = (...args: unknown[]) => {
+          fitWarnings.push(args.map((item) => String(item)).join(" "));
+          return originalWarn.apply(console, args);
         };
         const settle = (move: () => void) =>
           new Promise<void>((resolve) => {
@@ -918,22 +924,37 @@ describe("map pins stay on the ground", () => {
         const box = win.__qcMap.getContainer().getBoundingClientRect();
         const seen = new Set<string>();
         const spots: { name: string; x: number; y: number }[] = [];
-        const spotLayers = ["clusters", "cluster-count", "pin-body", "nearby-body", "selected-body"];
+        const spotLayers = ["clusters", "cluster-count", "close-cluster", "pin-body", "nearby-body", "selected-body"];
+        const mapWithPaint = win.__qcMap as unknown as {
+          getPaintProperty?: (layer: string, name: string) => number[] | undefined;
+        };
+        const closeShift = mapWithPaint.getPaintProperty?.("close-cluster", "circle-translate") || [0, 0];
         win.__qcMap.queryRenderedFeatures({ layers: spotLayers }).forEach((feature) => {
           const coords = feature.geometry?.coordinates;
           if (!coords) return;
-          const count = feature.properties?.point_count;
-          const key = `${feature.properties?.id || "cluster"}:${count || ""}:${coords.join(",")}`;
+          const count = feature.properties?.point_count ?? feature.properties?.count;
+          const layer = feature.layer?.id || "";
+          const key = `${layer}:${feature.properties?.id || "cluster"}:${count || ""}:${coords.join(",")}`;
           if (seen.has(key)) return;
           seen.add(key);
           const point = win.__qcMap.project(coords);
-          spots.push({ name: feature.properties?.name || (count ? String(count) : "pin"), x: point.x, y: point.y });
+          const shifted = layer === "close-cluster";
+          spots.push({
+            name: feature.properties?.name || (count ? String(count) : "pin"),
+            x: point.x + (shifted ? Number(closeShift[0]) || 0 : 0),
+            y: point.y + (shifted ? Number(closeShift[1]) || 0 : 0),
+          });
         });
         const clusters: { x: number; y: number }[] = [];
-        win.__qcMap.queryRenderedFeatures({ layers: ["clusters"] }).forEach((feature) => {
+        win.__qcMap.queryRenderedFeatures({ layers: ["clusters", "close-cluster"] }).forEach((feature) => {
           const coords = feature.geometry?.coordinates;
           if (!coords) return;
-          clusters.push(win.__qcMap.project(coords));
+          const point = win.__qcMap.project(coords);
+          const shifted = feature.layer?.id === "close-cluster";
+          clusters.push({
+            x: point.x + (shifted ? Number(closeShift[0]) || 0 : 0),
+            y: point.y + (shifted ? Number(closeShift[1]) || 0 : 0),
+          });
         });
         let selected: { x: number; y: number } | null = null;
         win.__qcMap.queryRenderedFeatures({ layers: ["selected-body"] }).forEach((feature) => {
@@ -983,7 +1004,18 @@ describe("map pins stay on the ground", () => {
           labels.push({ name, layer, found, left: placed.left, top: placed.top, right: placed.right, bottom: placed.bottom });
         });
         const padding = (win.__qcMap as unknown as { getPadding: () => { top: number; left: number; right: number; bottom: number } }).getPadding();
-        return { width: box.width, height: box.height, zoom: win.__qcMap.getZoom(), padding, spots, clusters, selected, labels };
+        console.warn = originalWarn;
+        return {
+          width: box.width,
+          height: box.height,
+          zoom: win.__qcMap.getZoom(),
+          padding,
+          spots,
+          clusters,
+          selected,
+          labels,
+          fitWarnings,
+        };
       },
       {
         base: { ...chrome },
@@ -1023,15 +1055,36 @@ describe("map pins stay on the ground", () => {
       if (!label.found || !card) return;
       if (overlaps(label, card)) failures.push(`${label.name} label intersects the card`);
     });
+    const controls = rects.filter((rect) => rect.name !== "sheet");
+    placed.labels.forEach((label) => {
+      if (label.layer !== "selected-label" || !label.found) return;
+      controls.forEach((rect) => {
+        if (overlaps(label, rect)) failures.push(`${label.name} label intersects ${rect.name}`);
+      });
+    });
     if (placed.selected) {
+      const selected = placed.selected;
       placed.clusters.forEach((cluster) => {
-        const distance = Math.hypot(cluster.x - placed.selected!.x, cluster.y - placed.selected!.y);
+        const distance = Math.hypot(cluster.x - selected.x, cluster.y - selected.y);
         if (distance < PIN_RADIUS + SELECTED_PIN_RADIUS) {
           failures.push(`cluster overlaps the selected pin (${Math.round(distance)}px)`);
         }
       });
+      placed.spots.forEach((spot) => {
+        if (/^\d+$/.test(spot.name)) return;
+        const distance = Math.hypot(spot.x - selected.x, spot.y - selected.y);
+        if (distance > 0 && distance < PIN_RADIUS + SELECTED_PIN_RADIUS) {
+          failures.push(`${spot.name} overlaps the selected pin (${Math.round(distance)}px)`);
+        }
+      });
     } else {
       failures.push("selected pin was not drawn");
+    }
+    placed.fitWarnings.forEach((warning) => {
+      if (/cannot fit/i.test(warning)) failures.push(warning);
+    });
+    if (placed.padding.left + placed.padding.right >= placed.width || placed.padding.top + placed.padding.bottom >= placed.height) {
+      failures.push("padding is larger than the map");
     }
     return failures;
   }

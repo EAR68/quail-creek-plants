@@ -36,22 +36,15 @@ export const LABEL_HEIGHT = Math.ceil(LABEL_TEXT_SIZE * LABEL_LINE_HEIGHT * LABE
 /** Gap between the label and the plant card. */
 export const CARD_MARGIN = 16;
 /**
- * Plants closer than this are drawn as their own pins while one is selected,
- * so a cluster bubble is not painted on the highlighted pin.
+ * Half of the widest label. The name is centered on the pin, so the camera
+ * has to keep the pin this far from the control column.
  */
-export const NEARBY_METERS = 80;
+export const LABEL_OVERHANG = (LABEL_TEXT_SIZE * 9) / 2;
 /**
- * Minimum map height kept free for the focused plant and its neighbors.
- * When the card is tall, the top inset shrinks to hold this room so the
- * camera stays at street zoom instead of sliding pins under the card.
+ * Smallest map width and height left after padding. Fit requests that leave
+ * less than this warn and then do nothing.
  */
-export const FRAME_ROOM = 170;
-/**
- * Extra left inset while a card is open. The control column ends on the
- * padding edge, so a pin centered there sits in the Show list button.
- * This keeps the pin body, and a 22px center box, to the right of that column.
- */
-export const COLUMN_CUSHION = 32;
+export const MIN_MAP_VIEW = 8;
 
 export const mapPaddingSource = `function mapPadding(chrome) {
   var titleTop = Math.max(0, Math.round(Number(chrome.titleTop) || 0));
@@ -77,7 +70,106 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   };
 }`;
 
+/**
+ * Meters that still overlap the highlight at a zoom, and the zoom that puts
+ * `meters` just outside the highlight. MapLibre's zoom uses 512px tiles.
+ */
+export const separationSource = `function overlapMeters(zoom, latitude) {
+  var overlapPx = ${SELECTED_PIN_RADIUS + PIN_RADIUS};
+  var lat = Number(latitude) || 0;
+  var metersPerPixel = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, Number(zoom) + 1);
+  return overlapPx * metersPerPixel;
+}
+function zoomToSeparate(meters, latitude) {
+  var overlapPx = ${SELECTED_PIN_RADIUS + PIN_RADIUS};
+  var lat = Number(latitude) || 0;
+  var distance = Math.max(0.01, Number(meters) || 0);
+  var ratio = overlapPx * 156543.03392 * Math.cos(lat * Math.PI / 180) / distance;
+  if (!(ratio > 0)) return 0;
+  return Math.log(ratio) / Math.LN2 - 1;
+}`;
+
+/** Shrinks each axis together so the padding always leaves minRoom of map. */
+export const clampMapPaddingSource = `function clampMapPadding(pad, viewport, minRoom) {
+  var width = Math.max(0, Math.round(Number(viewport && viewport.width) || 0));
+  var height = Math.max(0, Math.round(Number(viewport && viewport.height) || 0));
+  var room = Math.max(0, Math.round(Number(minRoom) || 0));
+  var top = Math.max(0, Number(pad && pad.top) || 0);
+  var right = Math.max(0, Number(pad && pad.right) || 0);
+  var bottom = Math.max(0, Number(pad && pad.bottom) || 0);
+  var left = Math.max(0, Number(pad && pad.left) || 0);
+  function fitAxis(a, b, limit) {
+    var maxSum = Math.max(0, limit - room);
+    var sum = a + b;
+    if (!(sum > maxSum) || !(sum > 0)) return [a, b];
+    var scale = maxSum / sum;
+    var nextA = Math.round(a * scale);
+    var nextB = Math.round(b * scale);
+    if (nextA + nextB > maxSum && nextA + nextB > 0) {
+      var fix = maxSum / (nextA + nextB);
+      nextA = Math.floor(nextA * fix);
+      nextB = Math.floor(nextB * fix);
+    }
+    return [nextA, nextB];
+  }
+  var vertical = fitAxis(top, bottom, height);
+  var horizontal = fitAxis(left, right, width);
+  return { top: vertical[0], left: horizontal[0], right: horizontal[1], bottom: vertical[1] };
+}`;
+
+/**
+ * Focused camera padding. The label hangs half its width past the pin, and
+ * the insets still have to fit inside the map.
+ */
+export const focusPaddingSource = `${clampMapPaddingSource}
+function focusPadding(pad, viewport) {
+  var overhang = ${LABEL_OVERHANG};
+  var room = ${MIN_MAP_VIEW};
+  var baseLeft = Math.max(0, Number(pad && pad.left) || 0);
+  var baseRight = Math.max(0, Number(pad && pad.right) || 0);
+  var grown = {
+    top: pad && pad.top,
+    right: baseRight + overhang,
+    bottom: pad && pad.bottom,
+    left: baseLeft + overhang
+  };
+  var fitted = clampMapPadding(grown, viewport, room);
+  var width = Math.max(0, Number(viewport && viewport.width) || 0);
+  var minLeft = baseLeft + overhang;
+  if (minLeft + baseRight + room <= width) {
+    fitted = clampMapPadding({
+      top: fitted.top,
+      right: baseRight,
+      bottom: fitted.bottom,
+      left: minLeft
+    }, viewport, room);
+  }
+  return fitted;
+}`;
+
 export function compilePageFunction<T>(source: string, name: string): T {
   const factory = new Function(`${source}\nreturn ${name};`) as () => T;
   return factory();
 }
+
+export const overlapMeters = compilePageFunction<(zoom: number, latitude: number) => number>(
+  separationSource,
+  "overlapMeters",
+);
+export const zoomToSeparate = compilePageFunction<(meters: number, latitude: number) => number>(
+  separationSource,
+  "zoomToSeparate",
+);
+export const clampMapPadding = compilePageFunction<
+  (
+    pad: { top: number; left: number; right: number; bottom: number },
+    viewport: { width: number; height: number },
+    minRoom: number,
+  ) => { top: number; left: number; right: number; bottom: number }
+>(clampMapPaddingSource, "clampMapPadding");
+export const focusPadding = compilePageFunction<
+  (
+    pad: { top: number; left: number; right: number; bottom: number },
+    viewport: { width: number; height: number },
+  ) => { top: number; left: number; right: number; bottom: number }
+>(focusPaddingSource, "focusPadding");

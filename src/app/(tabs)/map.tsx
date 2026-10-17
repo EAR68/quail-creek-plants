@@ -20,7 +20,7 @@ import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
-import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
+import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
 import { listBottomPad, mapChrome } from "@/components/safeInset";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
@@ -605,14 +605,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: SHEET_ACTION_GAP,
   },
   sheetAction: {
     minHeight: theme.size.minTap,
+    flexShrink: 1,
     justifyContent: "center",
   },
   close: {
     minHeight: theme.size.minTap,
     minWidth: theme.size.minTap,
+    flexShrink: 1,
     justifyContent: "center",
     paddingHorizontal: theme.space.md,
     borderRadius: theme.radius.md,

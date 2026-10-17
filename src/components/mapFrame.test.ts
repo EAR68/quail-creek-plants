@@ -1,0 +1,60 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  LABEL_OVERHANG,
+  MIN_MAP_VIEW,
+  clampMapPadding,
+  focusPadding,
+  overlapMeters,
+  zoomToSeparate,
+} from "@/components/mapPageScript";
+import { SHEET_ACTION_GAP } from "@/components/plantCard";
+import { mapChrome, mapPadding } from "@/components/safeInset";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+describe("focused pin framing", () => {
+  it("treats plants that still overlap at max zoom as too close to draw apart", () => {
+    const latitude = 31.89;
+    expect(overlapMeters(19, latitude)).toBeGreaterThan(3.2);
+    expect(overlapMeters(19, latitude)).toBeLessThan(12.3);
+    expect(zoomToSeparate(12.3, latitude)).toBeGreaterThan(17);
+    expect(zoomToSeparate(12.3, latitude)).toBeLessThanOrEqual(19);
+  });
+
+  it("includes the label width in the focused camera padding", () => {
+    const fitted = focusPadding(mapPadding(mapChrome(0)), { width: 390, height: 844 });
+    const center = (fitted.left + (390 - fitted.right)) / 2;
+    expect(fitted.left + fitted.right).toBeLessThanOrEqual(390 - MIN_MAP_VIEW);
+    expect(fitted.top + fitted.bottom).toBeLessThanOrEqual(844 - MIN_MAP_VIEW);
+    expect(center - LABEL_OVERHANG).toBeGreaterThanOrEqual(216);
+  });
+
+  it("scales padding down so it always leaves a usable map", () => {
+    const raw = { top: 900, left: 500, right: 400, bottom: 800 };
+    const fitted = clampMapPadding(raw, { width: 390, height: 600 }, MIN_MAP_VIEW);
+    expect(fitted.left + fitted.right).toBeLessThanOrEqual(390 - MIN_MAP_VIEW);
+    expect(fitted.top + fitted.bottom).toBeLessThanOrEqual(600 - MIN_MAP_VIEW);
+    expect(fitted.top / fitted.bottom).toBeCloseTo(raw.top / raw.bottom, 1);
+    expect(fitted.left / fitted.right).toBeCloseTo(raw.left / raw.right, 1);
+    const open = focusPadding(mapPadding({ ...mapChrome(0), sheetHeight: 900, toolsTop: 700 }), {
+      width: 390,
+      height: 500,
+    });
+    expect(open.top + open.bottom).toBeLessThan(500);
+    expect(open.left + open.right).toBeLessThan(390);
+  });
+});
+
+describe("plant card actions", () => {
+  it("leaves a gap between Collapse and Close at 200% text", () => {
+    expect(SHEET_ACTION_GAP).toBeGreaterThanOrEqual(8);
+    const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
+    expect(source).toContain("SHEET_ACTION_GAP");
+    expect(source).toContain("flexShrink: 1");
+  });
+});

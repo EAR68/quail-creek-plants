@@ -14,3 +14,6 @@ export function plantCardScrollMax(cardMax: number, barHeight: number, padding: 
 
 /** Wait until the card's height stops changing, then reframe the map. */
 export const PLANT_CARD_SETTLE_MS = 100;
+
+/** Space between Collapse and Close so large text cannot push them together. */
+export const SHEET_ACTION_GAP = 12;

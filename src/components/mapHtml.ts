@@ -1,5 +1,12 @@
 import { mapAnnouncement } from "@/components/mapAnnouncement";
-import { COLUMN_CUSHION, FRAME_ROOM, NEARBY_METERS, mapPaddingSource, numericFilterSource } from "@/components/mapPageScript";
+import {
+  LABEL_OVERHANG,
+  MIN_MAP_VIEW,
+  focusPaddingSource,
+  mapPaddingSource,
+  numericFilterSource,
+  separationSource,
+} from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
 import { mapChrome } from "@/components/safeInset";
 
@@ -220,13 +227,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       const MAX_ZOOM = 19;
       const CLUSTER_PX = 54;
       const mapPadding = ${mapPaddingSource};
+      ${focusPaddingSource}
+      ${separationSource}
       const LABEL_FONT = ["Noto Sans Bold"];
       const iconSvgs = ${iconPayload};
       window.__chrome = ${JSON.stringify(mapChrome(0))};
       let pinFocused = false;
-      const frameRoom = ${FRAME_ROOM};
-      const columnCushion = ${COLUMN_CUSHION};
-      const nearbyMeters = ${NEARBY_METERS};
+      const CLOSE_OFFSET = ${LABEL_OVERHANG};
       function applyPadding(pad) {
         map.setPadding(pad);
         const text = "padding-applied top=" + pad.top + " left=" + pad.left + " right=" + pad.right + " bottom=" + pad.bottom;
@@ -237,14 +244,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         return pad;
       }
       function cameraPadding() {
-        let pad = mapPadding(window.__chrome || {});
-        const sheet = window.__chrome && window.__chrome.sheetHeight ? Number(window.__chrome.sheetHeight) : 0;
-        if (sheet > 0) {
-          const size = map.getContainer().getBoundingClientRect();
-          const room = size.height - pad.bottom - frameRoom;
-          const top = room < pad.top ? Math.max(0, Math.round(room)) : pad.top;
-          pad = { top: top, left: pad.left + columnCushion, right: pad.right, bottom: pad.bottom };
-        }
+        const raw = mapPadding(window.__chrome || {});
+        const size = map.getContainer().getBoundingClientRect();
+        const viewport = { width: size.width, height: size.height };
+        const pad = selectedId ? focusPadding(raw, viewport) : clampMapPadding(raw, viewport, ${MIN_MAP_VIEW});
         return applyPadding(pad);
       }
       function noteCamera(reason, options) {
@@ -269,8 +272,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         noteCamera(reason, next);
         map.flyTo(next);
       }
+      function paddingFits(padding) {
+        const size = map.getContainer().getBoundingClientRect();
+        if (!(size.width > 0) || !(size.height > 0)) return true;
+        return padding.left + padding.right < size.width && padding.top + padding.bottom < size.height;
+      }
       function fitCamera(target, options, reason) {
-        cameraPadding();
+        const padding = cameraPadding();
+        if (!paddingFits(padding)) return;
         const next = { duration: 0, linear: true };
         if (options) {
           if (options.maxZoom != null) next.maxZoom = options.maxZoom;
@@ -288,13 +297,128 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
         return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
       }
-      function frameNeighbors(pin) {
-        const box = new maplibregl.LngLatBounds();
-        box.extend([pin.longitude, pin.latitude]);
+      function separationZoom(pin) {
+        let closest = Infinity;
+        const tooClose = overlapMeters(MAX_ZOOM, pin.latitude);
         data.pins.forEach(function (item) {
-          if (metersBetween(pin, item) <= 160) box.extend([item.longitude, item.latitude]);
+          if (item.id === pin.id) return;
+          const meters = metersBetween(pin, item);
+          if (meters <= tooClose) return;
+          if (meters < closest) closest = meters;
         });
-        fitCamera(box, { maxZoom: STREET_ZOOM, duration: 450 }, "see-where");
+        if (!(closest < Infinity)) return STREET_ZOOM;
+        return Math.min(MAX_ZOOM, Math.max(STREET_ZOOM, zoomToSeparate(closest, pin.latitude) + 0.15));
+      }
+      function projectPin(origin, pin, zoom, cx, cy) {
+        const scale = 156543.03392 * Math.cos(origin.latitude * Math.PI / 180) / Math.pow(2, zoom + 1);
+        const north = (pin.latitude - origin.latitude) * 111320;
+        const east = (pin.longitude - origin.longitude) * 111320 * Math.cos(origin.latitude * Math.PI / 180);
+        return { x: cx + east / scale, y: cy - north / scale };
+      }
+      function obstacleRects(size) {
+        const chrome = window.__chrome || {};
+        const titleTop = Number(chrome.titleTop) || 0;
+        const zoomTop = chrome.zoomTop == null ? titleTop : Number(chrome.zoomTop);
+        const rightInset = Number(chrome.rightInset) || 0;
+        const sheet = Number(chrome.sheetHeight) || 0;
+        const gap = 8;
+        const columnLeft = 16;
+        const columnRight = 216;
+        const centerTop = titleTop + 48 + gap;
+        const listTop = centerTop + 96 + gap;
+        const filtersTop = listTop + 56 + gap;
+        const rects = [
+          { left: columnLeft, top: titleTop, right: columnRight, bottom: titleTop + 48 },
+          { left: columnLeft, top: centerTop, right: columnRight, bottom: centerTop + 96 },
+          { left: columnLeft, top: listTop, right: columnRight, bottom: listTop + 56 },
+          { left: columnLeft, top: filtersTop, right: columnRight, bottom: filtersTop + 56 },
+          { left: size.width - rightInset - 48, top: zoomTop, right: size.width - rightInset, bottom: zoomTop + 96 }
+        ];
+        if (sheet > 0) rects.push({ left: 0, top: size.height - sheet, right: size.width, bottom: size.height });
+        return rects;
+      }
+      function hitsObstacle(x, y, rects, margin) {
+        for (let i = 0; i < rects.length; i += 1) {
+          const rect = rects[i];
+          if (x >= rect.left - margin && x <= rect.right + margin && y >= rect.top - margin && y <= rect.bottom + margin) return true;
+        }
+        return false;
+      }
+      function frameIsClear(pin, zoom, cx, cy, size) {
+        const rects = obstacleRects(size);
+        const margin = 26;
+        const points = [];
+        data.pins.forEach(function (item) {
+          if (item.id === pin.id) return;
+          const point = projectPin(pin, item, zoom, cx, cy);
+          point.dist = Math.hypot(point.x - cx, point.y - cy);
+          points.push(point);
+        });
+        const far = [];
+        points.forEach(function (point) {
+          if (point.dist < 60) return;
+          far.push(point);
+        });
+        const parent = far.map(function (_, index) { return index; });
+        function find(index) {
+          if (parent[index] !== index) parent[index] = find(parent[index]);
+          return parent[index];
+        }
+        for (let i = 0; i < far.length; i += 1) {
+          for (let j = i + 1; j < far.length; j += 1) {
+            if (Math.hypot(far[i].x - far[j].x, far[i].y - far[j].y) < 54) parent[find(j)] = find(i);
+          }
+        }
+        const groups = {};
+        far.forEach(function (point, index) {
+          const root = find(index);
+          if (!groups[root]) groups[root] = [];
+          groups[root].push(point);
+        });
+        const sheet = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
+        const cardTop = size.height - sheet;
+        const roots = Object.keys(groups);
+        for (let i = 0; i < roots.length; i += 1) {
+          const group = groups[roots[i]];
+          let x = 0;
+          let y = 0;
+          group.forEach(function (point) { x += point.x; y += point.y; });
+          x /= group.length;
+          y /= group.length;
+          const drawn = x + 24 >= 0 && x - 24 <= size.width && y + 24 >= 0 && y - 24 <= size.height;
+          if (drawn && hitsObstacle(x, y, rects, margin)) return false;
+          if (group.length === 1 && zoom >= LABEL_ZOOM && sheet > 0) {
+            const labelTop = y - 80;
+            const labelBottom = y + 80;
+            const labelLeft = x - 80;
+            const labelRight = x + 80;
+            const labelSeen = labelRight >= 0 && labelLeft <= size.width && labelBottom >= 0 && labelTop <= size.height;
+            if (labelSeen && labelBottom > cardTop && labelTop < size.height) return false;
+          }
+        }
+        if (points.some(function (point) { return point.dist < 60; }) && hitsObstacle(cx + CLOSE_OFFSET, cy - CLOSE_OFFSET, rects, margin)) return false;
+        return true;
+      }
+      function chooseFrameZoom(pin, cx, cy, size) {
+        const want = separationZoom(pin);
+        const steps = [];
+        for (let zoom = want; zoom <= MAX_ZOOM + 0.001; zoom += 0.05) steps.push(Math.min(MAX_ZOOM, Math.round(zoom * 100) / 100));
+        for (let zoom = want - 0.05; zoom >= 14; zoom -= 0.05) steps.push(Math.round(zoom * 100) / 100);
+        for (let i = 0; i < steps.length; i += 1) {
+          if (frameIsClear(pin, steps[i], cx, cy, size)) return steps[i];
+        }
+        return want;
+      }
+      function frameNeighbors(pin) {
+        const pad = cameraPadding();
+        const size = map.getContainer().getBoundingClientRect();
+        const roomX = Math.max(0, size.width - pad.left - pad.right);
+        const roomY = Math.max(0, size.height - pad.top - pad.bottom);
+        const cx = pad.left + roomX / 2;
+        const cy = pad.top + roomY / 2;
+        const zoom = size.width > 0 && size.height > 0 ? chooseFrameZoom(pin, cx, cy, size) : separationZoom(pin);
+        showSelected(pin.id, zoom);
+        easeCamera({ center: [pin.longitude, pin.latitude], zoom: zoom, duration: 450 }, "see-where");
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
@@ -512,6 +636,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           maxzoom: MAX_ZOOM + 1
         });
         map.addSource("nearby", { type: "geojson", data: emptyCollection() });
+        map.addSource("close", { type: "geojson", data: emptyCollection() });
         map.addSource("selected", { type: "geojson", data: emptyCollection() });
         map.addSource("user", { type: "geojson", data: emptyCollection() });
         map.addLayer({
@@ -607,6 +732,33 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           paint: labelPaint
         });
         map.addLayer({
+          id: "close-cluster",
+          type: "circle",
+          source: "close",
+          paint: {
+            "circle-color": "#1E5A85",
+            "circle-radius": 24,
+            "circle-stroke-width": 3,
+            "circle-stroke-color": "#FFFFFF",
+            "circle-translate": [CLOSE_OFFSET, -CLOSE_OFFSET],
+            "circle-translate-anchor": "viewport"
+          }
+        });
+        map.addLayer({
+          id: "close-count",
+          type: "symbol",
+          source: "close",
+          layout: {
+            "text-field": ["to-string", ["get", "count"]],
+            "text-font": LABEL_FONT,
+            "text-size": 20,
+            "text-offset": [CLOSE_OFFSET / 20, -CLOSE_OFFSET / 20],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true
+          },
+          paint: { "text-color": "#FFFFFF" }
+        });
+        map.addLayer({
           id: "user-dot",
           type: "circle",
           source: "user",
@@ -661,7 +813,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         installed = true;
         raiseSelected();
         post({ type: "milestone", name: "sources-added" });
-        ["clusters", "cluster-count", "pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+        ["clusters", "cluster-count", "close-cluster", "close-count", "pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
           map.on("click", layer, function (event) {
             handleTap(event.point);
@@ -686,31 +838,43 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           if (map.getLayer(layer)) map.moveLayer(layer);
         });
       }
-      function splitPins(selected) {
+      function splitPins(selected, zoom) {
         const far = [];
-        const near = [];
+        const close = [];
         const origin = selected ? findPin(selected) : null;
+        const tooClose = origin ? overlapMeters(zoom || MAX_ZOOM, origin.latitude) : 0;
         data.pins.forEach(function (pin) {
           if (origin && pin.id === origin.id) return;
-          if (origin && metersBetween(origin, pin) <= nearbyMeters) near.push(toFeature(pin));
+          if (origin && metersBetween(origin, pin) <= tooClose) close.push(pin);
           else far.push(toFeature(pin));
         });
-        return {
-          far: { type: "FeatureCollection", features: far },
-          near: { type: "FeatureCollection", features: near }
-        };
+        return { far: { type: "FeatureCollection", features: far }, close: close };
       }
-      function showSelected(id) {
+      function showSelected(id, zoom) {
         selectedId = id || null;
         const source = map.getSource("selected");
         const plants = map.getSource("plants");
         const nearby = map.getSource("nearby");
+        const closeSource = map.getSource("close");
         if (!source || !plants) return;
         const pin = selectedId ? findPin(selectedId) : null;
-        const split = splitPins(selectedId);
+        const split = splitPins(selectedId, zoom);
         source.setData(pin ? { type: "FeatureCollection", features: [toFeature(pin)] } : emptyCollection());
         plants.setData(split.far);
-        if (nearby) nearby.setData(split.near);
+        if (nearby) nearby.setData(emptyCollection());
+        if (closeSource) {
+          closeSource.setData(pin && split.close.length ? {
+            type: "FeatureCollection",
+            features: [{
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [pin.longitude, pin.latitude] },
+              properties: {
+                count: split.close.length,
+                ids: split.close.map(function (item) { return item.id; }).join(",")
+              }
+            }]
+          } : emptyCollection());
+        }
         const hide = ["!=", ["get", "id"], selectedId || ""];
         ["pin-body", "pin-icon", "pin-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
@@ -775,6 +939,18 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       function handleTap(point) {
         const now = Date.now();
         if (now - lastTap < 450) return;
+        const closeLayers = ["close-cluster", "close-count"].filter(function (layer) { return map.getLayer(layer); });
+        const closeHits = closeLayers.length ? map.queryRenderedFeatures(point, { layers: closeLayers }) : [];
+        if (closeHits.length) {
+          const rawIds = closeHits[0].properties && closeHits[0].properties.ids;
+          const ids = String(rawIds || "").split(",").filter(Boolean);
+          if (ids.length) {
+            lastTap = now;
+            post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
+            post({ type: "cluster", ids: ids });
+            return;
+          }
+        }
         const clusters = map.queryRenderedFeatures(point, { layers: ["clusters", "cluster-count"] });
         if (clusters.length) {
           lastTap = now;

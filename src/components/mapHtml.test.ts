@@ -77,9 +77,11 @@ describe("map html", () => {
     expect(html).toContain("symbol-sort-key");
     expect(html).toContain("nearby-body");
     expect(html).toContain("moveLayer");
-    expect(html).toContain("frameRoom");
-    expect(html).toContain("columnCushion");
-    expect(html).toContain("nearbyMeters");
+    expect(html).toContain("function clampMapPadding(");
+    expect(html).toContain("function focusPadding(");
+    expect(html).toContain("function overlapMeters(");
+    expect(html).toContain("close-cluster");
+    expect(html).toContain("circle-translate");
     expect(html).toContain('map.on("style.load", rewriteNumericFilters)');
     expect(html).toContain("if (map.isStyleLoaded && map.isStyleLoaded()) rewriteNumericFilters();");
     expect(html).toContain("map.setFilter(layer.id, numericFilter(layer.filter))");
