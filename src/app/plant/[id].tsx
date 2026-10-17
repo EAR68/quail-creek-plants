@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { calloutBody } from "@/components/calloutText";
 import { Disclosure } from "@/components/Disclosure";
 import { FormattedText, openLink } from "@/components/FormattedText";
 import { LookCloserCard } from "@/components/LookCloserCard";
@@ -159,14 +160,15 @@ function PlantBody({ plant }: { plant: PlantView }) {
 function Caution({ summary, level }: { summary: string; level: "danger" | "caution" }) {
   const danger = level === "danger";
   const label = danger ? "⚠️ DANGER" : "⚠️ CAUTION";
+  const body = calloutBody(summary);
   return (
     <View
       accessibilityRole="alert"
-      accessibilityLabel={`${label}. ${summary}`}
+      accessibilityLabel={`${label}. ${body}`}
       style={[styles.caution, danger ? styles.danger : styles.warn]}
     >
       <AppText style={[styles.calloutLabel, danger ? styles.dangerLabel : styles.cautionLabel]}>{label}</AppText>
-      <AppText>{summary}</AppText>
+      <AppText>{body}</AppText>
     </View>
   );
 }

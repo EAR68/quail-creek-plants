@@ -47,7 +47,7 @@ export default function NearMeScreen() {
         onPress={() => setShowFilters((value) => !value)}
         style={styles.filterToggle}
       >
-        <AppText kind="button" color={theme.colors.saguaro} style={styles.link}>
+        <AppText kind="button" color={theme.colors.saguaro}>
           {showFilters ? "Hide filters" : active ? "Filters are on" : "Filter plants"}
         </AppText>
       </Pressable>
@@ -81,8 +81,5 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
-  },
-  link: {
-    textDecorationLine: "underline",
   },
 });

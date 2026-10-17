@@ -32,6 +32,8 @@ describe("map html", () => {
     expect(html).toContain('"text-max-width": 9');
     expect(html).toContain('"text-allow-overlap": overlap');
     expect(html).toContain("text-variable-anchor");
+    expect(html).toContain("icon-text-fit");
+    expect(html).toContain("label-chip");
     expect(html).toContain("clusterMaxZoom: MAX_ZOOM");
     expect(html).toContain("styleimagemissing");
     expect(html).toContain("encodeURIComponent");
@@ -152,7 +154,9 @@ describe("map html", () => {
     expect(nativeHtml).not.toContain("bytecode");
     expect(nativeHtml).not.toContain("native code");
     expect(bytecodeHtml).toContain('"coalesce"');
-    expect(bytecodeHtml).toContain("left: 216");
+    expect(bytecodeHtml).toContain("controlsRight");
+    expect(bytecodeHtml).toContain("label-chip");
+    expect(bytecodeHtml).toContain('["right", "left", "top", "bottom"]');
     expect(bytecodeHtml).toContain("sheetHeight");
     const paddingLine = bytecodeHtml.split("\n").find((line) => line.includes("const mapPadding"));
     expect(paddingLine).toContain("function mapPadding(chrome)");

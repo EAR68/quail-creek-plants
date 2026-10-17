@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native";
 
+import { calloutBody } from "@/components/calloutText";
 import { AppButton, AppText } from "@/components/ui";
 import type { PlantView } from "@/data/types";
 import { theme } from "@/theme/theme";
@@ -16,7 +17,7 @@ export function LookCloserCard({
     <View style={styles.card}>
       <AppText style={styles.eyebrow}>🔍 LOOK CLOSER</AppText>
       <AppText>
-        {plant.commonName}. {prompt}
+        {plant.commonName}. {calloutBody(prompt)}
       </AppText>
       <AppButton
         label="See where"

@@ -30,7 +30,7 @@ export function Disclosure({
           {icon ? `${icon} ` : ""}
           {title}
         </AppText>
-        <AppText kind="body" color={theme.colors.saguaro} style={styles.action}>
+        <AppText kind="body" color={theme.colors.saguaro}>
           {action} {open ? "▲" : "▼"}
         </AppText>
       </Pressable>
@@ -53,9 +53,6 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
-  },
-  action: {
-    textDecorationLine: "underline",
   },
   body: {
     gap: theme.space.md,

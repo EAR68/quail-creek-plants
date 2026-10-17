@@ -1,4 +1,5 @@
 import { compilePageFunction, mapPaddingSource } from "@/components/mapPageScript";
+import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
 import { theme } from "@/theme/theme";
 
 export type MapChrome = {
@@ -66,7 +67,7 @@ export function mapControlRects(
   sheetHeight = 0,
 ): ControlRect[] {
   const columnLeft = 16;
-  const columnWidth = 200;
+  const columnWidth = NORMAL_CONTROLS_RIGHT - columnLeft;
   const titleTop = chrome.titleTop;
   const centerTop = titleTop + TITLE_BLOCK + STACK_GAP;
   const listTop = centerTop + CENTER_BLOCK + STACK_GAP;
@@ -112,6 +113,8 @@ export type MapPaddingChrome = {
   sheetHeight?: number;
   /** Phone text size. 2 means 200%. The plant name on the map grows with it. */
   fontScale?: number;
+  /** Right edge of the control column. Pins stay to the right of this. */
+  controlsRight?: number;
 };
 
 /**

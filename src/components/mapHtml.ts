@@ -11,6 +11,7 @@ import {
 } from "@/components/mapPageScript";
 import { pinIcons } from "@/components/pinIcons";
 import { mapChrome } from "@/components/safeInset";
+import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
 
 export type MapPinInput = {
   id: string;
@@ -326,7 +327,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const rightInset = Number(chrome.rightInset) || 0;
         const sheet = Number(chrome.sheetHeight) || 0;
         const columnLeft = 16;
-        const columnRight = 216;
+        const columnRight = Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT};
         const toolsBottom = Number(chrome.toolsTop) || titleTop + 236;
         const rects = [
           { left: columnLeft, top: titleTop, right: columnRight, bottom: toolsBottom },
@@ -418,6 +419,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const zoom = size.width > 0 && size.height > 0 ? chooseFrameZoom(pin, cx, cy, size, pad) : separationZoom(pin);
         showSelected(pin.id, zoom);
         easeCamera({ center: [pin.longitude, pin.latitude], zoom: zoom, duration: 450 }, "see-where");
+        aimSelectedLabel();
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
@@ -592,6 +594,79 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           /* A missing sprite must not stop the style from painting. */
         }
       });
+      function addLabelChip() {
+        const canvas = document.createElement("canvas");
+        const ratio = 2;
+        const size = 48;
+        canvas.width = size * ratio;
+        canvas.height = size * ratio;
+        const g = canvas.getContext("2d");
+        if (!g) return;
+        const radius = 12 * ratio;
+        const inset = ratio;
+        const x = inset;
+        const y = inset;
+        const w = canvas.width - inset * 2;
+        const h = canvas.height - inset * 2;
+        g.beginPath();
+        g.moveTo(x + radius, y);
+        g.arcTo(x + w, y, x + w, y + h, radius);
+        g.arcTo(x + w, y + h, x, y + h, radius);
+        g.arcTo(x, y + h, x, y, radius);
+        g.arcTo(x, y, x + w, y, radius);
+        g.closePath();
+        g.fillStyle = "#FFFFFF";
+        g.strokeStyle = "#EADBC2";
+        g.lineWidth = 2 * ratio;
+        g.fill();
+        g.stroke();
+        const image = g.getImageData(0, 0, canvas.width, canvas.height);
+        if (!map.hasImage("label-chip")) {
+          map.addImage("label-chip", image, {
+            pixelRatio: ratio,
+            stretchX: [[24, 72]],
+            stretchY: [[24, 72]],
+            content: [16, 16, 80, 80]
+          });
+        }
+      }
+      function selectedLabelLayout() {
+        return {
+          "text-field": ["get", "name"],
+          "text-font": LABEL_FONT,
+          "text-size": 16,
+          "text-max-width": 9,
+          "text-line-height": 1.15,
+          "text-variable-anchor": ["right", "left", "top", "bottom"],
+          "text-radial-offset": 1.35,
+          "text-justify": "auto",
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+          "icon-image": "label-chip",
+          "icon-text-fit": "both",
+          "icon-text-fit-padding": [6, 10, 6, 10],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+          "symbol-sort-key": 1000
+        };
+      }
+      function aimSelectedLabel() {
+        if (!selectedId || !map.getLayer("selected-label")) return;
+        const pin = findPin(selectedId);
+        if (!pin) return;
+        const point = map.project([pin.longitude, pin.latitude]);
+        const size = map.getContainer().getBoundingClientRect();
+        const chip = 160;
+        const margin = 24;
+        const roomRight = size.width - point.x;
+        const roomLeft = point.x;
+        const preferLeft = roomRight < chip + margin && roomLeft > roomRight;
+        map.setLayoutProperty(
+          "selected-label",
+          "text-variable-anchor",
+          preferLeft ? ["right", "left", "top", "bottom"] : ["left", "right", "top", "bottom"]
+        );
+      }
       function labelLayout(overlap, sortKey) {
         const layout = {
           "text-field": ["get", "name"],
@@ -842,12 +917,16 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             }
           });
         }
+        addLabelChip();
         map.addLayer({
           id: "selected-label",
           type: "symbol",
           source: "selected",
-          layout: labelLayout(true, 1000),
-          paint: labelPaint
+          layout: selectedLabelLayout(),
+          paint: {
+            "text-color": "#1F1A17",
+            "text-halo-width": 0
+          }
         });
         installed = true;
         raiseSelected();
@@ -1129,6 +1208,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           finishSetup();
         });
       }
+      map.on("moveend", aimSelectedLabel);
       map.on("load", function () {
         markLoaded("load");
         announce();

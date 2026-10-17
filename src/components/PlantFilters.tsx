@@ -229,7 +229,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
   },
   moreText: {
-    textDecorationLine: "underline",
+    textAlign: "center",
   },
   clear: {
     minHeight: theme.size.minTap,

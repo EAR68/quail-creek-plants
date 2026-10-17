@@ -1,3 +1,5 @@
+import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
+
 /**
  * JavaScript that runs inside the map WebView.
  * Hermes replaces Function.prototype.toString() with `function name() { [bytecode] }`,
@@ -35,6 +37,13 @@ export const LABEL_HALO = 4;
 export const LABEL_HEIGHT = Math.ceil(LABEL_TEXT_SIZE * LABEL_LINE_HEIGHT * LABEL_LINE_COUNT + LABEL_HALO);
 /** Gap between the label and the plant card. */
 export const CARD_MARGIN = 16;
+/** Selected name chip stays this far from the screen edge and from controls. */
+export const CHIP_EDGE_MARGIN = 24;
+/**
+ * How far the selected name chip reaches from the pin center when it sits
+ * beside the pin: the radial offset, a full 9em line, and the chip padding.
+ */
+export const SELECTED_CHIP_REACH = Math.ceil(1.35 * 24 + LABEL_TEXT_SIZE * 9 + 20);
 /**
  * Half of the widest label. The name is centered on the pin, so the camera
  * has to keep the pin this far from the control column.
@@ -59,13 +68,14 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var cardMargin = ${CARD_MARGIN};
   var gap = 8;
   var zoomStack = 96;
+  var controlsRight = Math.max(0, Math.round(Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT}));
   var belowControls = toolsTop + pinRadius + gap;
   var belowZoom = zoomTop + zoomStack + pinRadius + gap;
   var tabClearance = 72 + pinRadius + gap;
   var aboveCard = sheetHeight + selectedPinRadius + labelHeight + cardMargin;
   return {
     top: Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
-    left: 216,
+    left: controlsRight,
     right: rightInset + 48 + pinRadius + gap,
     bottom: sheetHeight > 0 ? Math.max(tabClearance, aboveCard) : tabClearance
   };
@@ -119,33 +129,23 @@ export const clampMapPaddingSource = `function clampMapPadding(pad, viewport, mi
 }`;
 
 /**
- * Focused camera padding. The label hangs half its width past the pin, and
- * the insets still have to fit inside the map.
+ * Focused camera padding. The pin stays to the right of the controls, and
+ * 24px from the right edge. The name chip hangs to the left of the pin,
+ * into the open map below the buttons.
  */
 export const focusPaddingSource = `${clampMapPaddingSource}
 function focusPadding(pad, viewport) {
-  var overhang = ${LABEL_OVERHANG};
+  var margin = ${CHIP_EDGE_MARGIN};
+  var pinClear = ${SELECTED_PIN_RADIUS};
   var room = ${MIN_MAP_VIEW};
   var baseLeft = Math.max(0, Number(pad && pad.left) || 0);
   var baseRight = Math.max(0, Number(pad && pad.right) || 0);
-  var grown = {
+  return clampMapPadding({
     top: pad && pad.top,
-    right: baseRight + overhang,
+    right: Math.max(baseRight, margin + pinClear),
     bottom: pad && pad.bottom,
-    left: baseLeft + overhang
-  };
-  var fitted = clampMapPadding(grown, viewport, room);
-  var width = Math.max(0, Number(viewport && viewport.width) || 0);
-  var minLeft = baseLeft + overhang;
-  if (minLeft + baseRight + room <= width) {
-    fitted = clampMapPadding({
-      top: fitted.top,
-      right: baseRight,
-      bottom: fitted.bottom,
-      left: minLeft
-    }, viewport, room);
-  }
-  return fitted;
+    left: Math.max(baseLeft, margin)
+  }, viewport, room);
 }`;
 
 export function compilePageFunction<T>(source: string, name: string): T {

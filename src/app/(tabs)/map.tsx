@@ -24,6 +24,7 @@ import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
 import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardMaxHeight, plantCardScrollMax } from "@/components/plantCard";
 import { PIN_RADIUS, plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome } from "@/components/safeInset";
+import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
 export default function MapScreen() {
@@ -57,11 +58,13 @@ export default function MapScreen() {
   const [mapAvailable, setMapAvailable] = useState(true);
   const [areaHeight, setAreaHeight] = useState(0);
   const [stackBottom, setStackBottom] = useState(0);
+  const [controlsRight, setControlsRight] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
   const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   const fontScale = PixelRatio.getFontScale();
+  const tools = toolRowLayout(fontScale);
   const cardCap =
     areaHeight > 0
       ? plantCardMaxHeight(areaHeight, {
@@ -90,8 +93,14 @@ export default function MapScreen() {
       }),
     );
     const toolsTop = stackBottom > base.titleTop ? stackBottom + 8 : base.toolsTop;
-    return { ...base, toolsTop, sheetHeight: sheetCover, fontScale };
-  }, [fontScale, insets.top, sheetCover, stackBottom]);
+    return {
+      ...base,
+      toolsTop,
+      sheetHeight: sheetCover,
+      fontScale,
+      controlsRight: controlsRight || NORMAL_CONTROLS_RIGHT,
+    };
+  }, [controlsRight, fontScale, insets.top, sheetCover, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
     fontScale: PixelRatio.getFontScale(),
@@ -151,6 +160,8 @@ export default function MapScreen() {
   function onControlsLayout(event: LayoutChangeEvent) {
     const next = Math.round(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
     setStackBottom((current) => (current === next ? current : next));
+    const edge = Math.round(event.nativeEvent.layout.x + event.nativeEvent.layout.width);
+    setControlsRight((current) => (current === edge ? current : edge));
   }
 
   function onSheetLayout(event: LayoutChangeEvent) {
@@ -226,7 +237,7 @@ export default function MapScreen() {
       )}
       {mapAvailable ? (
       <View
-        style={[styles.controls, { top: chrome.titleTop }]}
+        style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth }]}
         pointerEvents="box-none"
         onLayout={onControlsLayout}
       >
@@ -256,9 +267,16 @@ export default function MapScreen() {
             accessibilityState={{ expanded: showList }}
             aria-expanded={showList}
             onPress={() => setShowList((value) => !value)}
-            style={styles.tool}
+            style={[
+              styles.tool,
+              {
+                minWidth: toolButtonWidth(showList ? "Hide list" : "Show list", fontScale),
+                flexBasis: tools.stacked ? "100%" : 0,
+                flexShrink: tools.stacked ? 1 : 0,
+              },
+            ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+            <AppText kind="button" color={theme.colors.saguaro}>
               {showList ? "Hide list" : "Show list"}
             </AppText>
           </Pressable>
@@ -266,9 +284,16 @@ export default function MapScreen() {
             accessibilityRole="button"
             accessibilityLabel={active ? "Filters on" : "Filters"}
             onPress={() => setShowFilters((value) => !value)}
-            style={styles.tool}
+            style={[
+              styles.tool,
+              {
+                minWidth: toolButtonWidth(active ? "Filters on" : "Filters", fontScale),
+                flexBasis: tools.stacked ? "100%" : 0,
+                flexShrink: tools.stacked ? 1 : 0,
+              },
+            ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+            <AppText kind="button" color={theme.colors.saguaro}>
               {active ? "Filters on" : "Filters"}
             </AppText>
           </Pressable>
@@ -379,7 +404,7 @@ export default function MapScreen() {
               }}
               style={styles.sheetAction}
             >
-              <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
+              <AppText kind="button" color={theme.colors.saguaro}>
                 ▼ Collapse
               </AppText>
             </Pressable>
@@ -470,7 +495,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 12,
     left: 16,
-    width: 200,
     gap: theme.space.sm,
     alignItems: "stretch",
   },
@@ -480,6 +504,7 @@ const styles = StyleSheet.create({
     gap: theme.space.sm,
   },
   titleChip: {
+    alignSelf: "flex-start",
     backgroundColor: theme.colors.sand,
     borderRadius: theme.radius.md,
     paddingHorizontal: theme.space.sm,
@@ -546,13 +571,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.md,
-    paddingHorizontal: theme.space.sm,
+    paddingHorizontal: 4,
     flexGrow: 1,
-    flexBasis: 90,
+    flexBasis: 0,
     flexShrink: 1,
-  },
-  toolText: {
-    textDecorationLine: "underline",
   },
   panel: {
     position: "absolute",

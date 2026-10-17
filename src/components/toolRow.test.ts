@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import { toolButtonWidth, toolLabelWidth, toolRowLayout } from "@/components/toolRow";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+describe("map tool row", () => {
+  it("fits Show list and Filters on one row at normal text on a 390px screen", () => {
+    const row = toolRowLayout(1, 390);
+    expect(row.stacked).toBe(false);
+    expect(row.minHeight).toBeGreaterThanOrEqual(48);
+    expect(row.fits).toBe(true);
+    expect(row.panelWidth).toBeGreaterThanOrEqual(
+      toolButtonWidth("Show list", 1) + row.gap + toolButtonWidth("Filters on", 1),
+    );
+    expect(toolLabelWidth("Show list", 1)).toBeLessThanOrEqual(toolButtonWidth("Show list", 1) - 8);
+    const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
+    expect(source).toContain("toolRowLayout");
+    expect(source).toContain('alignSelf: "flex-start"');
+    expect(source).not.toContain("width: 200");
+  });
+
+  it("may wrap to two rows at large text without breaking a label", () => {
+    const row = toolRowLayout(2, 390);
+    expect(row.stacked).toBe(true);
+    expect(row.fits).toBe(true);
+    expect(row.minHeight).toBeGreaterThanOrEqual(48);
+    expect(row.panelWidth).toBeGreaterThanOrEqual(toolButtonWidth("Filters on", 2));
+    for (const label of ["Show list", "Hide list", "Filters", "Filters on"]) {
+      expect(toolLabelWidth(label, 2)).toBeLessThanOrEqual(row.panelWidth - 8);
+    }
+  });
+});
+
+describe("outlined buttons", () => {
+  it("does not underline bordered buttons, and keeps the underline on View", () => {
+    const map = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
+    const filters = readFileSync(join(here, "PlantFilters.tsx"), "utf8");
+    const nearMe = readFileSync(join(here, "../app/(tabs)/index.tsx"), "utf8");
+    const row = readFileSync(join(here, "PlantRow.tsx"), "utf8");
+    expect(map).not.toContain('textDecorationLine: "underline"');
+    expect(filters).not.toContain('textDecorationLine: "underline"');
+    expect(nearMe).not.toContain('textDecorationLine: "underline"');
+    expect(row).toContain('textDecorationLine: "underline"');
+  });
+});

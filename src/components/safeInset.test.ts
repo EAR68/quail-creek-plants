@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { CARD_MARGIN, LABEL_HEIGHT, PIN_RADIUS, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome, mapControlRects, mapPadding } from "@/components/safeInset";
+import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
 
 describe("map safe area", () => {
   it("places the title and zoom controls below the status bar", () => {
@@ -17,7 +18,7 @@ describe("map safe area", () => {
     const pad = mapPadding(chrome);
     expect(pad.top).toBe(chrome.toolsTop + PIN_RADIUS + 8);
     expect(pad.top).toBeGreaterThan(chrome.zoomTop + 96);
-    expect(pad.left).toBe(216);
+    expect(pad.left).toBe(NORMAL_CONTROLS_RIGHT);
     expect(pad.right).toBe(chrome.rightInset + 48 + PIN_RADIUS + 8);
     expect(pad.bottom).toBe(72 + PIN_RADIUS + 8);
   });

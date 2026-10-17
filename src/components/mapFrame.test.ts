@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  LABEL_OVERHANG,
+  CHIP_EDGE_MARGIN,
   MIN_MAP_VIEW,
+  SELECTED_CHIP_REACH,
+  SELECTED_PIN_RADIUS,
   clampMapPadding,
   closeNeighborPlan,
   clusterFullyInView,
@@ -15,6 +17,7 @@ import {
   plantCountPhrase,
   zoomToSeparate,
 } from "@/components/mapPageScript";
+import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
 import { SHEET_ACTION_GAP } from "@/components/plantCard";
 import { mapChrome, mapPadding } from "@/components/safeInset";
 
@@ -29,12 +32,16 @@ describe("focused pin framing", () => {
     expect(zoomToSeparate(12.3, latitude)).toBeLessThanOrEqual(19);
   });
 
-  it("includes the label width in the focused camera padding", () => {
-    const fitted = focusPadding(mapPadding(mapChrome(0)), { width: 390, height: 844 });
-    const center = (fitted.left + (390 - fitted.right)) / 2;
-    expect(fitted.left + fitted.right).toBeLessThanOrEqual(390 - MIN_MAP_VIEW);
-    expect(fitted.top + fitted.bottom).toBeLessThanOrEqual(844 - MIN_MAP_VIEW);
-    expect(center - LABEL_OVERHANG).toBeGreaterThanOrEqual(216);
+  it("keeps the selected pin clear of the controls and its name chip on screen", () => {
+    const width = 390;
+    const height = 844;
+    const fitted = focusPadding(mapPadding(mapChrome(0)), { width, height });
+    const pinX = (fitted.left + (width - fitted.right)) / 2;
+    expect(fitted.left + fitted.right).toBeLessThanOrEqual(width - MIN_MAP_VIEW);
+    expect(fitted.top + fitted.bottom).toBeLessThanOrEqual(height - MIN_MAP_VIEW);
+    expect(fitted.left).toBeGreaterThanOrEqual(NORMAL_CONTROLS_RIGHT);
+    expect(pinX + SELECTED_PIN_RADIUS).toBeLessThanOrEqual(width - CHIP_EDGE_MARGIN);
+    expect(pinX - SELECTED_CHIP_REACH).toBeGreaterThanOrEqual(CHIP_EDGE_MARGIN);
   });
 
   it("scales padding down so it always leaves a usable map", () => {
