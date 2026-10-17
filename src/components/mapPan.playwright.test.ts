@@ -505,4 +505,175 @@ describe("map pins stay on the ground", () => {
     expect(counts).toContain(3);
     expect(clusterWarnings.filter((text) => text.includes("could not be loaded"))).toEqual([]);
   }, 40000);
+
+  it("zooms in when a tapped cluster can split", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const clusterPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    await clusterPage.goto(url, { waitUntil: "load" });
+    await clusterPage.waitForFunction(
+      () => {
+        const map = (window as unknown as { __qcMap?: { loaded: () => boolean; getLayer: (id: string) => unknown } }).__qcMap;
+        return Boolean(map && map.loaded() && map.getLayer("clusters"));
+      },
+      undefined,
+      { timeout: 30000 },
+    );
+    const spot = await clusterPage.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: {
+          getZoom: () => number;
+          once: (event: string, fn: () => void) => void;
+          jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
+          project: (lngLat: [number, number]) => { x: number; y: number };
+          getCanvas: () => { getBoundingClientRect: () => { left: number; top: number } };
+          queryRenderedFeatures: (options: { layers: string[] }) => {
+            properties?: { point_count?: number };
+            geometry?: { coordinates?: [number, number] };
+          }[];
+        };
+      }).__qcMap;
+      return new Promise<{ zoom: number; x: number; y: number; count: number }>((resolve) => {
+        map.once("idle", () => {
+          const feature = map.queryRenderedFeatures({ layers: ["clusters"] })[0];
+          const coords = feature?.geometry?.coordinates;
+          if (!coords) {
+            resolve({ zoom: map.getZoom(), x: 0, y: 0, count: 0 });
+            return;
+          }
+          const point = map.project(coords);
+          const box = map.getCanvas().getBoundingClientRect();
+          resolve({
+            zoom: map.getZoom(),
+            x: box.left + point.x,
+            y: box.top + point.y,
+            count: Number(feature.properties?.point_count || 0),
+          });
+        });
+        map.jumpTo({ center: [-110.943, 31.8937], zoom: 12 });
+      });
+    });
+    expect(spot.count).toBeGreaterThan(1);
+    const zoomed = clusterPage.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: {
+          getZoom: () => number;
+          on: (event: string, fn: () => void) => void;
+          off: (event: string, fn: () => void) => void;
+        };
+      }).__qcMap;
+      const start = map.getZoom();
+      return new Promise<number>((resolve) => {
+        const timer = setTimeout(() => resolve(map.getZoom()), 5000);
+        const done = () => {
+          if (map.getZoom() <= start + 0.4) return;
+          map.off("moveend", done);
+          clearTimeout(timer);
+          resolve(map.getZoom());
+        };
+        map.on("moveend", done);
+      });
+    });
+    await clusterPage.mouse.click(spot.x, spot.y);
+    const next = await zoomed;
+    const log = await clusterPage.evaluate(() => (window as unknown as { __qcLog?: string }).__qcLog || "");
+    await clusterPage.screenshot({ path: join(shots, "map-gl-cluster-zoom.png") });
+    keepShot("map-gl-cluster-zoom.png");
+    await clusterPage.close();
+    expect(log).not.toMatch(/is not a function|cluster/);
+    expect(next).toBeGreaterThan(spot.zoom + 0.4);
+  }, 40000);
+
+  it("opens the plant list when a tapped cluster cannot split", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const clusterPage = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    await clusterPage.goto(`${url}colocated`, { waitUntil: "load" });
+    await clusterPage.waitForFunction(
+      () => {
+        const map = (window as unknown as { __qcMap?: { loaded: () => boolean; getLayer: (id: string) => unknown } }).__qcMap;
+        return Boolean(map && map.loaded() && map.getLayer("cluster-count"));
+      },
+      undefined,
+      { timeout: 30000 },
+    );
+    const spot = await clusterPage.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: {
+          getZoom: () => number;
+          once: (event: string, fn: () => void) => void;
+          jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
+          project: (lngLat: [number, number]) => { x: number; y: number };
+          getCanvas: () => { getBoundingClientRect: () => { left: number; top: number } };
+          queryRenderedFeatures: (options: { layers: string[] }) => {
+            properties?: { point_count?: number };
+            geometry?: { coordinates?: [number, number] };
+          }[];
+        };
+      }).__qcMap;
+      return new Promise<{ zoom: number; x: number; y: number; count: number }>((resolve) => {
+        map.once("idle", () => {
+          const feature = map.queryRenderedFeatures({ layers: ["clusters"] })[0];
+          const coords = feature?.geometry?.coordinates;
+          if (!coords) {
+            resolve({ zoom: map.getZoom(), x: 0, y: 0, count: 0 });
+            return;
+          }
+          const point = map.project(coords);
+          const box = map.getCanvas().getBoundingClientRect();
+          resolve({
+            zoom: map.getZoom(),
+            x: box.left + point.x,
+            y: box.top + point.y,
+            count: Number(feature.properties?.point_count || 0),
+          });
+        });
+        map.jumpTo({ center: [-110.943, 31.8936], zoom: 19 });
+      });
+    });
+    expect(spot.count).toBe(3);
+    await clusterPage.evaluate(() => {
+      const win = window as unknown as { __clusterMessage?: { type?: string; ids?: string[] } | null };
+      win.__clusterMessage = null;
+      window.addEventListener("message", (event) => {
+        const raw = typeof event.data === "string" ? event.data : "";
+        if (!raw) return;
+        try {
+          const data = JSON.parse(raw) as { type?: string; ids?: string[] };
+          if (data.type === "cluster") win.__clusterMessage = data;
+        } catch {
+          // Other page messages are not the plant list.
+        }
+      });
+    });
+    await clusterPage.mouse.click(spot.x, spot.y);
+    await clusterPage.waitForFunction(
+      () => Boolean((window as unknown as { __clusterMessage?: unknown }).__clusterMessage),
+      undefined,
+      { timeout: 5000 },
+    );
+    const opened = await clusterPage.evaluate(() => {
+      const win = window as unknown as {
+        __clusterMessage?: { type?: string; ids?: string[] };
+        __qcMap: { getZoom: () => number };
+        __qcLog?: string;
+      };
+      return {
+        message: win.__clusterMessage,
+        zoom: win.__qcMap.getZoom(),
+        log: win.__qcLog || "",
+      };
+    });
+    await clusterPage.screenshot({ path: join(shots, "map-gl-cluster-list.png") });
+    keepShot("map-gl-cluster-list.png");
+    await clusterPage.close();
+    expect(opened.log).toBe("");
+    expect(opened.zoom).toBeCloseTo(spot.zoom, 1);
+    expect(opened.message?.type).toBe("cluster");
+    expect([...(opened.message?.ids || [])].sort()).toEqual(["lantana", "red-bird", "yucca"]);
+  }, 40000);
 });

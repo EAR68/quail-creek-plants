@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { clusterTapPlan } from "@/components/clusterTap";
 
 describe("cluster tap", () => {
+  // These cases only decide zoom versus list from pixel distances.
+  // They never call MapLibre. A tap also has to await getClusterLeaves
+  // and getClusterExpansionZoom, which is covered in the map browser test.
   it("zooms when a closer zoom can separate the pins", () => {
     const plan = clusterTapPlan({
       zoom: 15,

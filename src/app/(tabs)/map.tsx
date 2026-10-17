@@ -161,6 +161,8 @@ export default function MapScreen() {
               : "Show list of plants on the map. Lists every plant so you can hear each one."
           }
           accessibilityHint="Lists every plant. This is how a screen reader reaches each plant."
+          accessibilityState={{ expanded: showList }}
+          aria-expanded={showList}
           onPress={() => setShowList((value) => !value)}
           style={styles.tool}
         >

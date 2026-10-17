@@ -4,9 +4,8 @@
  * used 17). Every other type step is that file's size times 18/17, rounded.
  * Change this file to restyle the app. Screens use these tokens.
  *
- * Do not set allowFontScaling to false. Tab labels stay on one line
- * (numberOfLines 1, adjustsFontSizeToFit, maxFontSizeMultiplier 1) so a
- * large font never splits Browse or Favorites inside a word.
+ * Do not set allowFontScaling to false. Tab labels wrap to two lines.
+ * On a phone they also shrink to fit. A word is never split.
  * Other text should scale with the phone.
  */
 

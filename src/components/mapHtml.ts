@@ -1,5 +1,4 @@
 import { mapAnnouncement } from "@/components/mapAnnouncement";
-import { clusterTapPlan } from "@/components/clusterTap";
 import { numericFilter } from "@/components/numericFilter";
 import { pinIcons } from "@/components/pinIcons";
 import { mapChrome, mapPadding } from "@/components/safeInset";
@@ -135,7 +134,6 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       const STREET_ZOOM = 17;
       const MAX_ZOOM = 19;
       const CLUSTER_PX = 54;
-      const clusterTapPlan = ${clusterTapPlan.toString()};
       const mapPadding = ${mapPadding.toString()};
       const LABEL_FONT = ["Noto Sans Bold"];
       const iconSvgs = ${iconPayload};
@@ -252,45 +250,17 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
         return iconsReady;
       }
-      function standInIcon(id) {
+      function clearIcon() {
         const canvas = document.createElement("canvas");
-        canvas.width = 24;
-        canvas.height = 24;
-        const g = canvas.getContext("2d");
-        const name = String(id || "");
-        g.lineWidth = 2;
-        g.strokeStyle = "#1F1A17";
-        if (name.indexOf("road") === 0) {
-          g.fillStyle = "#FFFFFF";
-          g.fillRect(3, 5, 18, 14);
-          g.strokeRect(3, 5, 18, 14);
-        } else if (name.indexOf("swim") !== -1) {
-          g.fillStyle = "#7EC8E3";
-          g.fillRect(3, 6, 18, 12);
-          g.strokeRect(3, 6, 18, 12);
-        } else if (name.indexOf("gate") !== -1) {
-          g.fillStyle = "#C4B49A";
-          g.fillRect(4, 8, 16, 10);
-          g.strokeRect(4, 8, 16, 10);
-          g.beginPath();
-          g.moveTo(4, 8);
-          g.lineTo(12, 3);
-          g.lineTo(20, 8);
-          g.stroke();
-        } else {
-          g.fillStyle = "#F4E7CF";
-          g.beginPath();
-          g.arc(12, 12, 7, 0, Math.PI * 2);
-          g.fill();
-          g.stroke();
-        }
-        return g.getImageData(0, 0, 24, 24);
+        canvas.width = 1;
+        canvas.height = 1;
+        return canvas.getContext("2d").getImageData(0, 0, 1, 1);
       }
       map.on("styleimagemissing", function (event) {
         const id = event && event.id;
         if (!id || id === "leaf" || id === "cactus" || id === "flower" || map.hasImage(id)) return;
         try {
-          map.addImage(id, standInIcon(id), { pixelRatio: 2 });
+          map.addImage(id, clearIcon());
         } catch (err) {
           /* Another tile asked for the same sprite during this frame. */
         }
@@ -473,55 +443,40 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       function openCluster(feature) {
         const source = map.getSource("plants");
-        const clusterId = feature.properties && feature.properties.cluster_id;
-        if (!source || clusterId == null || !source.getClusterLeaves) return;
-        source.getClusterLeaves(clusterId, 100, 0, function (err, leaves) {
-          if (err || !leaves) {
-            report(err && err.message ? err.message : "cluster");
+        const rawId = feature.properties && feature.properties.cluster_id;
+        const clusterId = typeof rawId === "string" ? Number(rawId) : rawId;
+        if (!source || clusterId == null || !source.getClusterLeaves || !source.getClusterExpansionZoom) return;
+        // MapLibre 5 returns a Promise. A callback is ignored, so the tap did nothing.
+        Promise.all([
+          source.getClusterLeaves(clusterId, 100, 0),
+          source.getClusterExpansionZoom(clusterId)
+        ]).then(function (result) {
+          const leaves = result[0];
+          const expansionZoom = Number(result[1]);
+          if (!leaves || !leaves.length || !Number.isFinite(expansionZoom)) {
+            report("cluster");
             return;
           }
-          const points = leaves.map(function (leaf) {
-            const coords = leaf.geometry.coordinates;
-            const projected = map.project(coords);
-            return {
-              id: leaf.properties && leaf.properties.id,
-              x: projected.x,
-              y: projected.y
-            };
+          const ids = [];
+          leaves.forEach(function (leaf) {
+            const id = leaf.properties && leaf.properties.id;
+            if (id && ids.indexOf(id) < 0) ids.push(id);
           });
-          let closest = Infinity;
-          let farthest = 0;
-          for (let i = 0; i < points.length; i++) {
-            for (let j = i + 1; j < points.length; j++) {
-              const dx = points[i].x - points[j].x;
-              const dy = points[i].y - points[j].y;
-              const dist = Math.sqrt(dx * dx + dy * dy);
-              if (dist < closest) closest = dist;
-              if (dist > farthest) farthest = dist;
-            }
-          }
-          const plan = points.length < 2 ? { action: "list" } : clusterTapPlan({
-            zoom: map.getZoom(),
-            maxZoom: map.getMaxZoom(),
-            streetZoom: STREET_ZOOM,
-            closestPx: closest,
-            farthestPx: farthest,
-            clusterPx: CLUSTER_PX
-          });
-          if (!plan || plan.action === "list") {
-            const ids = [];
-            points.forEach(function (point) {
-              if (point.id && ids.indexOf(point.id) < 0) ids.push(point.id);
-            });
+          const current = map.getZoom();
+          const maxZoom = map.getMaxZoom();
+          const canSplit = expansionZoom > current + 0.05 && expansionZoom <= maxZoom + 0.01;
+          if (!canSplit) {
             post({ type: "cluster", ids: ids });
             return;
           }
           const center = feature.geometry && feature.geometry.coordinates;
           map.easeTo({
             center: center,
-            zoom: plan.zoom,
+            zoom: Math.min(expansionZoom, maxZoom),
             duration: 450
           });
+        }).catch(function (err) {
+          report(err && err.message ? err.message : err);
         });
       }
       let lastTap = 0;
