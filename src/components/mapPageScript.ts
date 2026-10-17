@@ -69,8 +69,9 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var edge = ${CHIP_EDGE_MARGIN};
   var zoomStack = 96;
   var controlsRight = Math.max(0, Math.round(Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT}));
-  var chipHeight = labelHeight + 12;
-  var reach = Math.max(selectedPinRadius, Math.ceil(chipHeight / 2 + 8));
+  var textSize = ${LABEL_TEXT_SIZE} * fontScale;
+  var drop = (1.35 * 24 - 7) * textSize / 24;
+  var reach = Math.max(selectedPinRadius, Math.ceil(drop + labelHeight));
   var focused = sheetHeight > 0;
   var belowControls = toolsTop + (focused ? reach + edge : pinRadius + gap);
   var belowZoom = zoomTop + zoomStack + pinRadius + gap;
@@ -294,7 +295,7 @@ export const selectedChipAnchor = compilePageFunction<
  * the controls and the card. When it does not fit beside the centered pin,
  * the pin slides up or sideways so the chip can hang below it or to one side.
  */
-export const focusedPinPlacementSource = `function focusedPinPlacement(pinX, pinY, chipWidth, chipHeight, textSize, width, height, controlsBottom, controlsRight, cardTop, margin, bounds) {
+export const focusedPinPlacementSource = `function focusedPinPlacement(pinX, pinY, chipWidth, chipHeight, textSize, width, height, controlsBottom, controlsRight, cardTop, margin, bounds, neighbors) {
   var edge = margin == null ? ${CHIP_EDGE_MARGIN} : margin;
   var w = Math.max(0, Number(chipWidth) || 0);
   var h = Math.max(0, Number(chipHeight) || 0);
@@ -335,6 +336,19 @@ export const focusedPinPlacementSource = `function focusedPinPlacement(pinX, pin
     else { left = ax - w; top = ay - h / 2; }
     return { left: left, top: top, right: left + w, bottom: top + h };
   }
+  function hitsNeighbor(box, x, y) {
+    if (!neighbors || !neighbors.length) return false;
+    var i;
+    for (i = 0; i < neighbors.length; i += 1) {
+      var n = neighbors[i];
+      var nx = x + (Number(n.dx) || 0);
+      var ny = y + (Number(n.dy) || 0);
+      var nr = Number(n.r) || 24;
+      if (Math.hypot(nx - x, ny - y) < nr + 36) return true;
+      if (nx >= box.left - nr && nx <= box.right + nr && ny >= box.top - nr && ny <= box.bottom + nr) return true;
+    }
+    return false;
+  }
   function fits(anchor, x, y) {
     if (!(maxX >= minX) || !(maxY >= minY)) return false;
     if (x < minX || x > maxX || y < minY || y > maxY) return false;
@@ -343,7 +357,7 @@ export const focusedPinPlacementSource = `function focusedPinPlacement(pinX, pin
     if (box.top < edge || box.bottom > card - edge) return false;
     var over = box.left < controlsX && box.right > edge && box.top < controlsY && box.bottom > 0;
     var tight = box.top < controlsY + edge && box.left < controlsX;
-    return !over && !tight;
+    return !over && !tight && !hitsNeighbor(box, x, y);
   }
   var order = ["left", "right", "top", "bottom"];
   var px = Number(pinX) || 0;
@@ -387,6 +401,7 @@ export const focusedPinPlacement = compilePageFunction<
     cardTop: number,
     margin?: number,
     bounds?: { minX?: number; maxX?: number; minY?: number; maxY?: number } | null,
+    neighbors?: { dx: number; dy: number; r?: number }[] | null,
   ) => { x: number; y: number; anchor: string } | null
 >(focusedPinPlacementSource, "focusedPinPlacement");
 

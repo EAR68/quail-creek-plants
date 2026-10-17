@@ -36,6 +36,9 @@ describe("plant search", () => {
     expect(ids("curly")).toEqual([]);
     expect(ids("ant")).toEqual([]);
     expect(ids("ell")).toEqual([]);
+    expect(ids("apps")).toEqual([]);
+    expect(ids("candles")).toEqual([]);
+    expect(ids("comes")).toEqual([]);
   });
 
   it("does not match notes, glosses, or words inside a name", () => {
@@ -115,7 +118,7 @@ describe("plant search", () => {
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
-    expect(noise).toHaveLength(85);
+    expect(noise).toHaveLength(88);
     // Synonyms inside the scientific name, or a trailing s/es on a real name word.
     const named: Record<string, string[]> = {
       alata: ["tecoma-orange-jubilee"],

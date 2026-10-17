@@ -49,4 +49,18 @@ describe("map label box", () => {
     const place = focusedPinPlacement(200, 400, 80, 40, 16, 390, 800, 180, 120, 600, 24);
     expect(place).toEqual({ x: 200, y: 400, anchor: "left" });
   });
+
+  it("flips the chip off a neighbor pin", () => {
+    const blocked = focusedPinPlacement(200, 400, 80, 40, 16, 390, 800, 180, 120, 600, 24, null, [
+      { dx: 70, dy: 0, r: 24 },
+    ]);
+    expect(blocked).toBeTruthy();
+    expect(blocked?.anchor).not.toBe("left");
+    if (!blocked) return;
+    const box = labelScreenBox(blocked.anchor, blocked, { width: 80, height: 40 }, 16);
+    const nx = blocked.x + 70;
+    const ny = blocked.y;
+    const covered = nx >= box.left - 24 && nx <= box.right + 24 && ny >= box.top - 24 && ny <= box.bottom + 24;
+    expect(covered).toBe(false);
+  });
 });

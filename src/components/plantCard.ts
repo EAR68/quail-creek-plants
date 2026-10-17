@@ -1,6 +1,7 @@
 import {
   CHIP_EDGE_MARGIN,
   LABEL_HEIGHT,
+  LABEL_TEXT_SIZE,
   MIN_MAP_VIEW,
   SELECTED_PIN_RADIUS,
 } from "@/components/mapPageScript";
@@ -12,13 +13,15 @@ import { controlStackBottom } from "@/components/toolRow";
  * and its name still fit above the card. The card body scrolls inside that cap.
  */
 /**
- * How far a name chip beside the pin extends above and below its center.
- * The chip stays beside the pin, so the camera reserves half its height.
+ * How far a top-anchored name chip extends below the pin.
+ * The radial offset hangs the whole label under the pin, so half the
+ * label height leaves the longest names on the card.
  */
 export function focusReach(fontScale = 1): number {
   const scale = Math.max(1, Number(fontScale) || 1);
-  const chipHeight = LABEL_HEIGHT * scale + 12;
-  return Math.max(SELECTED_PIN_RADIUS, Math.ceil(chipHeight / 2 + 8));
+  const textSize = LABEL_TEXT_SIZE * scale;
+  const drop = ((1.35 * 24 - 7) * textSize) / 24;
+  return Math.max(SELECTED_PIN_RADIUS, Math.ceil(drop + LABEL_HEIGHT * scale));
 }
 
 /** Collapse and Close, including the card padding, at this text size. */
@@ -82,17 +85,15 @@ export function plantCardScrollMax(cardMax: number, barHeight: number, padding: 
 }
 
 /**
- * On a short screen at large text the stacked toolbar and the chip cannot
- * share the map. The toolbar then becomes one 48dp row so the pin still fits.
+ * Card and control stack for a focused plant.
+ * The tool row stacks when the labels do not fit. It is never squeezed
+ * onto one row, because that truncates "Show list".
  */
 export function focusedMapLayout(viewportWidth: number, viewportHeight: number, fontScale = 1) {
   const scale = Math.max(1, Number(fontScale) || 1);
-  const stackedBottom = controlStackBottom(viewportWidth, scale);
-  const stacked = plantCardFit(viewportHeight, { fontScale: scale, controlsBottom: stackedBottom });
-  const compact = scale >= 1.5 && !stacked.pinFits;
-  const controlsBottom = compact ? controlStackBottom(viewportWidth, scale, 0, true) : stackedBottom;
-  const fit = compact ? plantCardFit(viewportHeight, { fontScale: scale, controlsBottom }) : stacked;
-  return { compact, controlsBottom, ...fit };
+  const controlsBottom = controlStackBottom(viewportWidth, scale);
+  const fit = plantCardFit(viewportHeight, { fontScale: scale, controlsBottom });
+  return { compact: false, controlsBottom, ...fit };
 }
 
 /** Wait until the card's height stops changing, then reframe the map. */

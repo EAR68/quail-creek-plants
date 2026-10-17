@@ -66,13 +66,14 @@ describe("plant card", () => {
     }
   });
 
-  it("compacts the toolbar on a short screen at large text and leaves 360x780 stacked", () => {
+  it("keeps the stacked toolbar at large text instead of squeezing the labels", () => {
     const short = focusedMapLayout(390, 600, 2);
-    expect(short.compact).toBe(true);
-    expect(short.pinFits).toBe(true);
-    expect(short.controlsBottom).toBeLessThan(controlStackBottom(390, 2));
     const phone = focusedMapLayout(360, 780, 2);
+    expect(short.compact).toBe(false);
     expect(phone.compact).toBe(false);
+    expect(short.controlsBottom).toBe(controlStackBottom(390, 2));
+    expect(phone.controlsBottom).toBe(controlStackBottom(360, 2));
+    expect(short.collapsed).toBe(true);
     expect(phone.pinFits).toBe(true);
   });
 
