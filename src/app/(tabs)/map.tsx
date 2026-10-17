@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import { AccessibilityInfo, Animated, findNodeHandle, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import Constants from "expo-constants";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,10 +22,12 @@ import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
-import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardFit, plantCardScrollMax } from "@/components/plantCard";
+import { readFontScale } from "@/components/fontScale";
+import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
+import { PLANT_CARD_SETTLE_MS, SHEET_ACTION_GAP, plantCardMaxHeight, plantCardScrollMax, sheetActionLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome } from "@/components/safeInset";
-import { NORMAL_CONTROLS_RIGHT, controlStackBottom, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
+import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
 export default function MapScreen() {
@@ -62,18 +64,23 @@ export default function MapScreen() {
   const [controlsRight, setControlsRight] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
+  const [collapsedHeight, setCollapsedHeight] = useState<number>(theme.size.button);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [browseHidden, setBrowseHidden] = useState(Boolean(focusPlant));
+  const [browseOpacity] = useState(() => new Animated.Value(focusPlant ? 0 : 1));
+  const centerRef = useRef<View>(null);
+  const closeRef = useRef<View>(null);
   const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   const windowSize = useWindowDimensions();
-  const fontScale = PixelRatio.getFontScale();
+  const fontScale = readFontScale();
   const tools = toolRowLayout(fontScale, windowSize.width);
+  const actions = sheetActionLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
-  const controlsBottom = stackBottom > 0 ? stackBottom : controlStackBottom(windowSize.width, fontScale, insets.top);
-  const cardFit = plantCardFit(mapHeight, { fontScale, controlsBottom });
-  const cardCap = cardFit.sheetHeight;
-  const scrollMax = !cardFit.collapsed && cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
-  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? sheetHeight : cardCap;
-  const sheetCover = selectedId && sheetOpen ? measuredSheet : 0;
+  const cardCap = plantCardMaxHeight(mapHeight);
+  const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
+  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardCap) : cardCap;
+  const sheetCover = selectedId ? (sheetOpen ? measuredSheet : collapsedHeight) : 0;
   useEffect(() => {
     if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId || !sheetOpen) return;
     console.warn("[map]", "card-open " + selectedId);
@@ -83,6 +90,66 @@ export default function MapScreen() {
       if (sheetTimer.current) clearTimeout(sheetTimer.current);
     };
   }, []);
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (live) setReduceMotion(Boolean(value));
+      })
+      .catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
+      setReduceMotion(Boolean(value));
+    });
+    return () => {
+      live = false;
+      subscription.remove();
+    };
+  }, []);
+  const openedOnce = useRef(false);
+  function moveFocus(label: string, node: View | null) {
+    if (node) {
+      try {
+        const handle = findNodeHandle(node);
+        if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+      } catch {
+        // Web has no native node handle. The element focus below covers it.
+      }
+      const host = node as unknown as { focus?: () => void };
+      if (typeof host.focus === "function") host.focus();
+    }
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const el = document.querySelector(`[aria-label="${label}"]`);
+    if (el instanceof HTMLElement) el.focus();
+  }
+  useEffect(() => {
+    const duration = browseFadeDuration(reduceMotion);
+    let focusTimer: ReturnType<typeof setTimeout> | undefined;
+    if (selectedId) {
+      openedOnce.current = true;
+      const fade = Animated.timing(browseOpacity, { toValue: 0, duration, useNativeDriver: false });
+      fade.start();
+      const hide = setTimeout(() => setBrowseHidden(true), duration);
+      focusTimer = setTimeout(() => moveFocus(FOCUS_WHEN_CONTROLS_HIDE, closeRef.current), 0);
+      return () => {
+        fade.stop();
+        clearTimeout(hide);
+        clearTimeout(focusTimer);
+      };
+    }
+    const show = setTimeout(() => {
+      setBrowseHidden(false);
+      if (openedOnce.current) {
+        focusTimer = setTimeout(() => moveFocus(FOCUS_WHEN_CONTROLS_RETURN, centerRef.current), 0);
+      }
+    }, 0);
+    const fade = Animated.timing(browseOpacity, { toValue: 1, duration, useNativeDriver: false });
+    fade.start();
+    return () => {
+      fade.stop();
+      clearTimeout(show);
+      clearTimeout(focusTimer);
+    };
+  }, [browseOpacity, reduceMotion, selectedId, sheetOpen]);
   const chrome = useMemo(() => {
     const base = mapChrome(
       Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
@@ -98,12 +165,14 @@ export default function MapScreen() {
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
-      controlsRight: controlsRight || NORMAL_CONTROLS_RIGHT,
+      controlsRight: selectedId ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
+      browseControls: selectedId ? 0 : 1,
+      zoomHeight: 96,
     };
-  }, [controlsRight, fontScale, insets.top, sheetCover, stackBottom]);
+  }, [controlsRight, fontScale, insets.top, selectedId, sheetCover, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
-    fontScale: PixelRatio.getFontScale(),
+    fontScale,
     viewportHeight: areaHeight || 844,
     topInset: chrome.titleTop,
     bottomInset: listPad,
@@ -174,6 +243,9 @@ export default function MapScreen() {
 
   return (
     <View style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+      <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
+        Map
+      </AppText>
       <PlantMap
         key={mapAttempt}
         pins={pins}
@@ -203,9 +275,6 @@ export default function MapScreen() {
       />
       {mapAvailable ? null : (
         <View style={[styles.failureWrap, { paddingTop: chrome.titleTop }]} pointerEvents="box-none">
-          <AppText kind="title1" accessibilityRole="header" style={styles.failureTitle}>
-            Map
-          </AppText>
           <ScrollView
             style={styles.failureScrollView}
             contentContainerStyle={[
@@ -236,23 +305,23 @@ export default function MapScreen() {
         </View>
       )}
       {mapAvailable ? (
-      <View
-        style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth }]}
-        pointerEvents="box-none"
+      <Animated.View
+        style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
+        pointerEvents={selectedId ? "none" : "box-none"}
+        accessibilityElementsHidden={Boolean(selectedId)}
+        importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
         onLayout={onControlsLayout}
       >
-        <View style={styles.titleChip}>
-          <AppText kind="title1" accessibilityRole="header">
-            Map
-          </AppText>
-        </View>
+        {browseHidden ? null : (
+        <>
         <AppButton
           label={busy ? "Finding you…" : "Center on me"}
           onPress={() => void showMe()}
           disabled={busy}
           tone="primary"
-          accessibilityLabel="Center on me"
-          numberOfLines={centerButtonLineClamp(PixelRatio.getFontScale())}
+          accessibilityLabel={FOCUS_WHEN_CONTROLS_RETURN}
+          numberOfLines={centerButtonLineClamp(fontScale)}
+          buttonRef={centerRef}
           style={styles.center}
         />
         <View style={styles.toolRow}>
@@ -298,7 +367,9 @@ export default function MapScreen() {
             </AppText>
           </Pressable>
         </View>
-      </View>
+        </>
+        )}
+      </Animated.View>
       ) : null}
       {mapAvailable && __DEV__ ? (
         <Pressable
@@ -386,7 +457,7 @@ export default function MapScreen() {
           onLayout={onSheetLayout}
         >
           <View
-            style={styles.sheetBar}
+            style={[styles.sheetBar, actions.stacked ? styles.sheetBarStacked : null]}
             onLayout={(event) => {
               const next = Math.round(event.nativeEvent.layout.height);
               setBarHeight((current) => (current === next ? current : next));
@@ -395,29 +466,26 @@ export default function MapScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Collapse preview"
-              onPress={() => {
-                setSheetOpen(false);
-                setSelectedId(null);
-              }}
-              style={styles.sheetAction}
+              onPress={() => setSheetOpen(false)}
+              style={[styles.sheetAction, actions.stacked ? styles.sheetActionFull : null]}
             >
               <AppText kind="button" color={theme.colors.saguaro}>
                 ▼ Collapse
               </AppText>
             </Pressable>
             <Pressable
+              ref={closeRef}
               accessibilityRole="button"
-              accessibilityLabel="Close preview"
+              accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
               onPress={() => {
                 setSheetOpen(false);
                 setSelectedId(null);
               }}
-              style={styles.close}
+              style={[styles.close, actions.stacked ? styles.sheetActionFull : null]}
             >
               <AppText kind="button">✕ Close</AppText>
             </Pressable>
           </View>
-          {cardFit.collapsed ? null : (
           <ScrollView
             style={[styles.sheetScroll, scrollMax > 0 ? { maxHeight: scrollMax } : null]}
             contentContainerStyle={styles.sheetScrollContent}
@@ -478,19 +546,38 @@ export default function MapScreen() {
               />
             </View>
           </ScrollView>
-          )}
         </View>
       ) : selected ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Expand ${selected.commonName}`}
-          onPress={() => setSheetOpen(true)}
-          style={[styles.expand, pinCardLayer]}
+        <View
+          style={[styles.expand, pinCardLayer, actions.stacked ? styles.expandStacked : null]}
+          onLayout={(event) => {
+            const next = Math.round(event.nativeEvent.layout.height);
+            setCollapsedHeight((current) => (current === next ? current : next));
+          }}
         >
-          <AppText kind="button" color={theme.colors.saguaro}>
-            ▲ Expand {selected.commonName}
-          </AppText>
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Expand ${selected.commonName}`}
+            onPress={() => setSheetOpen(true)}
+            style={[styles.sheetAction, actions.stacked ? styles.sheetActionFull : null]}
+          >
+            <AppText kind="button" color={theme.colors.saguaro}>
+              ▲ Expand {selected.commonName}
+            </AppText>
+          </Pressable>
+          <Pressable
+            ref={closeRef}
+            accessibilityRole="button"
+            accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
+            onPress={() => {
+              setSheetOpen(false);
+              setSelectedId(null);
+            }}
+            style={[styles.close, actions.stacked ? styles.sheetActionFull : null]}
+          >
+            <AppText kind="button">✕ Close</AppText>
+          </Pressable>
+        </View>
       ) : null}
     </View>
   );
@@ -518,6 +605,12 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.sand,
     borderRadius: theme.radius.md,
     paddingHorizontal: theme.space.sm,
+  },
+  srOnly: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
   },
   center: {
     backgroundColor: theme.colors.sky,
@@ -654,10 +747,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: SHEET_ACTION_GAP,
   },
+  sheetBarStacked: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
   sheetAction: {
     minHeight: theme.size.minTap,
     flexShrink: 1,
     justifyContent: "center",
+  },
+  sheetActionFull: {
+    width: "100%",
+    minHeight: 48,
+    alignSelf: "stretch",
   },
   close: {
     minHeight: theme.size.minTap,
@@ -726,13 +828,19 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: theme.size.button,
     minHeight: theme.size.button,
-    justifyContent: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
     alignItems: "center",
+    gap: SHEET_ACTION_GAP,
     backgroundColor: theme.colors.white,
     paddingHorizontal: theme.space.lg,
+    paddingVertical: theme.space.sm,
     borderTopWidth: 1,
     borderTopColor: theme.colors.sandDeep,
+  },
+  expandStacked: {
+    flexDirection: "column",
+    alignItems: "stretch",
   },
 });

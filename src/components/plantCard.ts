@@ -1,17 +1,8 @@
-import {
-  CHIP_EDGE_MARGIN,
-  LABEL_HEIGHT,
-  LABEL_TEXT_SIZE,
-  MIN_MAP_VIEW,
-  SELECTED_PIN_RADIUS,
-} from "@/components/mapPageScript";
+import { LABEL_HEIGHT, LABEL_TEXT_SIZE, SELECTED_PIN_RADIUS } from "@/components/mapPageScript";
 import { controlStackBottom } from "@/components/toolRow";
 
-/**
- * The open plant card stays at most half the map.
- * On a short screen, or at large text, it gets shorter so the focused pin
- * and its name still fit above the card. The card body scrolls inside that cap.
- */
+/** Open plant card cap. The body scrolls inside this. It does not change with text size. */
+export const OPEN_CARD_RATIO = 0.55;
 /**
  * How far a top-anchored name chip extends below the pin.
  * The radial offset hangs the whole label under the pin, so half the
@@ -41,29 +32,23 @@ export type PlantCardFit = {
 };
 
 /**
- * Cap the card by the map left under the controls.
- * The focused pin, its chip, and 24dp stay visible when that fits.
- * Otherwise the card opens as its header so Collapse and Close stay on screen.
+ * Cap the open card at 55% of the screen. The body scrolls inside that cap.
+ * Text size does not change the cap. Collapse is a user action, not a fit fallback.
  */
 export function plantCardFit(
   viewportHeight: number,
-  options?: { fontScale?: number; controlsBottom?: number; topInset?: number },
+  options?: { fontScale?: number; controlsBottom?: number; topInset?: number; viewportWidth?: number },
 ): PlantCardFit {
   const available = Math.max(0, Math.round(Number(viewportHeight) || 0));
   const scale = Math.max(1, Number(options?.fontScale) || 1);
-  const controls = Math.max(0, Math.round(Number(options?.controlsBottom ?? options?.topInset) || 0));
-  const band = CHIP_EDGE_MARGIN + focusReach(scale) + focusReach(scale) + CHIP_EDGE_MARGIN;
   const headerHeight = Math.min(available, plantCardHeaderHeight(scale));
-  const room = Math.max(0, available - controls);
-  const openCap = Math.max(0, Math.min(Math.round(available * 0.5), room - band - MIN_MAP_VIEW));
-  const collapsed = openCap < headerHeight;
-  const sheetHeight = Math.min(available, collapsed ? headerHeight : openCap);
+  const openCap = Math.min(available, Math.round(available * OPEN_CARD_RATIO));
   return {
     maxHeight: openCap,
-    collapsed,
+    collapsed: false,
     headerHeight,
-    sheetHeight,
-    pinFits: room - sheetHeight >= band,
+    sheetHeight: openCap,
+    pinFits: available - openCap > 0,
   };
 }
 
@@ -72,8 +57,28 @@ export function plantCardMaxHeight(
   options?: { fontScale?: number; topInset?: number },
 ): number {
   const available = Math.max(0, Math.round(Number(availableHeight) || 0));
-  if (!options) return Math.round(available * 0.5);
+  if (!options) return Math.round(available * OPEN_CARD_RATIO);
   return plantCardFit(available, options).sheetHeight;
+}
+
+/**
+ * Collapse and Close sit on one row when both labels fit.
+ * When they do not, as at large text on a phone, they stack as two full-width 48dp rows.
+ * The decision is the measured widths, not the font scale by itself.
+ */
+export function sheetActionLayout(viewportWidth: number, fontScale = 1) {
+  const scale = Math.max(1, Number(fontScale) || 1);
+  const inner = Math.max(48, Math.round(viewportWidth) - 24);
+  const collapse = Math.max(48, Math.ceil(128 * scale));
+  const close = Math.max(48, Math.ceil(108 * scale));
+  const stacked = collapse + SHEET_ACTION_GAP + close > inner;
+  return {
+    stacked,
+    rowHeight: 48,
+    collapse,
+    close,
+    inner,
+  };
 }
 
 /**
@@ -92,8 +97,9 @@ export function plantCardScrollMax(cardMax: number, barHeight: number, padding: 
 export function focusedMapLayout(viewportWidth: number, viewportHeight: number, fontScale = 1) {
   const scale = Math.max(1, Number(fontScale) || 1);
   const controlsBottom = controlStackBottom(viewportWidth, scale);
-  const fit = plantCardFit(viewportHeight, { fontScale: scale, controlsBottom });
-  return { compact: false, controlsBottom, ...fit };
+  const fit = plantCardFit(viewportHeight, { fontScale: scale, controlsBottom, viewportWidth });
+  const actions = sheetActionLayout(viewportWidth, scale);
+  return { compact: false, controlsBottom, actions, ...fit };
 }
 
 /** Wait until the card's height stops changing, then reframe the map. */
