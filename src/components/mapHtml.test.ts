@@ -55,6 +55,10 @@ describe("map html", () => {
     expect(html).toContain("getClusterLeaves(clusterId, 100, 0)");
     expect(html).toContain("getClusterExpansionZoom(clusterId)");
     expect(html).toContain("Promise.all");
+    expect(html).toContain("expansionZoom > ceiling");
+    expect(html).toContain("Math.max(expansionZoom, current + 1)");
+    expect(html).toContain("sameCoordinates(leaves)");
+    expect(html).not.toContain("current + 0.05");
     expect(html).not.toContain("function (err, leaves)");
     expect(html).toContain("canvas.width = 1");
     expect(html).toContain("setChrome");

@@ -441,6 +441,15 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           map.setFilter(layer, ["all", ["!", ["has", "point_count"]], hide]);
         });
       }
+      function sameCoordinates(leaves) {
+        const origin = leaves[0].geometry && leaves[0].geometry.coordinates;
+        if (!origin) return false;
+        for (let i = 1; i < leaves.length; i += 1) {
+          const coords = leaves[i].geometry && leaves[i].geometry.coordinates;
+          if (!coords || coords[0] !== origin[0] || coords[1] !== origin[1]) return false;
+        }
+        return true;
+      }
       function openCluster(feature) {
         const source = map.getSource("plants");
         const rawId = feature.properties && feature.properties.cluster_id;
@@ -464,15 +473,17 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           });
           const current = map.getZoom();
           const maxZoom = map.getMaxZoom();
-          const canSplit = expansionZoom > current + 0.05 && expansionZoom <= maxZoom + 0.01;
-          if (!canSplit) {
+          // Supercluster returns clusterMaxZoom + 1 when the points never separate.
+          // A camera just under a whole zoom, such as 11.964 under 12, can still split.
+          const ceiling = Math.min(maxZoom, MAX_ZOOM);
+          if (expansionZoom > ceiling || sameCoordinates(leaves)) {
             post({ type: "cluster", ids: ids });
             return;
           }
           const center = feature.geometry && feature.geometry.coordinates;
           map.easeTo({
             center: center,
-            zoom: Math.min(expansionZoom, maxZoom),
+            zoom: Math.min(maxZoom, Math.max(expansionZoom, current + 1)),
             duration: 450
           });
         }).catch(function (err) {
