@@ -17,7 +17,7 @@ describe("marker screen point", () => {
     expect(after).toEqual({ x: 228 + panX, y: 333 + panY });
   });
 
-  it("does not cache the Android map view on a hardware layer", () => {
-    expect(mapWebViewLayerType).toBe("none");
+  it("uses a hardware layer now that pins are drawn in the WebGL canvas", () => {
+    expect(mapWebViewLayerType).toBe("hardware");
   });
 });

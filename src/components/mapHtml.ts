@@ -1,4 +1,5 @@
 import { clusterTapPlan } from "@/components/clusterTap";
+import { mapPadding } from "@/components/safeInset";
 
 export type MapPinInput = {
   id: string;
@@ -14,6 +15,8 @@ export type MapPinInput = {
  * MapLibre plus OpenFreeMap. No API key.
  * OpenFreeMap serves OpenStreetMap data and is free for apps.
  * The official openstreetmap.org tile server is not used.
+ * Pins, clusters, the selected ring, and labels are drawn in the WebGL canvas.
+ * DOM markers stay stuck on this Android WebView, and left/top writes cancel drags.
  */
 export function buildMapHtml(pins: readonly MapPinInput[]): string {
   const payload = JSON.stringify({ pins }).replace(/</g, "\\u003c");
@@ -34,64 +37,6 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       height: 48px !important;
       font: 700 16px/48px sans-serif !important;
     }
-    .maplibregl-marker, .pin-wrap {
-      position: absolute !important;
-      top: 0 !important;
-      left: 0 !important;
-      margin: 0;
-      will-change: auto !important;
-    }
-    .pin-wrap { width: 48px; height: 48px; overflow: visible; }
-    .pin-wrap.selected { width: 60px; height: 60px; z-index: 5; }
-    button.pin, button.cluster {
-      box-sizing: border-box;
-      width: 48px;
-      height: 48px;
-      border-radius: 24px;
-      border: 3px solid #FFFFFF;
-      background: #2F5D3A;
-      color: #FFFFFF;
-      font: 700 20px/42px sans-serif;
-      text-align: center;
-      padding: 0;
-      cursor: pointer;
-      box-shadow: 0 2px 6px rgba(0,0,0,.3);
-    }
-    button.cluster { background: #1E5A85; }
-    .pin-wrap.selected button.pin {
-      width: 60px;
-      height: 60px;
-      border-radius: 30px;
-      background: #A3402A;
-      border: 5px solid #FFFFFF;
-      box-shadow: 0 0 0 5px #A3402A;
-      line-height: 50px;
-      font-size: 22px;
-    }
-    .pin-label {
-      display: none;
-      position: absolute;
-      background: #FFFFFF;
-      color: #1F1A17;
-      font: 600 16px/22px sans-serif;
-      padding: 2px 8px;
-      border-radius: 8px;
-      max-width: 168px;
-      text-align: center;
-      white-space: normal;
-      overflow: hidden;
-      box-shadow: 0 1px 4px rgba(0,0,0,.2);
-    }
-    .pin-wrap.show-label .pin-label {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      max-height: 48px;
-    }
-    .pin-label.pos-below { top: calc(100% + 6px); left: 50%; right: auto; bottom: auto; transform: translateX(-50%); }
-    .pin-label.pos-above { top: auto; bottom: calc(100% + 6px); left: 50%; right: auto; transform: translateX(-50%); }
-    .pin-label.pos-right { top: 50%; left: calc(100% + 8px); right: auto; bottom: auto; transform: translateY(-50%); }
-    .pin-label.pos-left { top: 50%; left: auto; right: calc(100% + 8px); bottom: auto; transform: translateY(-50%); }
   </style>
 </head>
 <body>
@@ -113,6 +58,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       const text = String(message || "").slice(0, 500);
       if (!text || text === lastLog) return;
       lastLog = text;
+      window.__qcLog = text;
       post({ type: "log", level: "error", message: text });
     }
     window.addEventListener("error", function (event) {
@@ -151,6 +97,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         fadeDuration: 0,
         preserveDrawingBuffer: true
       });
+      window.__qcMap = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
       const zoomIn = document.querySelector(".maplibregl-ctrl-zoom-in");
       const zoomOut = document.querySelector(".maplibregl-ctrl-zoom-out");
@@ -160,43 +107,19 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       data.pins.forEach(function (pin) {
         bounds.extend([pin.longitude, pin.latitude]);
       });
-      let markerObjs = [];
       let selectedId = null;
       const LABEL_ZOOM = 16;
       const STREET_ZOOM = 17;
       const CLUSTER_PX = 72;
-      function clusterItems(items) {
-        if (map.getZoom() >= STREET_ZOOM) {
-          return items.map(function (item) { return [item]; });
-        }
-        const parent = items.map(function (_, index) { return index; });
-        function find(index) {
-          while (parent[index] !== index) {
-            parent[index] = parent[parent[index]];
-            index = parent[index];
-          }
-          return index;
-        }
-        items.forEach(function (item, index) {
-          items.forEach(function (other, otherIndex) {
-            if (otherIndex <= index) return;
-            const dx = item.x - other.x;
-            const dy = item.y - other.y;
-            if (dx * dx + dy * dy < CLUSTER_PX * CLUSTER_PX) {
-              parent[find(index)] = find(otherIndex);
-            }
-          });
-        });
-        const groups = {};
-        items.forEach(function (item, index) {
-          const key = String(find(index));
-          if (!groups[key]) groups[key] = [];
-          groups[key].push(item);
-        });
-        return Object.keys(groups).map(function (key) { return groups[key]; });
-      }
       const clusterTapPlan = ${clusterTapPlan.toString()};
+      const mapPadding = ${mapPadding.toString()};
+      const LABEL_FONT = ["Noto Sans Bold"];
       window.__chrome = { statusBottom: 0, titleTop: 12, toolsTop: 84, toolsHeight: 104, zoomTop: 88, rightInset: 8 };
+      function applyPadding(chrome) {
+        const pad = mapPadding(chrome || window.__chrome || {});
+        map.setPadding(pad);
+        return pad;
+      }
       window.setChrome = function (chrome) {
         if (!chrome) return;
         window.__chrome = chrome;
@@ -205,240 +128,250 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           if (chrome.zoomTop != null) ctrl.style.top = chrome.zoomTop + "px";
           if (chrome.rightInset != null) ctrl.style.right = chrome.rightInset + "px";
         }
-        requestAnimationFrame(keepLabelsOnScreen);
+        applyPadding(chrome);
+        didFit = false;
+        fit();
       };
-      function bindPress(el, fn) {
-        function run(event) {
-          if (event && event.stopPropagation) event.stopPropagation();
-          if (event && event.type !== "click" && event.preventDefault) event.preventDefault();
-          const now = Date.now();
-          if (el._pressedAt && now - el._pressedAt < 450) return;
-          el._pressedAt = now;
-          fn();
+      function iconName(glyph) {
+        return glyph && String(glyph).indexOf("🌵") !== -1 ? "cactus" : "leaf";
+      }
+      function toFeature(pin) {
+        return {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [pin.longitude, pin.latitude] },
+          properties: { id: pin.id, name: pin.name, icon: iconName(pin.glyph) }
+        };
+      }
+      function emptyCollection() {
+        return { type: "FeatureCollection", features: [] };
+      }
+      function paintIcon(kind) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 64;
+        const g = canvas.getContext("2d");
+        g.lineCap = "round";
+        g.lineJoin = "round";
+        g.strokeStyle = "#FFFFFF";
+        g.fillStyle = "#FFFFFF";
+        g.lineWidth = 6;
+        if (kind === "cactus") {
+          g.beginPath();
+          g.moveTo(32, 52);
+          g.lineTo(32, 16);
+          g.moveTo(32, 38);
+          g.lineTo(16, 38);
+          g.lineTo(16, 22);
+          g.moveTo(32, 30);
+          g.lineTo(48, 30);
+          g.lineTo(48, 14);
+          g.stroke();
+        } else {
+          g.beginPath();
+          g.ellipse(34, 34, 13, 22, -0.7, 0, Math.PI * 2);
+          g.fill();
         }
-        el.addEventListener("click", run);
-        el.addEventListener("touchend", run, { passive: false });
-        el.addEventListener("touchstart", function (event) { event.stopPropagation(); }, { passive: true });
+        return g.getImageData(0, 0, canvas.width, canvas.height);
       }
-      function rectsOverlap(a, b, pad) {
-        const gap = pad || 0;
-        return !(a.right + gap <= b.left || a.left - gap >= b.right || a.bottom + gap <= b.top || a.top - gap >= b.bottom);
+      function labelLayout(overlap) {
+        return {
+          "text-field": ["get", "name"],
+          "text-font": LABEL_FONT,
+          "text-size": 16,
+          "text-max-width": 9,
+          "text-line-height": 1.15,
+          "text-anchor": "top",
+          "text-offset": [0, 1.5],
+          "text-justify": "center",
+          "text-allow-overlap": overlap
+        };
       }
-      function controlObstacles(mapRect) {
-        const obstacles = [];
-        document.querySelectorAll(".maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-attrib, .map-credit").forEach(function (el) {
-          const rect = el.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) obstacles.push(rect);
+      const labelPaint = {
+        "text-color": "#1F1A17",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 2
+      };
+      let installed = false;
+      function install() {
+        if (installed || !map.isStyleLoaded()) return;
+        map.addImage("leaf", paintIcon("leaf"), { pixelRatio: 2 });
+        map.addImage("cactus", paintIcon("cactus"), { pixelRatio: 2 });
+        map.addSource("plants", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: data.pins.map(toFeature) },
+          cluster: true,
+          clusterRadius: CLUSTER_PX,
+          clusterMaxZoom: STREET_ZOOM - 1
         });
-        const chrome = window.__chrome || {};
-        const statusBottom = chrome.statusBottom || 0;
-        const titleTop = chrome.titleTop || 12;
-        const toolsTop = chrome.toolsTop || 84;
-        const toolsHeight = chrome.toolsHeight || 104;
-        if (statusBottom > 0) {
-          obstacles.push({ left: mapRect.left, top: mapRect.top, right: mapRect.right, bottom: mapRect.top + statusBottom });
-        }
-        obstacles.push(
-          { left: mapRect.left, top: mapRect.top + titleTop, right: mapRect.left + 160, bottom: mapRect.top + titleTop + 64 },
-          { left: mapRect.right - 230, top: mapRect.top + titleTop, right: mapRect.right, bottom: mapRect.top + titleTop + 64 },
-          { left: mapRect.left, top: mapRect.top + toolsTop, right: mapRect.left + 168, bottom: mapRect.top + toolsTop + toolsHeight },
-          { left: mapRect.left, top: mapRect.bottom - 64, right: mapRect.right, bottom: mapRect.bottom }
-        );
-        return obstacles;
-      }
-      function labelFits(rect, mapRect, obstacles, pinButtons, placed) {
-        const inside = rect.left >= mapRect.left + 4 && rect.right <= mapRect.right - 4 && rect.top >= mapRect.top + 4 && rect.bottom <= mapRect.bottom - 4 && rect.width > 8 && rect.height > 8;
-        if (!inside) return false;
-        if (obstacles.some(function (obstacle) { return rectsOverlap(rect, obstacle, 4); })) return false;
-        if (pinButtons.some(function (pin) { return rectsOverlap(rect, pin, 3); })) return false;
-        if (placed.some(function (other) { return rectsOverlap(rect, other, 2); })) return false;
-        return true;
-      }
-      function keepLabelsOnScreen() {
-        const mapRect = map.getContainer().getBoundingClientRect();
-        const obstacles = controlObstacles(mapRect);
-        const pinButtons = [];
-        document.querySelectorAll(".pin-wrap button").forEach(function (button) {
-          pinButtons.push(button.getBoundingClientRect());
-        });
-        const wraps = Array.prototype.slice.call(document.querySelectorAll(".pin-wrap.show-label"));
-        wraps.sort(function (a, b) {
-          return (b.classList.contains("selected") ? 1 : 0) - (a.classList.contains("selected") ? 1 : 0);
-        });
-        const placed = [];
-        wraps.forEach(function (wrap) {
-          const label = wrap.querySelector(".pin-label");
-          if (!label) return;
-          const selected = wrap.classList.contains("selected");
-          const positions = selected ? ["right", "left", "below", "above"] : ["below", "above", "right", "left"];
-          let chosen = "";
-          let fallback = "";
-          for (let i = 0; i < positions.length; i++) {
-            label.className = "pin-label pos-" + positions[i];
-            const rect = label.getBoundingClientRect();
-            const missesControl = !obstacles.some(function (obstacle) { return rectsOverlap(rect, obstacle, 4); });
-            const onScreen = rect.left >= mapRect.left + 4 && rect.right <= mapRect.right - 4 && rect.top >= mapRect.top + 4 && rect.bottom <= mapRect.bottom - 4;
-            if (onScreen && missesControl && !fallback) fallback = positions[i];
-            if (labelFits(rect, mapRect, obstacles, pinButtons, placed)) {
-              chosen = positions[i];
-              placed.push(rect);
-              break;
-            }
+        map.addSource("selected", { type: "geojson", data: emptyCollection() });
+        map.addSource("user", { type: "geojson", data: emptyCollection() });
+        map.addLayer({
+          id: "clusters",
+          type: "circle",
+          source: "plants",
+          filter: ["has", "point_count"],
+          paint: {
+            "circle-color": "#1E5A85",
+            "circle-radius": 24,
+            "circle-stroke-width": 3,
+            "circle-stroke-color": "#FFFFFF"
           }
-          if (chosen) return;
-          if (selected && fallback) {
-            label.className = "pin-label pos-" + fallback;
-            placed.push(label.getBoundingClientRect());
+        });
+        map.addLayer({
+          id: "cluster-count",
+          type: "symbol",
+          source: "plants",
+          filter: ["has", "point_count"],
+          layout: {
+            "text-field": ["to-string", ["get", "point_count"]],
+            "text-font": LABEL_FONT,
+            "text-size": 20,
+            "text-allow-overlap": true
+          },
+          paint: { "text-color": "#FFFFFF" }
+        });
+        map.addLayer({
+          id: "pin-body",
+          type: "circle",
+          source: "plants",
+          filter: ["!", ["has", "point_count"]],
+          paint: {
+            "circle-color": "#2F5D3A",
+            "circle-radius": 24,
+            "circle-stroke-width": 3,
+            "circle-stroke-color": "#FFFFFF"
+          }
+        });
+        map.addLayer({
+          id: "pin-icon",
+          type: "symbol",
+          source: "plants",
+          filter: ["!", ["has", "point_count"]],
+          layout: {
+            "icon-image": ["get", "icon"],
+            "icon-size": 1,
+            "icon-allow-overlap": true
+          }
+        });
+        map.addLayer({
+          id: "pin-label",
+          type: "symbol",
+          source: "plants",
+          minzoom: LABEL_ZOOM,
+          filter: ["!", ["has", "point_count"]],
+          layout: labelLayout(false),
+          paint: labelPaint
+        });
+        map.addLayer({
+          id: "user-dot",
+          type: "circle",
+          source: "user",
+          paint: {
+            "circle-radius": 8,
+            "circle-color": "#1D4E89",
+            "circle-stroke-width": 3,
+            "circle-stroke-color": "#FFFFFF"
+          }
+        });
+        map.addLayer({
+          id: "selected-ring",
+          type: "circle",
+          source: "selected",
+          paint: {
+            "circle-radius": 36,
+            "circle-color": "#A3402A"
+          }
+        });
+        map.addLayer({
+          id: "selected-body",
+          type: "circle",
+          source: "selected",
+          paint: {
+            "circle-radius": 30,
+            "circle-color": "#A3402A",
+            "circle-stroke-width": 5,
+            "circle-stroke-color": "#FFFFFF"
+          }
+        });
+        map.addLayer({
+          id: "selected-icon",
+          type: "symbol",
+          source: "selected",
+          layout: {
+            "icon-image": ["get", "icon"],
+            "icon-size": 1.25,
+            "icon-allow-overlap": true
+          }
+        });
+        map.addLayer({
+          id: "selected-label",
+          type: "symbol",
+          source: "selected",
+          layout: labelLayout(true),
+          paint: labelPaint
+        });
+        installed = true;
+        ["clusters", "cluster-count", "pin-body", "pin-icon", "pin-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+          map.on("click", layer, function (event) {
+            handleTap(event.point);
+          });
+          map.on("mouseenter", layer, function () {
+            map.getCanvas().style.cursor = "pointer";
+          });
+          map.on("mouseleave", layer, function () {
+            map.getCanvas().style.cursor = "";
+          });
+        });
+      }
+      function findPin(id) {
+        let pin = null;
+        data.pins.forEach(function (item) {
+          if (!pin && item.id === id) pin = item;
+        });
+        return pin;
+      }
+      function showSelected(id) {
+        selectedId = id || null;
+        const source = map.getSource("selected");
+        if (!source) return;
+        const pin = selectedId ? findPin(selectedId) : null;
+        source.setData(pin ? { type: "FeatureCollection", features: [toFeature(pin)] } : emptyCollection());
+        const hide = ["!=", ["get", "id"], selectedId || ""];
+        ["pin-body", "pin-icon", "pin-label"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
+          map.setFilter(layer, ["all", ["!", ["has", "point_count"]], hide]);
+        });
+      }
+      function openCluster(feature) {
+        const source = map.getSource("plants");
+        const clusterId = feature.properties && feature.properties.cluster_id;
+        if (!source || clusterId == null || !source.getClusterLeaves) return;
+        source.getClusterLeaves(clusterId, 100, 0, function (err, leaves) {
+          if (err || !leaves) {
+            report(err && err.message ? err.message : "cluster");
             return;
           }
-          wrap.classList.remove("show-label");
-          label.className = "pin-label";
-        });
-      }
-      function spreadOverlaps(items) {
-        const minGap = 64;
-        const placed = items.map(function (item) {
-          return { item: item, x: item.x, y: item.y };
-        });
-        for (let pass = 0; pass < 12; pass++) {
-          for (let i = 0; i < placed.length; i++) {
-            for (let j = i + 1; j < placed.length; j++) {
-              let dx = placed[j].x - placed[i].x;
-              let dy = placed[j].y - placed[i].y;
-              const dist = Math.sqrt(dx * dx + dy * dy) || 0.01;
-              if (dist >= minGap) continue;
-              const push = (minGap - dist) / 2;
-              dx /= dist;
-              dy /= dist;
-              placed[i].x -= dx * push;
-              placed[i].y -= dy * push;
-              placed[j].x += dx * push;
-              placed[j].y += dy * push;
-            }
-          }
-        }
-        return placed;
-      }
-      function keepGroupOnScreen(placed) {
-        const box = map.getContainer().getBoundingClientRect();
-        const minX = 36;
-        const maxX = box.width - 36;
-        const minY = 120;
-        const maxY = box.height - 130;
-        let dx = 0;
-        let dy = 0;
-        placed.forEach(function (p) {
-          if (p.x + dx < minX) dx = minX - p.x;
-          if (p.y + dy < minY) dy = minY - p.y;
-        });
-        placed.forEach(function (p) {
-          if (p.x + dx > maxX) dx = maxX - p.x;
-          if (p.y + dy > maxY) dy = maxY - p.y;
-        });
-        placed.forEach(function (p) {
-          p.x += dx;
-          p.y += dy;
-        });
-        return placed;
-      }
-      function renderMarkers() {
-        markerObjs.forEach(function (marker) { marker.remove(); });
-        markerObjs = [];
-        let projected = [];
-        try {
-          projected = data.pins.map(function (pin) {
-            const point = map.project([pin.longitude, pin.latitude]);
-            return { pin: pin, x: point.x, y: point.y };
+          const points = leaves.map(function (leaf) {
+            const coords = leaf.geometry.coordinates;
+            const projected = map.project(coords);
+            return {
+              id: leaf.properties && leaf.properties.id,
+              x: projected.x,
+              y: projected.y
+            };
           });
-        } catch (err) {
-          return;
-        }
-        const zoom = map.getZoom();
-        if (zoom >= STREET_ZOOM) {
-          keepGroupOnScreen(spreadOverlaps(projected)).forEach(function (placed) {
-            addPin(
-              placed.item.pin,
-              placed.item.pin.id === selectedId || zoom >= LABEL_ZOOM,
-              [placed.x - placed.item.x, placed.y - placed.item.y]
-            );
-          });
-          requestAnimationFrame(keepLabelsOnScreen);
-          return;
-        }
-        const loose = projected.filter(function (item) { return item.pin.id !== selectedId; });
-        const chosen = projected.filter(function (item) { return item.pin.id === selectedId; });
-        clusterItems(loose).forEach(function (group) {
-          if (group.length === 1) {
-            addPin(group[0].pin, zoom >= LABEL_ZOOM);
-            return;
-          }
-          addCluster(group);
-        });
-        chosen.forEach(function (item) { addPin(item.pin, true); });
-        requestAnimationFrame(keepLabelsOnScreen);
-      }
-      function addPin(pin, showLabel, offset) {
-        const wrap = document.createElement("div");
-        wrap.className = "pin-wrap" + (pin.id === selectedId ? " selected" : "") + (showLabel ? " show-label" : "");
-        wrap.setAttribute("data-pin", pin.id);
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "pin";
-        button.textContent = pin.glyph || String(pin.number);
-        button.setAttribute("aria-label", pin.name);
-        bindPress(button, function () {
-          post({ type: "select", id: pin.id });
-        });
-        const label = document.createElement("div");
-        label.className = "pin-label";
-        label.textContent = pin.name;
-        wrap.appendChild(button);
-        wrap.appendChild(label);
-        // MapLibre moves this with a CSS transform on each camera frame.
-        // Setting left/top would change layout during the touch. On Android that
-        // scrolls the map container, MapLibre snaps the scroll back, and the drag dies.
-        const marker = new maplibregl.Marker({
-          element: wrap,
-          anchor: "center",
-          offset: offset || [0, 0]
-        })
-          .setLngLat([pin.longitude, pin.latitude])
-          .addTo(map);
-        if (pin.id === selectedId) marker.getElement().style.zIndex = "5";
-        markerObjs.push(marker);
-      }
-      function addCluster(group) {
-        let lat = 0;
-        let lon = 0;
-        group.forEach(function (item) {
-          lat += item.pin.latitude;
-          lon += item.pin.longitude;
-        });
-        lat /= group.length;
-        lon /= group.length;
-        const wrap = document.createElement("div");
-        wrap.className = "pin-wrap";
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "cluster";
-        button.textContent = String(group.length);
-        button.setAttribute(
-          "aria-label",
-          group.length + " plants close together. " + group.map(function (item) { return item.pin.name; }).join(", ")
-        );
-        bindPress(button, function () {
           let closest = Infinity;
           let farthest = 0;
-          for (let i = 0; i < group.length; i++) {
-            for (let j = i + 1; j < group.length; j++) {
-              const dx = group[i].x - group[j].x;
-              const dy = group[i].y - group[j].y;
+          for (let i = 0; i < points.length; i++) {
+            for (let j = i + 1; j < points.length; j++) {
+              const dx = points[i].x - points[j].x;
+              const dy = points[i].y - points[j].y;
               const dist = Math.sqrt(dx * dx + dy * dy);
               if (dist < closest) closest = dist;
               if (dist > farthest) farthest = dist;
             }
           }
-          const plan = clusterTapPlan({
+          const plan = points.length < 2 ? { action: "list" } : clusterTapPlan({
             zoom: map.getZoom(),
             maxZoom: map.getMaxZoom(),
             streetZoom: STREET_ZOOM,
@@ -448,83 +381,107 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           });
           if (!plan || plan.action === "list") {
             const ids = [];
-            group.forEach(function (item) {
-              if (ids.indexOf(item.pin.id) < 0) ids.push(item.pin.id);
+            points.forEach(function (point) {
+              if (point.id && ids.indexOf(point.id) < 0) ids.push(point.id);
             });
             post({ type: "cluster", ids: ids });
             return;
           }
+          const center = feature.geometry && feature.geometry.coordinates;
           map.easeTo({
-            center: [lon, lat],
+            center: center,
             zoom: plan.zoom,
-            padding: { top: 120, bottom: 180, left: 72, right: 72 }
+            duration: 450
           });
         });
-        wrap.appendChild(button);
-        markerObjs.push(
-          new maplibregl.Marker({ element: wrap, anchor: "center" }).setLngLat([lon, lat]).addTo(map)
-        );
       }
+      let lastTap = 0;
+      let touchStart = null;
+      function handleTap(point) {
+        const now = Date.now();
+        if (now - lastTap < 450) return;
+        const clusters = map.queryRenderedFeatures(point, { layers: ["clusters", "cluster-count"] });
+        if (clusters.length) {
+          lastTap = now;
+          openCluster(clusters[0]);
+          return;
+        }
+        const pins = map.queryRenderedFeatures(point, {
+          layers: ["pin-body", "pin-icon", "pin-label", "selected-body", "selected-icon", "selected-label"]
+        });
+        const ids = [];
+        pins.forEach(function (feature) {
+          const id = feature.properties && feature.properties.id;
+          if (id && ids.indexOf(id) < 0) ids.push(id);
+        });
+        if (!ids.length) return;
+        lastTap = now;
+        if (ids.length > 1) post({ type: "cluster", ids: ids });
+        else post({ type: "select", id: ids[0] });
+      }
+      map.on("touchstart", function (event) {
+        touchStart = event.point ? { x: event.point.x, y: event.point.y } : null;
+      });
+      map.on("touchend", function (event) {
+        if (!touchStart || !event.point) return;
+        const dx = event.point.x - touchStart.x;
+        const dy = event.point.y - touchStart.y;
+        touchStart = null;
+        if (dx * dx + dy * dy > 64) return;
+        handleTap(event.point);
+      });
       window.setUserLocation = function (lat, lon) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-        if (window.userMarker) window.userMarker.remove();
-        const dot = document.createElement("div");
-        dot.setAttribute("aria-label", "Your location");
-        dot.style.cssText = "width:22px;height:22px;border-radius:11px;background:#1D4E89;border:3px solid #FFFFFF;box-shadow:0 0 0 2px #1D4E89";
-        window.userMarker = new maplibregl.Marker({ element: dot })
-          .setLngLat([lon, lat])
-          .addTo(map);
+        const source = map.getSource("user");
+        if (!source) return;
+        source.setData({
+          type: "FeatureCollection",
+          features: [{
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [lon, lat] },
+            properties: {}
+          }]
+        });
         map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
       };
       window.setSelected = function (id) {
-        selectedId = id;
-        if (id) {
-          let pin = null;
-          data.pins.forEach(function (item) {
-            if (!pin && item.id === id) pin = item;
-          });
-          if (pin) {
-            const point = map.project([pin.longitude, pin.latitude]);
-            const size = map.getContainer().getBoundingClientRect();
-            const cramped = point.x < 150 || point.x > size.width - 150 || point.y < 130 || point.y > size.height - 150;
-            if (cramped) map.easeTo({ center: [pin.longitude, pin.latitude], duration: 350 });
-          }
-        }
-        renderMarkers();
+        showSelected(id);
+        if (!id) return;
+        const pin = findPin(id);
+        if (!pin) return;
+        const point = map.project([pin.longitude, pin.latitude]);
+        const size = map.getContainer().getBoundingClientRect();
+        const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
+        const cramped = point.x < pad.left + 48 || point.x > size.width - pad.right - 48 || point.y < pad.top + 48 || point.y > size.height - pad.bottom - 48;
+        if (cramped) map.easeTo({ center: [pin.longitude, pin.latitude], duration: 350 });
       };
       map.on("error", function (event) {
         const err = event && event.error;
         report(err && err.message ? err.message : "map error");
       });
-      map.on("moveend", renderMarkers);
-      map.on("zoomend", renderMarkers);
       let announced = false;
       let didFit = false;
       function fit() {
         if (didFit) return;
         try {
           map.resize();
+          applyPadding(window.__chrome);
           if (!bounds.isEmpty()) {
-            map.fitBounds(bounds, {
-              padding: { top: 140, bottom: 120, left: 72, right: 72 },
-              maxZoom: 17,
-              duration: 0
-            });
-            didFit = true;
+            map.fitBounds(bounds, { maxZoom: 17, duration: 0 });
           }
+          didFit = true;
         } catch (err) {
           /* The style can still be loading. The next attempt fits the pins. */
         }
       }
       function announce() {
+        try { install(); } catch (err) { report(err && err.message ? err.message : err); }
         fit();
-        renderMarkers();
-        if (!announced) {
+        if (!announced && map.getLayer("pin-body")) {
           announced = true;
           post({ type: "ready" });
         }
       }
-      map.on("style.load", fit);
       map.on("load", announce);
       setTimeout(announce, 800);
     }

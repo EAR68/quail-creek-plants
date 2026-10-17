@@ -1,11 +1,10 @@
 /**
  * Android WebView layer for the map.
- * "hardware" caches the DOM, so plant pins stay on screen while the WebGL tiles drag.
- * "none" lets MapLibre's pin transforms repaint with the camera.
- * The pins themselves must move by transform. Writing left/top changes layout during
- * the touch, the map container scrolls, and Android cancels the drag.
+ * Pins are drawn in the WebGL canvas, so a hardware layer keeps panning smooth
+ * and the pins move with the tiles. Writing DOM left/top during a touch still
+ * makes the container scroll and cancels the drag, so that path stays unused.
  */
-export const mapWebViewLayerType = "none";
+export const mapWebViewLayerType = "hardware";
 
 /**
  * Screen position of a plant pin for the current camera.
