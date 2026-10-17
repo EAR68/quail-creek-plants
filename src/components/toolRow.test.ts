@@ -22,7 +22,10 @@ describe("map tool row", () => {
     expect(source).toContain("useWindowDimensions");
     expect(source).toContain("toolRowLayout(fontScale, windowSize.width)");
     expect(source).toContain('alignSelf: "flex-start"');
+    expect(source).toContain('flexBasis: tools.stacked ? "100%" : 0');
     expect(source).not.toContain("width: 200");
+    expect(source).not.toContain("toolRowCompact");
+    expect(source).not.toContain("numberOfLines={1}");
   });
 
   it("may wrap to two rows at large text without breaking a label", () => {

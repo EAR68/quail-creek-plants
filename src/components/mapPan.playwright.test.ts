@@ -1069,6 +1069,24 @@ describe("map pins stay on the ground", () => {
         if (overlaps(label, rect)) failures.push(`${label.name} label intersects ${rect.name}`);
       });
     });
+    const selectedLabel = placed.labels.find((label) => label.layer === "selected-label" && label.found);
+    if (selectedLabel && placed.selected) {
+      placed.spots.forEach((spot) => {
+        if (Math.hypot(spot.x - placed.selected!.x, spot.y - placed.selected!.y) < 8) return;
+        const underChip =
+          spot.x >= selectedLabel.left - PIN_RADIUS &&
+          spot.x <= selectedLabel.right + PIN_RADIUS &&
+          spot.y >= selectedLabel.top - PIN_RADIUS &&
+          spot.y <= selectedLabel.bottom + PIN_RADIUS;
+        if (underChip) failures.push(`${spot.name} is under the selected chip`);
+      });
+      if (selectedLabel.left < 24 || selectedLabel.right > placed.width - 24) {
+        failures.push("selected chip leaves the side margin");
+      }
+      if (selectedLabel.bottom > placed.height - 24) {
+        failures.push("selected chip leaves the bottom margin");
+      }
+    }
     if (placed.selected) {
       const selected = placed.selected;
       placed.clusters.forEach((cluster) => {
@@ -1207,9 +1225,7 @@ describe("map pins stay on the ground", () => {
     const failures: string[] = [];
     for (const viewport of viewports) {
       const layout = focusedMapLayout(viewport.width, viewport.height, 2);
-      const column = layout.compact
-        ? Math.max(48, viewport.width - 16 - 48 - 16)
-        : toolRowLayout(2, viewport.width).panelWidth;
+      const column = toolRowLayout(2, viewport.width).panelWidth;
       const focus = await browser.newPage({ viewport, deviceScaleFactor: 1 });
       const chromeExtra = {
         titleTop: 0,
@@ -1319,9 +1335,107 @@ describe("map pins stay on the ground", () => {
       expect(jubilee.x).toBeLessThanOrEqual(placed.width - placed.pad.right);
       expect(jubilee.y).toBeGreaterThanOrEqual(placed.pad.top);
       expect(jubilee.y).toBeLessThanOrEqual(placed.height - placed.pad.bottom);
-      expect(Math.hypot(jubilee.x - lantana.x, jubilee.y - lantana.y)).toBeGreaterThan(48);
+      expect(Math.hypot(jubilee.x - lantana.x, jubilee.y - lantana.y)).toBeGreaterThan(60);
     } finally {
       await focus.close();
     }
   }, 60000);
+
+  it("frames every plant at three sizes and three text scales", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const viewports = [
+      { width: 390, height: 844 },
+      { width: 390, height: 600 },
+      { width: 360, height: 780 },
+    ];
+    const scales = [1, 1.5, 2];
+    const summary: string[] = [];
+    const failures: string[] = [];
+    for (const viewport of viewports) {
+      for (const scale of scales) {
+        const layout = focusedMapLayout(viewport.width, viewport.height, scale);
+        const column = toolRowLayout(scale, viewport.width).panelWidth;
+        const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+        const chromeExtra = {
+          titleTop: 0,
+          zoomTop: 0,
+          toolsTop: layout.controlsBottom,
+          fontScale: scale,
+          controlsRight: 16 + column,
+        };
+        let directPass = 0;
+        let seePass = 0;
+        try {
+          await openGarden(page);
+          for (const plant of plants) {
+            const placed = await framePlant(page, plant.id, layout.sheetHeight, scale, chromeExtra);
+            const found = framingFailures(placed, layout.sheetHeight);
+            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} see-where ${plant.id}: ${found.join("; ")}`);
+            else seePass += 1;
+          }
+          for (const plant of plants) {
+            await openGarden(page, plant.id);
+            const placed = await framePlant(page, plant.id, layout.sheetHeight, scale, chromeExtra);
+            const found = framingFailures(placed, layout.sheetHeight);
+            if (found.length) failures.push(`${viewport.width}x${viewport.height}@${scale} direct ${plant.id}: ${found.join("; ")}`);
+            else directPass += 1;
+          }
+          const list = await page.evaluate(async ({ sheet, chrome }) => {
+            const win = window as unknown as {
+              setChrome: (value: Record<string, number>) => void;
+              setSelected: (id: string | null, center?: boolean) => void;
+              __qcMap: {
+                once: (event: string, fn: () => void) => void;
+                jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
+                project: (lngLat: [number, number]) => { x: number; y: number };
+                queryRenderedFeatures: (options: { layers: string[] }) => {
+                  properties?: { id?: string; name?: string };
+                  geometry?: { coordinates?: [number, number] };
+                  layer?: { id?: string };
+                }[];
+              };
+            };
+            const settle = (move: () => void) =>
+              new Promise<void>((resolve) => {
+                win.__qcMap.once("idle", resolve);
+                move();
+              });
+            await settle(() => win.__qcMap.jumpTo({ center: [-110.9428, 31.8938], zoom: 19 }));
+            await settle(() => win.setChrome({ ...chrome, sheetHeight: sheet }));
+            await settle(() => win.setSelected("lantana", false));
+            const spots: { id: string; layer: string; x: number; y: number }[] = [];
+            win.__qcMap.queryRenderedFeatures({ layers: ["pin-body", "nearby-body", "selected-body"] }).forEach((feature) => {
+              const coords = feature.geometry?.coordinates;
+              const id = feature.properties?.id;
+              if (!id || !coords || typeof coords[0] !== "number") return;
+              const point = win.__qcMap.project(coords);
+              spots.push({ id, layer: feature.layer?.id || "", x: point.x, y: point.y });
+            });
+            return spots;
+          }, { sheet: layout.sheetHeight, chrome: chromeExtra });
+          const lantana = list.find((spot) => spot.id === "lantana");
+          const jubilee = list.find((spot) => spot.id === "tecoma-orange-jubilee");
+          const slipper = list.find((spot) => spot.id === "slipper-plant");
+          if (!lantana || !jubilee) {
+            failures.push(`${viewport.width}x${viewport.height}@${scale} list-view: missing lantana or orange jubilee`);
+          } else if (Math.hypot(jubilee.x - lantana.x, jubilee.y - lantana.y) < 60) {
+            failures.push(`${viewport.width}x${viewport.height}@${scale} list-view: orange jubilee overlaps lantana`);
+          }
+          if (lantana && slipper && Math.hypot(slipper.x - lantana.x, slipper.y - lantana.y) < 60) {
+            failures.push(`${viewport.width}x${viewport.height}@${scale} list-view: slipper overlaps lantana`);
+          }
+        } finally {
+          await page.close();
+        }
+        summary.push(
+          `${viewport.width}x${viewport.height} @ ${scale}x: ${directPass + seePass}/${plants.length * 2} (direct ${directPass}/${plants.length}, see-where ${seePass}/${plants.length})`,
+        );
+      }
+    }
+    console.log(summary.join("\n"));
+    expect(failures).toEqual([]);
+  }, 600000);
 });

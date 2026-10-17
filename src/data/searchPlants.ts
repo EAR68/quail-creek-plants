@@ -131,16 +131,22 @@ function indexWords(plant: PlantView): string[] {
   return [...words];
 }
 
-/** A query word, plus a plural with one trailing s or es removed. */
-function queryStems(token: string): string[] {
-  const stems = [token];
-  if (token.length > 4 && token.endsWith("es")) stems.push(token.slice(0, -2));
-  if (token.length > 3 && token.endsWith("s") && !token.endsWith("ss")) stems.push(token.slice(0, -1));
-  return stems.filter((stem) => stem.length >= 2);
+/**
+ * A query word matches as a prefix.
+ * A trailing s, es, or ies is also tried, but only as a whole name word:
+ * "birds" can match "bird", and "butterflies" can match "butterfly".
+ * "apps" must not match "apple".
+ */
+function queryStems(token: string): { stem: string; exact: boolean }[] {
+  const stems = [{ stem: token, exact: false }];
+  if (token.length > 5 && token.endsWith("ies")) stems.push({ stem: `${token.slice(0, -3)}y`, exact: true });
+  if (token.length > 4 && token.endsWith("es")) stems.push({ stem: token.slice(0, -2), exact: true });
+  if (token.length > 3 && token.endsWith("s") && !token.endsWith("ss")) stems.push({ stem: token.slice(0, -1), exact: true });
+  return stems.filter((item) => item.stem.length >= 2);
 }
 
-function stemMatches(stem: string, index: readonly string[]): boolean {
-  return index.some((nameToken) => nameToken.startsWith(stem));
+function stemMatches(stem: string, index: readonly string[], exact: boolean): boolean {
+  return index.some((nameToken) => (exact ? nameToken === stem : nameToken.startsWith(stem)));
 }
 
 export function searchPlants(plants: readonly PlantView[], query: string): PlantView[] {
@@ -150,6 +156,8 @@ export function searchPlants(plants: readonly PlantView[], query: string): Plant
   if (queryTokens.length === 0) return [];
   return plants.filter((plant) => {
     const index = indexWords(plant);
-    return queryTokens.every((queryToken) => queryStems(queryToken).some((stem) => stemMatches(stem, index)));
+    return queryTokens.every((queryToken) =>
+      queryStems(queryToken).some((item) => stemMatches(item.stem, index, item.exact)),
+    );
   });
 }
