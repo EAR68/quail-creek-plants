@@ -21,6 +21,7 @@ export function PlantMap({
   onAvailability,
   onShowList,
   onRetry,
+  fallbackMode = "inline",
   onCluster,
   chrome = null,
   announceList = false,
@@ -36,6 +37,8 @@ export function PlantMap({
   onAvailability?: (available: boolean) => void;
   onShowList?: () => void;
   onRetry?: () => void;
+  /** The map tab draws its own card. Other screens keep the card here. */
+  fallbackMode?: "inline" | "parent";
   chrome?: Record<string, number> | null;
   /** On the map tab, point screen readers at Show list. */
   announceList?: boolean;
@@ -85,11 +88,11 @@ export function PlantMap({
         ids?: string[];
       };
       if (message.type === "log" || message.type === "milestone") {
-        console.warn("[map]", message.message || message.name || "");
+        if (__DEV__) console.warn("[map]", message.message || message.name || "");
         return;
       }
       if (message.type === "map-loaded" || message.type === "error") {
-        if (message.type === "error") console.warn("[map]", message.reason || "error");
+        if (__DEV__ && message.type === "error") console.warn("[map]", message.reason || "error");
         setStatus((current) => ({ ...current, ...reduceMapMessage(current, message) }));
       }
       if (message.type === "ready") setStatus((current) => ({ ...current, loaded: true }));
@@ -106,6 +109,10 @@ export function PlantMap({
         <AppText>No saved spot for this plant yet.</AppText>
       </View>
     );
+  }
+
+  if (failed && fallbackMode === "parent") {
+    return <View style={[styles.frame, fill ? styles.fill : { height }]} />;
   }
 
   if (failed) {

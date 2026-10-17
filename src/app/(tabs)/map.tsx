@@ -16,7 +16,8 @@ import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
-import { centerButtonLines } from "@/components/centerControl";
+import { centerButtonLineClamp } from "@/components/centerControl";
+import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
 import { listBottomPad, mapChrome } from "@/components/safeInset";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 
@@ -48,6 +49,7 @@ export default function MapScreen() {
   }
   const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [mapAttempt, setMapAttempt] = useState(0);
+  const [mapAvailable, setMapAvailable] = useState(true);
   const [areaHeight, setAreaHeight] = useState(0);
   const [stackBottom, setStackBottom] = useState(0);
   const insets = useSafeAreaInsets();
@@ -60,6 +62,13 @@ export default function MapScreen() {
     return base;
   }, [insets.top, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
+  const fallbackLayout = mapFallbackLayout({
+    fontScale: PixelRatio.getFontScale(),
+    viewportHeight: areaHeight || 844,
+    topInset: chrome.titleTop,
+    bottomInset: listPad,
+    contentWidth: 390,
+  });
 
   const filtered = useMemo(() => {
     const byFilter = applyFilters(plants, filters);
@@ -134,9 +143,49 @@ export default function MapScreen() {
         }}
         selectedId={selectedId}
         height={areaHeight || 480}
+        fallbackMode="parent"
+        onAvailability={setMapAvailable}
         onShowList={() => setShowList(true)}
-        onRetry={() => setMapAttempt((attempt) => attempt + 1)}
+        onRetry={() => {
+          setMapAvailable(true);
+          setMapAttempt((attempt) => attempt + 1);
+        }}
       />
+      {mapAvailable ? null : (
+        <View style={[styles.failureWrap, { paddingTop: chrome.titleTop }]} pointerEvents="box-none">
+          <AppText kind="title1" accessibilityRole="header" style={styles.failureTitle}>
+            Map
+          </AppText>
+          <ScrollView
+            style={styles.failureScrollView}
+            contentContainerStyle={[
+              styles.failureScroll,
+              fallbackLayout.centered ? styles.failureCentered : null,
+            ]}
+          >
+            <View style={styles.failureCard}>
+              <AppText kind="title2">{FALLBACK_COPY}</AppText>
+              <AppButton
+                label="Show list"
+                onPress={() => setShowList(true)}
+                accessibilityLabel="Show list of plants"
+                style={styles.failureButton}
+              />
+              <AppButton
+                label="Try again"
+                tone="secondary"
+                onPress={() => {
+                  setMapAvailable(true);
+                  setMapAttempt((attempt) => attempt + 1);
+                }}
+                accessibilityLabel="Try the map again"
+                style={styles.failureButton}
+              />
+            </View>
+          </ScrollView>
+        </View>
+      )}
+      {mapAvailable ? (
       <View
         style={[styles.controls, { top: chrome.titleTop }]}
         pointerEvents="box-none"
@@ -153,7 +202,7 @@ export default function MapScreen() {
           disabled={busy}
           tone="primary"
           accessibilityLabel="Center on me"
-          numberOfLines={centerButtonLines(PixelRatio.getFontScale())}
+          numberOfLines={centerButtonLineClamp(PixelRatio.getFontScale())}
           style={styles.center}
         />
         <Pressable
@@ -184,7 +233,8 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       </View>
-      {__DEV__ ? (
+      ) : null}
+      {mapAvailable && __DEV__ ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={fixtureOn ? "Hide the test cluster" : "Load three plants on one spot"}
@@ -196,12 +246,12 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       ) : null}
-      {message ? (
+      {mapAvailable && message ? (
         <View style={[styles.message, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <AppText>{message}</AppText>
         </View>
       ) : null}
-      {showFilters ? (
+      {mapAvailable && showFilters ? (
         <View style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
@@ -380,6 +430,44 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: "100%",
     paddingHorizontal: 8,
+  },
+  failureWrap: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 6,
+    backgroundColor: theme.colors.sand,
+    paddingHorizontal: theme.space.lg,
+  },
+  failureTitle: {
+    backgroundColor: theme.colors.sand,
+    alignSelf: "flex-start",
+    paddingHorizontal: theme.space.sm,
+  },
+  failureScrollView: {
+    flex: 1,
+  },
+  failureScroll: {
+    flexGrow: 1,
+    paddingVertical: theme.space.lg,
+    paddingBottom: theme.space.xxl,
+  },
+  failureCentered: {
+    justifyContent: "center",
+  },
+  failureCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.lg,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+    padding: theme.space.lg,
+    gap: theme.space.md,
+  },
+  failureButton: {
+    minHeight: 72,
+    alignSelf: "stretch",
   },
   fixture: {
     position: "absolute",
