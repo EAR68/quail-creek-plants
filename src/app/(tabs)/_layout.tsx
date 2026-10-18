@@ -1,7 +1,9 @@
 import { TabList, TabSlot, Tabs, TabTrigger, type TabTriggerSlotProps } from "expo-router/ui";
-import { Pressable, StyleSheet, Text, type PressableProps } from "react-native";
+import { useEffect, useRef } from "react";
+import { Platform, Pressable, StyleSheet, Text, type PressableProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { watchTabLabel } from "@/components/tabLabel";
 import { theme } from "@/theme/theme";
 
 const TABS = [
@@ -36,24 +38,36 @@ export default function TabLayout() {
 
 function TabButton({ children, icon, isFocused, ...props }: TabTriggerSlotProps & { icon?: string }) {
   const label = typeof children === "string" ? children : "Tab";
+  const focused = Boolean(isFocused);
+  const labelRef = useRef<Text>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const node = labelRef.current as unknown as HTMLElement | null;
+    if (!node) return;
+    return watchTabLabel(node);
+  }, [label]);
   return (
     <Pressable
       {...(props as PressableProps)}
-      accessibilityRole="tab"
+      accessibilityRole="link"
       accessibilityLabel={label}
-      accessibilityState={{ selected: Boolean(isFocused) }}
-      style={[styles.tab, isFocused ? styles.tabOn : styles.tabOff]}
+      accessibilityState={{ selected: focused }}
+      aria-current={focused ? "page" : undefined}
+      style={[styles.tab, focused ? styles.tabOn : styles.tabOff]}
     >
       <Text
         accessibilityElementsHidden
         importantForAccessibility="no"
-        style={[styles.icon, isFocused ? styles.iconOn : styles.iconOff]}
+        style={[styles.icon, focused ? styles.iconOn : styles.iconOff]}
       >
         {icon}
       </Text>
       <Text
-        maxFontSizeMultiplier={1.2}
-        style={[styles.label, isFocused ? styles.labelOn : styles.labelOff]}
+        ref={labelRef}
+        numberOfLines={Platform.OS === "web" ? undefined : 2}
+        adjustsFontSizeToFit={Platform.OS !== "web"}
+        minimumFontScale={0.5}
+        style={[styles.label, focused ? styles.labelOn : styles.labelOff]}
       >
         {children}
       </Text>
@@ -73,9 +87,9 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 6,
+    gap: 2,
     paddingTop: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 2,
     minHeight: theme.size.tabBar,
     backgroundColor: theme.colors.surface,
     borderTopWidth: 1,
@@ -88,7 +102,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     paddingVertical: 4,
   },
   tabOn: {

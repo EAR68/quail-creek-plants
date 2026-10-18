@@ -38,10 +38,6 @@ export default function AboutScreen() {
           Photos
         </AppText>
         <AppText>Photos by Eric Rosenberg.</AppText>
-        <AppText>
-          The pictures in this version are labeled placeholders. They are not photographs of the
-          plants.
-        </AppText>
       </View>
       <View style={styles.card}>
         <AppText kind="title3" accessibilityRole="header">

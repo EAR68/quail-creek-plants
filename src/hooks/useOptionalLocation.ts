@@ -1,5 +1,7 @@
 import * as Location from "expo-location";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import type { LocationPhase } from "@/data/locationStrip";
 
 export type UserLocation = {
   latitude: number;
@@ -8,12 +10,29 @@ export type UserLocation = {
 
 export function useOptionalLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<LocationPhase>("idle");
+
+  useEffect(() => {
+    const gate = { current: true };
+    Location.getForegroundPermissionsAsync()
+      .then(async (current) => {
+        if (!gate.current) return;
+        if (current.status === "granted") {
+          await readPosition(() => gate.current, setLocation, setPhase);
+          return;
+        }
+        if (current.status === "denied") setPhase("off");
+      })
+      .catch(() => {
+        if (gate.current) setPhase("idle");
+      });
+    return () => {
+      gate.current = false;
+    };
+  }, []);
 
   async function showMe() {
-    setBusy(true);
-    setMessage(null);
+    setPhase("asking");
     try {
       const current = await Location.getForegroundPermissionsAsync();
       let status = current.status;
@@ -23,30 +42,42 @@ export function useOptionalLocation() {
       }
       if (status !== "granted") {
         setLocation(null);
-        setMessage(
-          "Location is off. You can still use the lists and the map. Distances stay hidden until you allow location.",
-        );
+        setPhase("off");
         return;
       }
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      setLocation({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-      });
-      setMessage("Your location stays on this phone. It is not saved.");
+      await readPosition(() => true, setLocation, setPhase);
     } catch {
-      setMessage("We couldn't find your location. The map and the list still work.");
-    } finally {
-      setBusy(false);
+      setLocation(null);
+      setPhase("off");
     }
   }
 
   function hide() {
     setLocation(null);
-    setMessage("Your location is hidden.");
+    setPhase("idle");
   }
 
-  return { location, message, busy, showMe, hide };
+  return { location, message: null as string | null, busy: phase === "asking", phase, showMe, hide };
+}
+
+async function readPosition(
+  stillActive: () => boolean,
+  setLocation: (location: UserLocation | null) => void,
+  setPhase: (phase: LocationPhase) => void,
+) {
+  try {
+    const position = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+    if (!stillActive()) return;
+    setLocation({
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+    });
+    setPhase("on");
+  } catch {
+    if (!stillActive()) return;
+    setLocation(null);
+    setPhase("off");
+  }
 }

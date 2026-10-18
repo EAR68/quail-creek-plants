@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { calloutBody } from "@/components/calloutText";
 import { Disclosure } from "@/components/Disclosure";
 import { FormattedText, openLink } from "@/components/FormattedText";
 import { LookCloserCard } from "@/components/LookCloserCard";
@@ -90,7 +91,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
         />
       </View>
       {prompts.map((entry) => (
-        <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} />
+        <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} onPlantPage />
       ))}
       {GROUPS.map((group) => {
         const sections = plant.sections.filter((section) => section.group === group.group);
@@ -158,13 +159,16 @@ function PlantBody({ plant }: { plant: PlantView }) {
 
 function Caution({ summary, level }: { summary: string; level: "danger" | "caution" }) {
   const danger = level === "danger";
+  const label = danger ? "⚠️ DANGER" : "⚠️ CAUTION";
+  const body = calloutBody(summary);
   return (
     <View
       accessibilityRole="alert"
-      accessibilityLabel={summary}
+      accessibilityLabel={`${label}. ${body}`}
       style={[styles.caution, danger ? styles.danger : styles.warn]}
     >
-      <AppText>{summary}</AppText>
+      <AppText style={[styles.calloutLabel, danger ? styles.dangerLabel : styles.cautionLabel]}>{label}</AppText>
+      <AppText>{body}</AppText>
     </View>
   );
 }
@@ -199,6 +203,18 @@ const styles = StyleSheet.create({
   warn: {
     borderLeftColor: theme.colors.terracotta,
     backgroundColor: theme.colors.cautionBg,
+  },
+  calloutLabel: {
+    fontSize: theme.fontSize.eyebrow,
+    lineHeight: 20,
+    fontWeight: theme.fontWeight.bold,
+    letterSpacing: 0.4,
+  },
+  dangerLabel: {
+    color: theme.colors.danger,
+  },
+  cautionLabel: {
+    color: theme.colors.terracotta,
   },
   source: {
     minHeight: theme.size.minTap,

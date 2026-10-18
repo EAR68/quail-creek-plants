@@ -14,7 +14,8 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import { runOnJS, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { PlantImage, isPlaceholderPhoto } from "@/components/PlantImage";
+import { acceptPhotoIndex, photoIndexFromScroll } from "@/components/photoPager";
+import { PlantImage } from "@/components/PlantImage";
 import { AppButton, AppText } from "@/components/ui";
 import type { PlantPhoto } from "@/data/types";
 import { theme } from "@/theme/theme";
@@ -33,6 +34,7 @@ export function PhotoGallery({
   const [width, setWidth] = useState(320);
   const [index, setIndex] = useState(0);
   const indexRef = useRef(0);
+  const lockedIndex = useRef<number | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
 
   function rememberIndex(next: number) {
@@ -43,14 +45,25 @@ export function PhotoGallery({
 
   function go(delta: number) {
     const next = Math.min(photos.length - 1, Math.max(0, indexRef.current + delta));
+    lockedIndex.current = next;
     rememberIndex(next);
     scroller.current?.scrollTo({ x: frameWidth.current * next, animated: true });
   }
 
+  function proposedIndex(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    return photoIndexFromScroll(event.nativeEvent.contentOffset.x, frameWidth.current, photos.length);
+  }
+
   function onScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (frameWidth.current <= 0) return;
-    const next = Math.round(event.nativeEvent.contentOffset.x / frameWidth.current);
+    const next = acceptPhotoIndex(indexRef.current, proposedIndex(event), lockedIndex.current);
     if (next !== indexRef.current) rememberIndex(next);
+  }
+
+  function onScrollEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const proposed = proposedIndex(event);
+    if (lockedIndex.current !== null && proposed !== lockedIndex.current) return;
+    lockedIndex.current = null;
+    if (proposed !== indexRef.current) rememberIndex(proposed);
   }
 
   if (photos.length === 0) {
@@ -79,6 +92,8 @@ export function PhotoGallery({
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           onScroll={onScroll}
+          onMomentumScrollEnd={onScrollEnd}
+          onScrollEndDrag={onScrollEnd}
           scrollEventThrottle={32}
           accessible
           focusable
@@ -97,7 +112,7 @@ export function PhotoGallery({
             <View key={item.file} style={{ width, height: PHOTO_HEIGHT }}>
               <PlantImage
                 file={item.file}
-                label={photoAccessLabel(item, plantName, itemIndex, photos.length)}
+                label={item.caption}
                 height={PHOTO_HEIGHT}
               />
             </View>
@@ -145,12 +160,8 @@ function galleryValue(index: number, count: number) {
   } as object;
 }
 
-function photoAccessLabel(photo: PlantPhoto, plantName: string, index: number, count: number) {
-  const position = `Photo of ${plantName}. Photo ${index + 1} of ${count}. ${photo.caption}`;
-  if (isPlaceholderPhoto(photo.file)) {
-    return `${position}. This picture is a placeholder, not the real photo.`;
-  }
-  return position;
+function photoAccessLabel(photo: PlantPhoto) {
+  return photo.caption;
 }
 
 function PagerButton({
@@ -265,7 +276,7 @@ function FullSizeViewer({
               <View style={{ width: frame.width * scale, height: frame.height * scale }}>
                 <PlantImage
                   file={photo.file}
-                  label={photoAccessLabel(photo, plantName, index, count)}
+                  label={photoAccessLabel(photo)}
                   height={frame.height * scale}
                 />
               </View>

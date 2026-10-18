@@ -31,6 +31,18 @@ describe("map html", () => {
     expect(html).toContain('"cactus"');
     expect(html).toContain('"text-max-width": 9');
     expect(html).toContain('"text-allow-overlap": overlap');
+    expect(html).toContain("text-variable-anchor");
+    expect(html).toContain("icon-text-fit");
+    expect(html).toContain("label-chip");
+    expect(html).toContain("clusterMaxZoom: MAX_ZOOM");
+    expect(html).toContain("styleimagemissing");
+    expect(html).toContain("encodeURIComponent");
+    expect(html).toContain("image.onload");
+    expect(html).toContain("#5CDB3A");
+    expect(html).toContain("#B6F25A");
+    expect(html).toContain("#FF5A1F");
+    expect(html).toContain("Map of 1 plant.");
+    expect(html).not.toContain("ellipse");
     expect(html).toContain("queryRenderedFeatures");
     expect(html).toContain('map.on("click", layer');
     expect(html).toContain("setPadding");
@@ -42,13 +54,118 @@ describe("map html", () => {
     expect(html).toContain("maplibregl-ctrl-top-right");
     expect(html).toContain("touchend");
     expect(html).toContain('type: "cluster"');
+    expect(html).toContain("getClusterLeaves(clusterId, 100, 0)");
+    expect(html).toContain("getClusterExpansionZoom(clusterId)");
+    expect(html).toContain("Promise.all");
+    expect(html).toContain("expansionZoom > ceiling");
+    expect(html).toContain("Math.max(expansionZoom, current + 1)");
+    expect(html).toContain("sameCoordinates(leaves)");
+    expect(html).not.toContain("current + 0.05");
+    expect(html).not.toContain("function (err, leaves)");
+    expect(html).toContain("canvas.width = 1");
     expect(html).toContain("setChrome");
+    expect(html).toContain("function cameraPadding()");
+    expect(html).toContain("next.padding = padding");
+    expect(html).toContain("frameNeighbors");
+    expect(html).toContain("easeCamera(");
+    expect(html).toContain("flyCamera(");
+    expect(html).toContain("fitCamera(");
+    expect(html).toContain("sheetHeight");
+    expect(html).toContain("selectedPinRadius");
+    expect(html).toContain("labelHeight");
+    expect(html).toContain("sheetHeight + reach + edge");
+    expect(html).toContain("function neighborLabelAnchor(");
+    expect(html).toContain("function selectedChipAnchor(");
+    expect(html).not.toContain("const cramped");
+    expect(html).toContain("labeledFar = split.far.features");
+    expect(html).toContain('["left", "right"]');
+    expect(html).toContain("map pin");
+    expect(html).toContain("paddingSnapshot");
+    expect(html).toContain("nextSheet !== previousSheet");
+    expect(html).toContain("symbol-sort-key");
+    expect(html).toContain("nearby-body");
+    expect(html).toContain("moveLayer");
+    expect(html).toContain("function clampMapPadding(");
+    expect(html).toContain("function focusPadding(");
+    expect(html).toContain("function overlapMeters(");
+    expect(html).toContain("close-cluster");
+    expect(html).toContain("circle-translate");
+    expect(html).toContain('map.on("style.load", rewriteNumericFilters)');
+    expect(html).toContain("if (map.isStyleLoaded && map.isStyleLoaded()) rewriteNumericFilters();");
+    expect(html).toContain("map.setFilter(layer.id, numericFilter(layer.filter))");
+    expect(html).toContain("startMap(STYLE_URL, false)");
+    expect(html).not.toContain("[bytecode]");
+    expect(html).not.toContain("[native code]");
+    expect(html).not.toContain(".toString()");
     expect(html).toContain('type: "log"');
+    expect(html).toContain('type: "map-loaded"');
+    expect(html).toContain("map-loaded via ");
+    expect(html).toContain("markLoaded(\"load\")");
+    expect(html).toContain("markLoaded(\"loaded-check\")");
+    expect(html).toContain("style.load setFilter done ");
+    expect(html).toContain("padding-applied top=");
+    expect(html).toContain("pin-tap ");
+    expect(html).toContain("cluster-tap list ");
+    expect(html).toContain("cluster-tap zoom ");
+    expect(html).toContain("noteCamera(reason, next)");
+    expect(html).toContain('"initial"');
+    expect(html).toContain('"see-where"');
+    expect(html).toContain('"center-on-me"');
+    expect(html).toContain('"cluster"');
+    expect(html).toContain('"selected"');
+    expect(html).toContain('type: "milestone"');
+    expect(html).toContain("boot-style-url");
+    expect(html).toContain('fail("webgl", true)');
+    expect(html).toContain("console.warn");
+    expect(html).toContain("icons-fallback");
     expect(html).toContain("unhandledrejection");
     expect(html).not.toContain("new maplibregl.Marker");
     expect(html).not.toContain("-webkit-line-clamp");
     expect(html).not.toContain("style.left");
     expect(html).not.toContain('map.on("move", anchorMarkers)');
     expect(html).not.toContain(": number");
+  });
+
+  it("keeps Hermes bytecode out of the WebView page", () => {
+    const original = Function.prototype.toString;
+    function hermes(body: string) {
+      // The test replaces every function's source with Hermes bytecode.
+      // eslint-disable-next-line no-extend-native
+      Function.prototype.toString = function hermesToString(this: Function) {
+        const name = this.name || "anonymous";
+        return `function ${name}() { ${body} }`;
+      };
+    }
+    const pin = {
+      id: "ocotillo",
+      name: "Ocotillo",
+      number: 1,
+      latitude: 31.89,
+      longitude: -110.94,
+      color: "#23402C",
+    };
+    let bytecodeHtml = "";
+    let nativeHtml = "";
+    try {
+      hermes("[bytecode]");
+      bytecodeHtml = buildMapHtml([pin]);
+      hermes("[native code]");
+      nativeHtml = buildMapHtml([pin]);
+    } finally {
+      // eslint-disable-next-line no-extend-native
+      Function.prototype.toString = original;
+    }
+    expect(bytecodeHtml).not.toContain("bytecode");
+    expect(bytecodeHtml).not.toContain("native code");
+    expect(nativeHtml).not.toContain("bytecode");
+    expect(nativeHtml).not.toContain("native code");
+    expect(bytecodeHtml).toContain('"coalesce"');
+    expect(bytecodeHtml).toContain("controlsRight");
+    expect(bytecodeHtml).toContain("label-chip");
+    expect(bytecodeHtml).toContain('["right", "left", "top", "bottom"]');
+    expect(bytecodeHtml).toContain("sheetHeight");
+    const paddingLine = bytecodeHtml.split("\n").find((line) => line.includes("const mapPadding"));
+    expect(paddingLine).toContain("function mapPadding(chrome)");
+    expect(paddingLine ?? "").not.toContain("[bytecode]");
   });
 });

@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
-import { AppText } from "@/components/ui";
+import { AppButton, AppText } from "@/components/ui";
+import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import { MAP_LOAD_TIMEOUT_MS, initialMapLoad, mapLogLine, reduceMapMessage, reduceMapTimeout, type MapBridgeMessage } from "@/components/mapStatus";
+import type { MapChromePayload } from "@/components/safeInset";
 import { colors } from "@/theme/colors";
 
 type LatLon = { latitude: number; longitude: number };
@@ -17,8 +20,12 @@ export function PlantMap({
   selectedId = null,
   focusId = null,
   onAvailability,
+  onShowList,
+  onRetry,
+  fallbackMode = "inline",
   onCluster,
   chrome = null,
+  announceList = false,
 }: {
   pins: MapPinInput[];
   userLocation?: LatLon | null;
@@ -29,17 +36,31 @@ export function PlantMap({
   selectedId?: string | null;
   focusId?: string | null;
   onAvailability?: (available: boolean) => void;
-  chrome?: Record<string, number> | null;
+  onShowList?: () => void;
+  onRetry?: () => void;
+  /** The map tab draws its own card. Other screens keep the card here. */
+  fallbackMode?: "inline" | "parent";
+  chrome?: MapChromePayload | null;
+  /** On the map tab, point screen readers at Show list. */
+  announceList?: boolean;
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
-  const html = useMemo(() => buildMapHtml(pins), [pins]);
-  const [status, setStatus] = useState({ token: html, ready: false, failed: false });
-  const [webError, setWebError] = useState("");
+  const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
+  const html = useMemo(() => buildMapHtml(pins, { label }), [label, pins]);
+  const [status, setStatus] = useState({ token: html, ...initialMapLoad() });
   if (status.token !== html) {
-    setStatus({ token: html, ready: false, failed: false });
+    setStatus({ token: html, ...initialMapLoad() });
   }
-  const ready = status.ready;
+  const ready = status.loaded;
   const failed = status.failed;
+
+  useEffect(() => {
+    if (ready || failed) return;
+    const timer = setTimeout(() => {
+      setStatus((current) => ({ ...current, ...reduceMapTimeout(current) }));
+    }, MAP_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [failed, html, ready]);
 
   useEffect(() => {
     if (!ready || !userLocation) return;
@@ -63,25 +84,17 @@ export function PlantMap({
 
   function onMessage(raw: string) {
     try {
-      const message = JSON.parse(raw) as {
-        type?: string;
+      const message = JSON.parse(raw) as MapBridgeMessage & {
         id?: string;
         ids?: string[];
-        reason?: string;
-        level?: string;
-        message?: string;
       };
-      if (message.type === "log" && message.message) {
-        if (__DEV__) {
-          console.error(`[map] ${message.message}`);
-          setWebError(message.message);
-        }
-        return;
+      const line = mapLogLine(message);
+      if (__DEV__ && line) console.warn("[map]", line);
+      if (message.type === "log" || message.type === "milestone") return;
+      if (message.type === "map-loaded" || message.type === "error") {
+        setStatus((current) => ({ ...current, ...reduceMapMessage(current, message) }));
       }
-      if (message.type === "ready") setStatus((current) => ({ ...current, ready: true }));
-      if (message.type === "error" && message.reason === "library") {
-        setStatus((current) => ({ ...current, failed: true }));
-      }
+      if (message.type === "ready") setStatus((current) => ({ ...current, loaded: true }));
       if (message.type === "select" && message.id) onSelect?.(message.id);
       if (message.type === "cluster" && Array.isArray(message.ids)) onCluster?.(message.ids);
     } catch {
@@ -97,33 +110,31 @@ export function PlantMap({
     );
   }
 
+  if (failed && fallbackMode === "parent") {
+    return <View style={[styles.frame, fill ? styles.fill : { height }]} />;
+  }
+
   if (failed) {
     return (
-      <View style={[styles.fallback, { minHeight: Math.min(height, 220) }]}>
-        <AppText accessibilityRole="header" kind="heading">
-          Map unavailable
+      <View style={[styles.fallback, fill ? styles.fill : { minHeight: Math.min(height, 320) }]}>
+        <AppText accessibilityRole="header" kind="title2">
+          {"The map couldn't load. You can still see every plant in the list."}
         </AppText>
-        <AppText>
-          The street map needs an internet connection. The places listed on this page are saved on
-          your phone and still work.
-        </AppText>
+        <AppButton label="Show list" onPress={onShowList} accessibilityLabel="Show list of plants" />
+        <AppButton label="Try again" tone="secondary" onPress={onRetry} accessibilityLabel="Try the map again" />
       </View>
     );
   }
 
   return (
-    <View style={[styles.frame, fill ? styles.fill : { height }]} accessibilityLabel="Map of plant places">
+    <View style={[styles.frame, fill ? styles.fill : { height }]} accessibilityLabel={label}>
       <MapCanvas
         ref={mapRef}
         html={html}
+        label={label}
         onMessage={onMessage}
-        onError={() => setStatus((current) => ({ ...current, failed: true }))}
+        onError={() => setStatus((current) => ({ ...current, ...reduceMapMessage(current, { type: "error", reason: "webview", fatal: true }) }))}
       />
-      {__DEV__ && webError ? (
-        <View pointerEvents="none" style={styles.devError}>
-          <AppText kind="caption">{webError}</AppText>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -136,15 +147,6 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
     minHeight: 480,
-  },
-  devError: {
-    position: "absolute",
-    left: 12,
-    right: 12,
-    top: 210,
-    backgroundColor: colors.card,
-    borderRadius: 8,
-    padding: 8,
   },
   fallback: {
     borderRadius: 16,

@@ -28,6 +28,7 @@ Audience: older adults in Quail Creek (Green Valley, AZ). Use large type and pla
 | uses_wildlife | string | What animals eat or use it, and how |
 | history | string | Naming, cultural and Indigenous history, origin and introduction |
 | fun_facts | string[] | 1-3 short facts |
+| daily_facts | string[] | 2-3 quirky "Did you know?" facts for the random Fact of the Day card ("Another fact" button), each 140 characters or less, drawn only from sourced content already in the entry. In CSV: joined by ` \| ` |
 | description | string | 2-4 plain sentences |
 | locations | {lat,lon,accuracy,date,note,pathName,pathName_note}[] | One per distinct plant; lat/lon decimal degrees (WGS84) from photo GPS, averaged over a burst. In CSV: `lat,lon (accuracy, date, note)` |
 | photos | {file,caption}[] | file = filename in photos/ (`<slug>_<n>_<shot>.jpg`); caption = short plain label. In CSV: `file (caption)` |
@@ -64,6 +65,6 @@ locations[].pathName is the nearest named road from OpenStreetMap Nominatim reve
 | locations[] {lat, lng, pathName, note} | locations[] {lat, lon, pathName, note} (lon becomes lng) |
 | lookCloser[] {months, prompt} | look_closer[] {months, prompt} |
 
-Fields with no camelCase counterpart yet: other_names, id_confidence, id_notes, care_notes, safety_notes, fun_facts, invasive_notes, seasonal_calendar, sources.
+Fields with no camelCase counterpart yet: other_names, id_confidence, id_notes, care_notes, safety_notes, fun_facts, daily_facts, invasive_notes, seasonal_calendar, sources.
 
 Every fact traces to a URL in `sources`. Do not add facts without a source.

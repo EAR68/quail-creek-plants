@@ -7,7 +7,7 @@ import { mapWebViewLayerType } from "@/components/markerAnchor";
 export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
   setSelected: (id: string | null, center?: boolean) => void;
-  setChrome: (chrome: Record<string, number>) => void;
+  setChrome: (chrome: object) => void;
 };
 
 type MapWebView = {
@@ -18,10 +18,11 @@ export const MapCanvas = forwardRef<
   MapCanvasHandle,
   {
     html: string;
+    label?: string;
     onMessage: (data: string) => void;
     onError: () => void;
   }
->(function MapCanvas({ html, onMessage, onError }, ref) {
+>(function MapCanvas({ html, label = "Map of plants", onMessage, onError }, ref) {
   const webRef = useRef<MapWebView>(null);
 
   useImperativeHandle(ref, () => ({
@@ -36,7 +37,7 @@ export const MapCanvas = forwardRef<
         `window.setSelected && window.setSelected(${value}, ${center ? "true" : "false"}); true;`,
       );
     },
-    setChrome(chrome: Record<string, number>) {
+    setChrome(chrome: object) {
       const value = JSON.stringify(chrome);
       webRef.current?.injectJavaScript(`window.setChrome && window.setChrome(${value}); true;`);
     },
@@ -60,8 +61,7 @@ export const MapCanvas = forwardRef<
     javaScriptEnabled: true,
     domStorageEnabled: true,
     setSupportMultipleWindows: false,
-    accessibilityLabel:
-      "Street map with numbered plant markers. Use the plus and minus buttons to zoom.",
+    accessibilityLabel: label,
   };
 
   return createElement(

@@ -77,6 +77,7 @@ export type PlantView = {
   nativeStatus?: string;
   confidence?: string;
   summary?: string;
+  dailyFacts: string[];
   description?: string;
   bloomSeason?: string;
   funFacts: string[];

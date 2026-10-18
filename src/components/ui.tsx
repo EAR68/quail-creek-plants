@@ -1,6 +1,7 @@
 import { type Href, router } from "expo-router";
-import { type ReactNode } from "react";
+import { type ReactNode, type Ref } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -11,6 +12,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
+import { readFontScale } from "@/components/fontScale";
 import { colors, theme } from "@/theme/theme";
 
 type TextKind =
@@ -84,7 +86,17 @@ export function AppText({
   style,
   ...props
 }: TextProps & { kind?: TextKind; color?: string }) {
-  return <Text {...props} style={[kindStyle[kind], { color }, style]} />;
+  const base = kindStyle[kind];
+  const scale = Platform.OS === "web" ? readFontScale() : 1;
+  const sized =
+    scale === 1
+      ? base
+      : {
+          ...base,
+          fontSize: typeof base.fontSize === "number" ? base.fontSize * scale : base.fontSize,
+          lineHeight: typeof base.lineHeight === "number" ? base.lineHeight * scale : base.lineHeight,
+        };
+  return <Text {...props} style={[sized, { color }, style]} />;
 }
 
 type ButtonTone = "primary" | "secondary" | "text" | "sage" | "terracotta" | "quiet" | "danger";
@@ -97,6 +109,8 @@ export function AppButton({
   accessibilityLabel,
   disabled,
   style,
+  numberOfLines,
+  buttonRef,
 }: {
   label: string;
   href?: Href;
@@ -105,6 +119,8 @@ export function AppButton({
   accessibilityLabel?: string;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  numberOfLines?: number;
+  buttonRef?: Ref<View>;
 }) {
   const resolved = tone === "sage" ? "primary" : tone === "quiet" ? "secondary" : tone === "terracotta" ? "primary" : tone === "danger" ? "primary" : tone;
   const textColor =
@@ -116,6 +132,7 @@ export function AppButton({
   }
   return (
     <Pressable
+      ref={buttonRef}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
@@ -129,7 +146,7 @@ export function AppButton({
         style,
       ]}
     >
-      <AppText kind="button" color={textColor} style={styles.buttonLabel}>
+      <AppText kind="button" color={textColor} numberOfLines={numberOfLines} style={styles.buttonLabel}>
         {label}
       </AppText>
     </Pressable>

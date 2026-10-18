@@ -24,7 +24,7 @@ export function MapPreview({
         </AppText>
       ) : null}
       {photo ? (
-        <PlantImage file={photo.file} thumb height={160} label={`${plant.commonName}, ${photo.caption}`} />
+        <PlantImage file={photo.file} thumb height={160} label={photo.caption} />
       ) : null}
       <AppButton
         label="Open this plant"

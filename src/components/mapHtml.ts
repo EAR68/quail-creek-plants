@@ -1,6 +1,22 @@
-import { clusterTapPlan } from "@/components/clusterTap";
-import { numericFilter } from "@/components/numericFilter";
-import { mapPadding } from "@/components/safeInset";
+import { mapAnnouncement } from "@/components/mapAnnouncement";
+import {
+  LABEL_OVERHANG,
+  MIN_MAP_VIEW,
+  PIN_RADIUS,
+  closeNeighborSource,
+  clusterInViewSource,
+  focusPaddingSource,
+  focusedGapPaddingSource,
+  mapPaddingSource,
+  focusedPinPlacementSource,
+  neighborLabelAnchorSource,
+  selectedChipAnchorSource,
+  numericFilterSource,
+  separationSource,
+} from "@/components/mapPageScript";
+import { pinIcons } from "@/components/pinIcons";
+import { mapChrome } from "@/components/safeInset";
+import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
 
 export type MapPinInput = {
   id: string;
@@ -19,8 +35,12 @@ export type MapPinInput = {
  * Pins, clusters, the selected ring, and labels are drawn in the WebGL canvas.
  * DOM markers stay stuck on this Android WebView, and left/top writes cancel drags.
  */
-export function buildMapHtml(pins: readonly MapPinInput[]): string {
+export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: string }): string {
   const payload = JSON.stringify({ pins }).replace(/</g, "\\u003c");
+  const label = escapeHtml(options?.label ?? mapAnnouncement(new Set(pins.map((pin) => pin.id)).size));
+  const iconPayload = JSON.stringify(
+    Object.fromEntries(Object.values(pinIcons).map((icon) => [icon.kind, icon.svg])),
+  ).replace(/</g, "\\u003c");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -41,18 +61,37 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
   </style>
 </head>
 <body>
-  <div id="map" role="region" aria-label="Map of plants"></div>
+  <div id="map" role="region" aria-label="${label}"></div>
   <p class="map-credit" style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:700 16px/1.3 sans-serif;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
+  <script>
+    window.qcPost = function (message) {
+      try {
+        if (message && (message.type === "milestone" || message.type === "map-loaded")) {
+          if (!window.__qcMilestones) window.__qcMilestones = [];
+          window.__qcMilestones.push(message.name || message.type);
+        }
+        var text = JSON.stringify(message);
+        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(text);
+        else if (window.parent) window.parent.postMessage(text, "*");
+      } catch (err) { /* The bridge can be missing while the page is parsing. */ }
+    };
+    window.onerror = function (message, source, lineno) {
+      window.qcPost({ type: "log", level: "error", message: String(message) + " (" + (source || "") + ":" + (lineno || 0) + ")" });
+    };
+    window.addEventListener("unhandledrejection", function (event) {
+      var reason = event && event.reason;
+      window.qcPost({ type: "log", level: "error", message: String(reason && reason.message ? reason.message : reason) });
+    });
+    window.qcPost({ type: "milestone", name: "script-start" });
+  </script>
   <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp.js"></script>
   <script>
     const data = ${payload};
     function post(message) {
-      const text = JSON.stringify(message);
-      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(text);
-      else if (window.parent) window.parent.postMessage(text, "*");
+      if (window.qcPost) window.qcPost(message);
     }
-    function fail(reason) {
-      post({ type: "error", reason: String(reason || "map") });
+    function fail(reason, fatal) {
+      post({ type: "error", reason: String(reason || "map"), fatal: !!fatal });
     }
     let lastLog = "";
     function report(message) {
@@ -80,39 +119,106 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       }
       return originalConsoleError.apply(console, arguments);
     };
+    let lastWarn = "";
+    const originalConsoleWarn = console.warn;
+    console.warn = function () {
+      try {
+        const parts = [];
+        for (let i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
+        const text = parts.join(" ").slice(0, 500);
+        if (text && text !== lastWarn) {
+          lastWarn = text;
+          post({ type: "log", level: "warn", message: text });
+        }
+      } catch (err) {
+        /* Keep the original console working even if the bridge fails. */
+      }
+      return originalConsoleWarn.apply(console, arguments);
+    };
+    function webglAvailable() {
+      try {
+        const canvas = document.createElement("canvas");
+        return !!(canvas.getContext("webgl") || canvas.getContext("experimental-webgl"));
+      } catch (err) {
+        return false;
+      }
+    }
+    const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
     if (!window.maplibregl) {
-      fail("library");
+      fail("library", true);
     } else {
       var workerBlob = new Blob(
         ["importScripts('https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp-worker.js');"],
         { type: "text/javascript" }
       );
       maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
-      const numericFilter = ${numericFilter.toString()};
-      fetch("https://tiles.openfreemap.org/styles/liberty").then(function (res) {
-        if (!res.ok) throw new Error("map style");
-        return res.json();
-      }).then(function (style) {
-        if (style.layers) {
-          style.layers.forEach(function (layer) {
-            if (layer.filter) layer.filter = numericFilter(layer.filter);
-          });
+      const numericFilter = ${numericFilterSource};
+      function boot(style, buffer) {
+      let map;
+      try {
+        const options = {
+          container: "map",
+          style: style,
+          center: [-110.945, 31.893],
+          zoom: 15,
+          maxZoom: 19,
+          attributionControl: true,
+          fadeDuration: 0
+        };
+        if (buffer) {
+          options.preserveDrawingBuffer = true;
+          options.canvasContextAttributes = { antialias: false, preserveDrawingBuffer: true };
         }
-        boot(style);
-      }).catch(function (err) {
-        fail(err && err.message ? err.message : err);
-      });
-      function boot(style) {
-      const map = new maplibregl.Map({
-        container: "map",
-        style: style,
-        center: [-110.945, 31.893],
-        zoom: 15,
-        maxZoom: 19,
-        attributionControl: true,
-        fadeDuration: 0,
-        preserveDrawingBuffer: true
-      });
+        map = new maplibregl.Map(options);
+      } catch (err) {
+        const reason = err && err.message ? err.message : err;
+        report(reason);
+        if (buffer) {
+          try {
+            map = new maplibregl.Map({
+              container: "map",
+              style: style,
+              center: [-110.945, 31.893],
+              zoom: 15,
+              maxZoom: 19,
+              attributionControl: true,
+              fadeDuration: 0
+            });
+          } catch (again) {
+            fail(again && again.message ? again.message : again, true);
+            return;
+          }
+        } else {
+          fail(reason, true);
+          return;
+        }
+      }
+      post({ type: "milestone", name: "map-constructed" });
+      function rewriteNumericFilters() {
+        if (window.__numericFiltersApplied) return;
+        try {
+          const style = map.getStyle();
+          if (!style || !style.layers || !style.layers.length) return;
+          window.__numericFiltersApplied = true;
+          let rewritten = 0;
+          style.layers.forEach(function (layer) {
+            if (!layer || !layer.id || !layer.filter) return;
+            try {
+              map.setFilter(layer.id, numericFilter(layer.filter));
+              rewritten += 1;
+            } catch (err) {
+              report(err && err.message ? err.message : err);
+            }
+          });
+          post({ type: "log", level: "info", message: "style.load setFilter done " + rewritten });
+        } catch (err) {
+          report(err && err.message ? err.message : err);
+        }
+      }
+      if (window.ReactNativeWebView) {
+        map.on("style.load", rewriteNumericFilters);
+        if (map.isStyleLoaded && map.isStyleLoaded()) rewriteNumericFilters();
+      }
       window.__qcMap = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
       const zoomIn = document.querySelector(".maplibregl-ctrl-zoom-in");
@@ -124,32 +230,716 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         bounds.extend([pin.longitude, pin.latitude]);
       });
       let selectedId = null;
+      let labeledFar = data.pins.map(toFeature);
+      let labeledNearby = [];
+      let cullReject = {};
+      const LABEL_ICON_RADIUS = ${PIN_RADIUS};
+      const LABEL_SIDE_GAP = 8;
+      function measureLabel(name, textSize, maxPx) {
+        const words = String(name || "").split(/[^A-Za-z0-9()]+/).filter(Boolean);
+        const charPx = textSize * 0.52;
+        const lines = [];
+        let current = "";
+        for (let i = 0; i < words.length; i += 1) {
+          const word = words[i];
+          if (!current) {
+            current = word;
+            continue;
+          }
+          const together = (current.length + 1 + word.length) * charPx;
+          if (together > maxPx) {
+            lines.push(current);
+            current = word;
+          } else current = current + " " + word;
+        }
+        if (current) lines.push(current);
+        if (!lines.length) lines.push("");
+        let width = textSize;
+        for (let i = 0; i < lines.length; i += 1) width = Math.max(width, lines[i].length * charPx);
+        return { w: width + 8, h: lines.length * textSize * 1.15 + 8 };
+      }
+      // Same anchor geometry as labelScreenBox, with a per-label radial offset.
+      function placedBox(anchor, x, y, w, h, radialEm, textSize) {
+        const scale = textSize / 24;
+        const radial = radialEm * 24;
+        const baseline = 7;
+        const hyp = radial / Math.sqrt(2);
+        let ox = 0;
+        let oy = 0;
+        if (anchor === "top") oy = radial - baseline;
+        else if (anchor === "bottom") oy = -radial + baseline;
+        else if (anchor === "left") ox = radial;
+        else if (anchor === "right") ox = -radial;
+        else if (anchor === "top-left") { ox = hyp; oy = hyp - baseline; }
+        else if (anchor === "top-right") { ox = -hyp; oy = hyp - baseline; }
+        else if (anchor === "bottom-left") { ox = hyp; oy = -hyp + baseline; }
+        else if (anchor === "bottom-right") { ox = -hyp; oy = -hyp + baseline; }
+        const ax = x + ox * scale;
+        const ay = y + oy * scale;
+        let left = ax;
+        let top = ay;
+        if (anchor === "top") { left = ax - w / 2; top = ay; }
+        else if (anchor === "bottom") { left = ax - w / 2; top = ay - h; }
+        else if (anchor === "left") { left = ax; top = ay - h / 2; }
+        else if (anchor === "right") { left = ax - w; top = ay - h / 2; }
+        else if (anchor === "top-left") { left = ax; top = ay; }
+        else if (anchor === "top-right") { left = ax - w; top = ay; }
+        else if (anchor === "bottom-left") { left = ax; top = ay - h; }
+        else if (anchor === "bottom-right") { left = ax - w; top = ay - h; }
+        return { left: left, top: top, right: left + w, bottom: top + h };
+      }
+      function boxHitsPin(box, px, py, radius) {
+        const cx = Math.max(box.left, Math.min(px, box.right));
+        const cy = Math.max(box.top, Math.min(py, box.bottom));
+        const dx = px - cx;
+        const dy = py - cy;
+        return dx * dx + dy * dy < radius * radius;
+      }
+      function placeKey(anchor, maxWidth, radial) {
+        return String(anchor || "") + "|" + String(Number(maxWidth)) + "|" + Number(radial).toFixed(2);
+      }
+      function boxesOverlap(a, b, pad) {
+        return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+      }
+      function placeLabel(name, x, y, ownId, obstacles, bounds, taken) {
+        const anchors = x > bounds.width * 0.5 ? ["right", "left"] : ["left", "right"];
+        const textSize = bounds.textSize;
+        const radialEm = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / textSize;
+        const parts = String(name || "").split(/[^A-Za-z0-9()]+/).filter(Boolean);
+        const charPx = textSize * 0.62;
+        let longest = textSize * 2;
+        for (let i = 0; i < parts.length; i += 1) longest = Math.max(longest, parts[i].length * charPx);
+        const full = Math.max(longest, String(name || "").length * charPx);
+        const widths = [Math.max(longest, full / 2), full];
+        if (ownId && cullReject[ownId] && cullReject[ownId].__all) return null;
+        for (let w = 0; w < widths.length; w += 1) {
+          const size = measureLabel(name, textSize, widths[w]);
+          const lines = Math.max(1, Math.round((size.h - 8) / (textSize * 1.15)));
+          if (lines > 2) continue;
+          const maxWidth = Math.max(2, Math.round((widths[w] / textSize) * 10) / 10);
+          for (let a = 0; a < anchors.length; a += 1) {
+            const key = placeKey(anchors[a], maxWidth, radialEm);
+            if (ownId && cullReject[ownId] && cullReject[ownId][key]) continue;
+            const box = placedBox(anchors[a], x, y, size.w, size.h, radialEm, textSize);
+            if (box.left < 4 || box.right > bounds.width - 4 || box.top < 4 || box.bottom > bounds.height - 4) continue;
+            if (bounds.cardTop > 0 && box.bottom > bounds.cardTop - 24) continue;
+            let blocked = false;
+            const rects = bounds.rects || [];
+            for (let i = 0; i < rects.length; i += 1) {
+              const rect = rects[i];
+              if (box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) continue;
+            for (let i = 0; i < obstacles.length; i += 1) {
+              const pin = obstacles[i];
+              if (pin.id === ownId) continue;
+              if (boxHitsPin(box, pin.x, pin.y, pin.r)) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) continue;
+            for (let i = 0; i < taken.length; i += 1) {
+              if (boxesOverlap(box, taken[i], 4)) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) continue;
+            return { anchor: anchors[a], maxWidth: maxWidth, radial: radialEm, box: box };
+          }
+        }
+        return null;
+      }
+      function stampAnchors(features, taken) {
+        if (!map.project) return features;
+        const canvas = map.getCanvas();
+        const size = {
+          width: canvas && canvas.clientWidth ? canvas.clientWidth : map.getContainer().getBoundingClientRect().width,
+          height: canvas && canvas.clientHeight ? canvas.clientHeight : map.getContainer().getBoundingClientRect().height
+        };
+        const scale = Math.max(1, Number(window.__chrome && window.__chrome.fontScale) || 1);
+        const textSize = 16 * scale;
+        const sheet = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
+        const bounds = {
+          width: size.width,
+          height: size.height,
+          textSize: textSize,
+          cardTop: sheet > 0 ? size.height - sheet : 0,
+          rects: labelObstacleRects(size)
+        };
+        const offsetIds = {};
+        labeledNearby.forEach(function (feature) {
+          const id = feature.properties && feature.properties.id;
+          if (id) offsetIds[id] = true;
+        });
+        const obstacles = [];
+        data.pins.forEach(function (pin) {
+          if (offsetIds[pin.id]) return;
+          const point = map.project([pin.longitude, pin.latitude]);
+          obstacles.push({ id: pin.id, x: point.x, y: point.y, r: pin.id === selectedId ? 34 : 28 });
+        });
+        labeledNearby.forEach(function (feature) {
+          const coords = feature.geometry && feature.geometry.coordinates;
+          const id = feature.properties && feature.properties.id;
+          if (!coords || !id) return;
+          const point = map.project(coords);
+          obstacles.push({ id: id, x: point.x, y: point.y, r: 28 });
+        });
+        return features.map(function (feature) {
+          const coords = feature.geometry && feature.geometry.coordinates;
+          if (!coords) return feature;
+          const point = map.project(coords);
+          const props = {};
+          const current = feature.properties || {};
+          Object.keys(current).forEach(function (key) { props[key] = current[key]; });
+          const placed = placeLabel(props.name, point.x, point.y, props.id, obstacles, bounds, taken);
+          if (placed) {
+            props.anchor = placed.anchor;
+            props.maxWidth = placed.maxWidth;
+            props.radial = placed.radial;
+            props.hide = 0;
+            taken.push(placed.box);
+          } else {
+            props.anchor = "left";
+            props.maxWidth = 9;
+            props.radial = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / textSize;
+            props.hide = 1;
+          }
+          return { type: "Feature", geometry: feature.geometry, properties: props };
+        });
+      }
+      function anchorKey(features) {
+        return features.map(function (feature) {
+          const props = feature.properties || {};
+          return String(props.id || "") + ":" + String(props.anchor || "") + ":" + String(props.hide || 0) + ":" + String(props.maxWidth || "") + ":" + String(props.radial || "");
+        }).join("|");
+      }
+      function aimNeighborLabels() {
+        const taken = [];
+        const nextNear = stampAnchors(labeledNearby, taken);
+        const nextFar = stampAnchors(labeledFar, taken);
+        const farKey = anchorKey(nextFar);
+        const nearKey = anchorKey(nextNear);
+        if (farKey === window.__farAnchorKey && nearKey === window.__nearAnchorKey) return;
+        window.__farAnchorKey = farKey;
+        window.__nearAnchorKey = nearKey;
+        const plants = map.getSource("plants");
+        const nearby = map.getSource("nearby");
+        if (plants) plants.setData({ type: "FeatureCollection", features: nextFar });
+        if (nearby) nearby.setData({ type: "FeatureCollection", features: nextNear });
+      }
       const LABEL_ZOOM = 16;
       const STREET_ZOOM = 17;
-      const CLUSTER_PX = 72;
-      const clusterTapPlan = ${clusterTapPlan.toString()};
-      const mapPadding = ${mapPadding.toString()};
+      const MAX_ZOOM = 19;
+      const CLUSTER_PX = 54;
+      const mapPadding = ${mapPaddingSource};
+      ${focusPaddingSource}
+      ${focusedGapPaddingSource}
+      ${separationSource}
+      ${clusterInViewSource}
+      ${closeNeighborSource}
+      ${neighborLabelAnchorSource}
+      ${selectedChipAnchorSource}
+      ${focusedPinPlacementSource}
       const LABEL_FONT = ["Noto Sans Bold"];
-      window.__chrome = { statusBottom: 0, titleTop: 12, toolsTop: 84, toolsHeight: 104, zoomTop: 88, rightInset: 8 };
-      function applyPadding(chrome) {
-        const pad = mapPadding(chrome || window.__chrome || {});
+      const iconSvgs = ${iconPayload};
+      window.__chrome = ${JSON.stringify(mapChrome(0))};
+      let pinFocused = false;
+      const CLOSE_OFFSET = ${LABEL_OVERHANG};
+      function applyPadding(pad) {
         map.setPadding(pad);
+        const text = "padding-applied top=" + pad.top + " left=" + pad.left + " right=" + pad.right + " bottom=" + pad.bottom;
+        if (text !== window.__padLog) {
+          window.__padLog = text;
+          post({ type: "log", level: "info", message: text });
+        }
         return pad;
+      }
+      function readZoomBox() {
+        const chrome = window.__chrome || {};
+        const node = document.querySelector(".maplibregl-ctrl-top-right");
+        const mapBox = map.getContainer().getBoundingClientRect();
+        if (node && node.getBoundingClientRect) {
+          const box = node.getBoundingClientRect();
+          if (box.height > 0 && box.width > 0) {
+            return { top: box.top - mapBox.top, height: box.height };
+          }
+        }
+        const top = chrome.zoomTop == null ? Number(chrome.titleTop) || 0 : Number(chrome.zoomTop);
+        const height = Number(chrome.zoomHeight) > 0 ? Number(chrome.zoomHeight) : 96;
+        return { top: top, height: height };
+      }
+      function cameraPadding() {
+        const size = map.getContainer().getBoundingClientRect();
+        const viewport = { width: size.width, height: size.height };
+        const chrome = window.__chrome || {};
+        let pad;
+        if (selectedId) {
+          const zoom = readZoomBox();
+          pad = focusedGapPadding({
+            titleTop: chrome.titleTop,
+            zoomTop: zoom.top,
+            zoomHeight: zoom.height,
+            sheetHeight: chrome.sheetHeight
+          }, viewport);
+        } else {
+          pad = clampMapPadding(mapPadding(chrome), viewport, ${MIN_MAP_VIEW});
+        }
+        return applyPadding(pad);
+      }
+      function noteCamera(reason, options) {
+        let text = "camera " + reason;
+        if (options && options.zoom != null) text += " zoom=" + options.zoom;
+        if (options && options.maxZoom != null) text += " maxZoom=" + options.maxZoom;
+        post({ type: "log", level: "info", message: text });
+      }
+      function easeCamera(options, reason) {
+        const padding = options && options.padding ? options.padding : cameraPadding();
+        const next = {};
+        for (const key in options) next[key] = options[key];
+        next.padding = padding;
+        noteCamera(reason, next);
+        map.easeTo(next);
+      }
+      function flyCamera(options, reason) {
+        const padding = cameraPadding();
+        const next = {};
+        for (const key in options) next[key] = options[key];
+        next.padding = padding;
+        noteCamera(reason, next);
+        map.flyTo(next);
+      }
+      function paddingFits(padding) {
+        const size = map.getContainer().getBoundingClientRect();
+        if (!(size.width > 0) || !(size.height > 0)) return true;
+        return padding.left + padding.right < size.width && padding.top + padding.bottom < size.height;
+      }
+      function fitCamera(target, options, reason) {
+        const padding = cameraPadding();
+        if (!paddingFits(padding)) return;
+        const next = { duration: 0, linear: true };
+        if (options) {
+          if (options.maxZoom != null) next.maxZoom = options.maxZoom;
+          if (options.duration != null) next.duration = options.duration;
+        }
+        noteCamera(reason, next);
+        map.fitBounds(target, next);
+      }
+      function metersBetween(a, b) {
+        const radius = 6371000;
+        const dLat = (b.latitude - a.latitude) * Math.PI / 180;
+        const dLon = (b.longitude - a.longitude) * Math.PI / 180;
+        const lat1 = a.latitude * Math.PI / 180;
+        const lat2 = b.latitude * Math.PI / 180;
+        const h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+      }
+      function separationZoom(pin) {
+        let closest = Infinity;
+        const tooClose = overlapMeters(MAX_ZOOM, pin.latitude);
+        data.pins.forEach(function (item) {
+          if (item.id === pin.id) return;
+          const meters = metersBetween(pin, item);
+          if (meters <= tooClose) return;
+          if (meters < closest) closest = meters;
+        });
+        if (!(closest < Infinity)) return STREET_ZOOM;
+        return Math.min(MAX_ZOOM, Math.max(STREET_ZOOM, zoomToSeparate(closest, pin.latitude) + 0.15));
+      }
+      function projectPin(origin, pin, zoom, cx, cy) {
+        const scale = 156543.03392 * Math.cos(origin.latitude * Math.PI / 180) / Math.pow(2, zoom + 1);
+        const north = (pin.latitude - origin.latitude) * 111320;
+        const east = (pin.longitude - origin.longitude) * 111320 * Math.cos(origin.latitude * Math.PI / 180);
+        return { x: cx + east / scale, y: cy - north / scale };
+      }
+      function domObstacle(node) {
+        if (!node || !node.getBoundingClientRect) return null;
+        const mapBox = map.getContainer().getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        if (!(box.width > 0) || !(box.height > 0)) return null;
+        return {
+          left: box.left - mapBox.left,
+          top: box.top - mapBox.top,
+          right: box.right - mapBox.left,
+          bottom: box.bottom - mapBox.top
+        };
+      }
+      // Label collision uses the buttons themselves. Camera padding and the
+      // control column stay in obstacleRects, which only frames the camera.
+      function labelObstacleRects(size) {
+        const chrome = window.__chrome || {};
+        const rects = [];
+        const passed = chrome.controlRects;
+        if (passed && passed.length) {
+          for (let i = 0; i < passed.length; i += 1) {
+            const rect = passed[i];
+            if (!rect) continue;
+            const left = Number(rect.left) || 0;
+            const top = Number(rect.top) || 0;
+            const right = Number(rect.right) || 0;
+            const bottom = Number(rect.bottom) || 0;
+            if (right > left && bottom > top) rects.push({ left: left, top: top, right: right, bottom: bottom });
+          }
+        }
+        [".maplibregl-ctrl-top-right", ".map-credit", ".maplibregl-ctrl-attrib"].forEach(function (selector) {
+          const box = domObstacle(document.querySelector(selector));
+          if (box) rects.push(box);
+        });
+        const sheet = Number(chrome.sheetHeight) || 0;
+        if (sheet > 0) rects.push({ left: 0, top: size.height - sheet, right: size.width, bottom: size.height });
+        return rects;
+      }
+      function obstacleRects(size) {
+        const chrome = window.__chrome || {};
+        const titleTop = Number(chrome.titleTop) || 0;
+        const zoom = readZoomBox();
+        const zoomTop = zoom.top;
+        const zoomHeight = zoom.height;
+        const rightInset = Number(chrome.rightInset) || 0;
+        const sheet = Number(chrome.sheetHeight) || 0;
+        const columnLeft = 16;
+        const columnRight = Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT};
+        const reportedTools = Number(chrome.toolsTop) || 0;
+        const toolsBottom = Math.max(reportedTools, titleTop + 236);
+        const browse = chrome.browseControls !== 0;
+        const rects = [
+          { left: size.width - rightInset - 48, top: zoomTop, right: size.width - rightInset, bottom: zoomTop + zoomHeight }
+        ];
+        if (browse) rects.unshift({ left: columnLeft, top: titleTop, right: columnRight, bottom: toolsBottom });
+        if (sheet > 0) rects.push({ left: 0, top: size.height - sheet, right: size.width, bottom: size.height });
+        return rects;
+      }
+      function hitsObstacle(x, y, rects, margin) {
+        for (let i = 0; i < rects.length; i += 1) {
+          const rect = rects[i];
+          if (x >= rect.left - margin && x <= rect.right + margin && y >= rect.top - margin && y <= rect.bottom + margin) return true;
+        }
+        return false;
+      }
+      function frameIsClear(pin, zoom, cx, cy, size, pad) {
+        const rects = obstacleRects(size);
+        const margin = 26;
+        const points = [];
+        data.pins.forEach(function (item) {
+          if (item.id === pin.id) return;
+          const point = projectPin(pin, item, zoom, cx, cy);
+          point.dist = Math.hypot(point.x - cx, point.y - cy);
+          points.push(point);
+        });
+        const far = [];
+        points.forEach(function (point) {
+          if (point.dist < 60) return;
+          far.push(point);
+        });
+        const parent = far.map(function (_, index) { return index; });
+        function find(index) {
+          if (parent[index] !== index) parent[index] = find(parent[index]);
+          return parent[index];
+        }
+        for (let i = 0; i < far.length; i += 1) {
+          for (let j = i + 1; j < far.length; j += 1) {
+            if (Math.hypot(far[i].x - far[j].x, far[i].y - far[j].y) < 54) parent[find(j)] = find(i);
+          }
+        }
+        const groups = {};
+        far.forEach(function (point, index) {
+          const root = find(index);
+          if (!groups[root]) groups[root] = [];
+          groups[root].push(point);
+        });
+        const sheet = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
+        const cardTop = size.height - sheet;
+        const roots = Object.keys(groups);
+        for (let i = 0; i < roots.length; i += 1) {
+          const group = groups[roots[i]];
+          let x = 0;
+          let y = 0;
+          group.forEach(function (point) { x += point.x; y += point.y; });
+          x /= group.length;
+          y /= group.length;
+          const drawn = x + 24 >= 0 && x - 24 <= size.width && y + 24 >= 0 && y - 24 <= size.height;
+          if (drawn && !clusterFullyInView(x, y, 24, size, pad)) return false;
+          if (drawn && hitsObstacle(x, y, rects, margin)) return false;
+          if (group.length === 1 && zoom >= LABEL_ZOOM && sheet > 0) {
+            const labelTop = y - 80;
+            const labelBottom = y + 80;
+            const labelLeft = x - 80;
+            const labelRight = x + 80;
+            const labelSeen = labelRight >= 0 && labelLeft <= size.width && labelBottom >= 0 && labelTop <= size.height;
+            if (labelSeen && labelBottom > cardTop && labelTop < size.height) return false;
+          }
+        }
+        if (points.some(function (point) { return point.dist < 60; }) && hitsObstacle(cx + CLOSE_OFFSET, cy - CLOSE_OFFSET, rects, margin)) return false;
+        return true;
+      }
+      function chooseFrameZoom(pin, cx, cy, size, pad) {
+        const want = separationZoom(pin);
+        const steps = [];
+        for (let zoom = want; zoom <= MAX_ZOOM + 0.001; zoom += 0.05) steps.push(Math.min(MAX_ZOOM, Math.round(zoom * 100) / 100));
+        for (let zoom = want - 0.05; zoom >= 14; zoom -= 0.05) steps.push(Math.round(zoom * 100) / 100);
+        for (let i = 0; i < steps.length; i += 1) {
+          if (frameIsClear(pin, steps[i], cx, cy, size, pad)) return steps[i];
+        }
+        return want;
+      }
+      function chipSize(name, textSize) {
+        const maxWidth = textSize * 9;
+        const words = String(name || "").split(/\\s+/).filter(Boolean);
+        let textWidth = null;
+        try {
+          const canvas = document.createElement("canvas");
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.font = "700 " + textSize + "px sans-serif";
+            textWidth = function (text) { return ctx.measureText(text).width; };
+          }
+        } catch (err) {
+          textWidth = null;
+        }
+        const charW = textSize * 0.6;
+        function widthOf(text) {
+          if (textWidth) return textWidth(text);
+          return Math.max(charW, String(text).length * charW);
+        }
+        const lines = [];
+        let current = "";
+        words.forEach(function (word) {
+          const next = current ? current + " " + word : word;
+          if (current && widthOf(next) > maxWidth) {
+            lines.push(current);
+            current = word;
+          } else {
+            current = next;
+          }
+        });
+        if (current) lines.push(current);
+        let widest = textSize;
+        lines.forEach(function (line) { widest = Math.max(widest, widthOf(line)); });
+        if (!textWidth && lines.length > 1) widest = Math.max(widest, maxWidth);
+        widest = Math.min(maxWidth, widest);
+        const lineCount = Math.max(1, Math.min(4, lines.length || 1));
+        return { w: widest + 4, h: lineCount * textSize * 1.15 + 4 };
+      }
+      function neighborPinBounds(pin, zoom, size, pad) {
+        let minX = pad.left;
+        let maxX = size.width - pad.right;
+        let minY = pad.top;
+        let maxY = size.height - pad.bottom;
+        let separable = false;
+        data.pins.forEach(function (item) {
+          if (item.id === pin.id) return;
+          const meters = metersBetween(pin, item);
+          if (!(meters <= 40)) return;
+          if (meters <= overlapMeters(zoom, pin.latitude)) return;
+          separable = true;
+          const off = projectPin(pin, item, zoom, 0, 0);
+          minX = Math.max(minX, pad.left - off.x);
+          maxX = Math.min(maxX, size.width - pad.right - off.x);
+          minY = Math.max(minY, pad.top - off.y);
+          maxY = Math.min(maxY, size.height - pad.bottom - off.y);
+        });
+        if (separable && !(maxX >= minX)) return null;
+        if (!(maxY >= minY)) maxY = size.height - pad.bottom;
+        // Let the pin sit higher than the camera padding. A neighbor to the
+        // south keeps its name off the card, and the chip fit still clears
+        // the controls.
+        minY = 24;
+        if (!(maxX >= minX) || !(maxY >= minY)) return null;
+        return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+      }
+      function neighborOffsets(pin, zoom) {
+        const list = [];
+        data.pins.forEach(function (item) {
+          if (item.id === pin.id) return;
+          const meters = metersBetween(pin, item);
+          if (!(meters <= 40)) return;
+          if (meters <= overlapMeters(zoom, pin.latitude)) return;
+          const off = projectPin(pin, item, zoom, 0, 0);
+          list.push({ dx: off.x, dy: off.y, r: 24 });
+        });
+        return list;
+      }
+      function centerForScreenPoint(pin, zoom, sx, sy, cx, cy) {
+        const scale = 156543.03392 * Math.cos(pin.latitude * Math.PI / 180) / Math.pow(2, zoom + 1);
+        const east = (cx - sx) * scale;
+        const north = (sy - cy) * scale;
+        const latRad = pin.latitude * Math.PI / 180;
+        return [
+          pin.longitude + east / (111320 * Math.cos(latRad)),
+          pin.latitude + north / 111320
+        ];
+      }
+      let focusedAnchor = "left";
+      let focusedOffset = { dx: 96, dy: -96 };
+      function chipBoxAt(anchor, w, h, textSize) {
+        const layoutEm = 24;
+        const scale = textSize / layoutEm;
+        const radial = 1.35 * layoutEm;
+        const baseline = 7;
+        let ox = 0;
+        let oy = 0;
+        if (anchor === "top") oy = radial - baseline;
+        else if (anchor === "bottom") oy = -radial + baseline;
+        else if (anchor === "left") ox = radial;
+        else ox = -radial;
+        const ax = ox * scale;
+        const ay = oy * scale;
+        let left = ax;
+        let top = ay;
+        if (anchor === "top") { left = ax - w / 2; top = ay; }
+        else if (anchor === "bottom") { left = ax - w / 2; top = ay - h; }
+        else if (anchor === "left") { left = ax; top = ay - h / 2; }
+        else { left = ax - w; top = ay - h / 2; }
+        return { left: left, top: top, right: left + w, bottom: top + h };
+      }
+      function offsetBesideChip(anchor, w, h, textSize, sx, sy) {
+        const box = chipBoxAt(anchor, w, h, textSize);
+        const options = [[96, -96], [-96, -96], [0, -120], [0, 120], [140, 0], [-140, 0], [96, 96], [-96, 96]];
+        const sizeNow = map.getContainer().getBoundingClientRect();
+        const rects = sx == null ? null : obstacleRects(sizeNow);
+        const sheetNow = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
+        const cardTop = sizeNow.height - sheetNow;
+        let backup = null;
+        for (let i = 0; i < options.length; i += 1) {
+          const dx = options[i][0];
+          const dy = options[i][1];
+          if (Math.hypot(dx, dy) < 68) continue;
+          if (dx >= box.left - 24 && dx <= box.right + 24 && dy >= box.top - 24 && dy <= box.bottom + 24) continue;
+          if (rects && hitsObstacle(sx + dx, sy + dy, rects, 22)) {
+            if (!backup) backup = { dx: dx, dy: dy };
+            continue;
+          }
+          if (sheetNow > 0 && sy + dy + textSize * 1.15 * 3 + 48 > cardTop) {
+            if (!backup) backup = { dx: dx, dy: dy };
+            continue;
+          }
+          return { dx: dx, dy: dy };
+        }
+        return backup || { dx: 96, dy: -96 };
+      }
+      function frameNeighbors(pin) {
+        const size = map.getContainer().getBoundingClientRect();
+        const zoomBox = readZoomBox();
+        const chrome = window.__chrome || {};
+        const pad = focusedGapPadding({
+          titleTop: chrome.titleTop,
+          zoomTop: zoomBox.top,
+          zoomHeight: zoomBox.height,
+          sheetHeight: chrome.sheetHeight
+        }, { width: size.width, height: size.height });
+        const roomX = Math.max(0, size.width - pad.left - pad.right);
+        const roomY = Math.max(0, size.height - pad.top - pad.bottom);
+        const cx = pad.left + roomX / 2;
+        const cy = pad.top + roomY / 2;
+        function keepsLocalsSeparate(zoom) {
+          let ok = true;
+          data.pins.forEach(function (item) {
+            if (!ok || item.id === pin.id) return;
+            const meters = metersBetween(pin, item);
+            if (!(meters <= 40) || meters <= overlapMeters(MAX_ZOOM, pin.latitude)) return;
+            if (meters <= overlapMeters(zoom, pin.latitude)) ok = false;
+          });
+          return ok;
+        }
+        function localsOnScreen(zoom) {
+          let ok = true;
+          data.pins.forEach(function (item) {
+            if (!ok || item.id === pin.id) return;
+            const meters = metersBetween(pin, item);
+            if (meters > 40 || meters <= overlapMeters(MAX_ZOOM, pin.latitude)) return;
+            const point = projectPin(pin, item, zoom, cx, cy);
+            if (point.x < -24 || point.x > size.width + 24 || point.y < -24 || point.y > size.height + 24) ok = false;
+          });
+          return ok;
+        }
+        let pickedZoom = separationZoom(pin);
+        if (size.width > 0 && size.height > 0) {
+          for (let zoom = MAX_ZOOM; zoom >= 14 - 0.001; zoom -= 0.05) {
+            const step = Math.round(Math.min(MAX_ZOOM, zoom) * 100) / 100;
+            if (!keepsLocalsSeparate(step) || !localsOnScreen(step)) continue;
+            pickedZoom = step;
+            break;
+          }
+        }
+        focusedAnchor = "left";
+        focusedOffset = { dx: 96, dy: -96 };
+        showSelected(pin.id, pickedZoom);
+        easeCamera({
+          center: [pin.longitude, pin.latitude],
+          zoom: pickedZoom,
+          duration: 450,
+          padding: pad
+        }, "see-where");
+        if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "visibility", "none");
+      }
+      function chromeCameraKey(value) {
+        const chrome = value || {};
+        return [chrome.titleTop, chrome.toolsTop, chrome.zoomTop, chrome.zoomHeight, chrome.rightInset, chrome.sheetHeight, chrome.fontScale, chrome.controlsRight, chrome.browseControls].join(",");
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
+        const previousSheet = window.__chrome && window.__chrome.sheetHeight ? window.__chrome.sheetHeight : 0;
+        const nextSheet = chrome.sheetHeight || 0;
+        const sameCamera = chromeCameraKey(window.__chrome) === chromeCameraKey(chrome);
+        // React applies chrome before the selection. Save the pre-tap camera
+        // here, before fit or the gap pan can move it. Re-selection no-ops.
+        if (!cameraBeforePin && !selectedId && nextSheet > 0) rememberCamera();
         window.__chrome = chrome;
+        applyFontScale();
+        // A later control-rect measurement must not refit the camera. That
+        // measurement arrives after Close has restored the view.
+        if (sameCamera) {
+          if (!selectedId && map.getSource && map.getSource("plants")) {
+            cullReject = {};
+            cullMiss = {};
+            cullPass = 0;
+            commitLabels();
+          }
+          return;
+        }
         const ctrl = document.querySelector(".maplibregl-ctrl-top-right");
         if (ctrl) {
           if (chrome.zoomTop != null) ctrl.style.top = chrome.zoomTop + "px";
           if (chrome.rightInset != null) ctrl.style.right = chrome.rightInset + "px";
         }
-        applyPadding(chrome);
+        if (selectedId && cameraBeforePin && previousSheet > 0 && nextSheet === 0) return;
+        if (!selectedId && nextSheet > 0) return;
+        if (restoredView && !selectedId && nextSheet === 0) {
+          restoredView = false;
+          return;
+        }
+        cameraPadding();
+        if (selectedId && (pinFocused || nextSheet !== previousSheet)) {
+          const pin = findPin(selectedId);
+          if (pin) {
+            if (pinFocused) {
+              frameNeighbors(pin);
+              return;
+            }
+            const point = map.project([pin.longitude, pin.latitude]);
+            const size = map.getContainer().getBoundingClientRect();
+            const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
+            const hidden = point.y > size.height - pad.bottom || point.y < pad.top || point.x < pad.left || point.x > size.width - pad.right;
+            if (hidden) easeCamera({ center: [pin.longitude, pin.latitude], duration: 350 }, "selected");
+            return;
+          }
+        }
+        if (selectedId || cameraBeforePin || restoredView) {
+          restoredView = false;
+          return;
+        }
         didFit = false;
         fit();
       };
       function iconName(glyph) {
-        return glyph && String(glyph).indexOf("🌵") !== -1 ? "cactus" : "leaf";
+        const text = String(glyph || "");
+        if (text.indexOf("🌵") !== -1) return "cactus";
+        if (text.indexOf("🌼") !== -1 || text.indexOf("🌸") !== -1) return "flower";
+        return "leaf";
       }
       function toFeature(pin) {
         return {
@@ -161,46 +951,263 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       function emptyCollection() {
         return { type: "FeatureCollection", features: [] };
       }
-      function paintIcon(kind) {
+      function drawFallback(kind) {
         const canvas = document.createElement("canvas");
         canvas.width = 64;
         canvas.height = 64;
         const g = canvas.getContext("2d");
-        g.lineCap = "round";
-        g.lineJoin = "round";
-        g.strokeStyle = "#FFFFFF";
-        g.fillStyle = "#FFFFFF";
-        g.lineWidth = 6;
+        g.clearRect(0, 0, 64, 64);
         if (kind === "cactus") {
+          g.fillStyle = "#5CDB3A";
+          g.strokeStyle = "#145214";
+          g.lineWidth = 3;
+          g.fillRect(10, 26, 16, 14);
+          g.strokeRect(10, 26, 16, 14);
+          g.fillRect(38, 20, 16, 14);
+          g.strokeRect(38, 20, 16, 14);
+          g.fillRect(24, 14, 16, 42);
+          g.strokeRect(24, 14, 16, 42);
+          g.fillStyle = "#FF3B6A";
           g.beginPath();
-          g.moveTo(32, 52);
-          g.lineTo(32, 16);
-          g.moveTo(32, 38);
-          g.lineTo(16, 38);
-          g.lineTo(16, 22);
-          g.moveTo(32, 30);
-          g.lineTo(48, 30);
-          g.lineTo(48, 14);
-          g.stroke();
+          g.arc(32, 12, 5, 0, Math.PI * 2);
+          g.fill();
+        } else if (kind === "flower") {
+          g.fillStyle = "#FFE14A";
+          [[32, 14], [50, 30], [43, 50], [21, 50], [14, 30]].forEach(function (point) {
+            g.beginPath();
+            g.arc(point[0], point[1], 11, 0, Math.PI * 2);
+            g.fill();
+          });
+          g.fillStyle = "#FF5A1F";
+          g.beginPath();
+          g.arc(32, 32, 8, 0, Math.PI * 2);
+          g.fill();
         } else {
+          g.fillStyle = "#B6F25A";
           g.beginPath();
-          g.ellipse(34, 34, 13, 22, -0.7, 0, Math.PI * 2);
+          g.moveTo(32, 4);
+          g.bezierCurveTo(54, 18, 60, 40, 32, 60);
+          g.bezierCurveTo(4, 40, 10, 18, 32, 4);
           g.fill();
         }
-        return g.getImageData(0, 0, canvas.width, canvas.height);
+        return g.getImageData(0, 0, 64, 64);
       }
-      function labelLayout(overlap) {
+      function loadIcon(kind) {
+        return new Promise(function (resolve) {
+          function giveUp(reason) {
+            if (reason) report("icon " + kind + " " + reason);
+            try { resolve(drawFallback(kind)); } catch (err) { resolve(null); }
+          }
+          try {
+            const svg = iconSvgs[kind];
+            if (!svg) {
+              giveUp("");
+              return;
+            }
+            const image = new Image();
+            image.onload = function () {
+              try {
+                const canvas = document.createElement("canvas");
+                canvas.width = 64;
+                canvas.height = 64;
+                const g = canvas.getContext("2d");
+                if (!g) {
+                  giveUp("canvas");
+                  return;
+                }
+                g.clearRect(0, 0, 64, 64);
+                g.drawImage(image, 0, 0, 64, 64);
+                const pixels = g.getImageData(0, 0, 64, 64);
+                const center = (32 * 64 + 32) * 4;
+                if (pixels.data[center + 3] < 200) resolve(drawFallback(kind));
+                else resolve(pixels);
+              } catch (err) {
+                giveUp(err && err.message ? err.message : "raster");
+              }
+            };
+            image.onerror = function () {
+              giveUp("decode");
+            };
+            image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+          } catch (err) {
+            giveUp(err && err.message ? err.message : "start");
+          }
+        });
+      }
+      const iconBitmaps = {};
+      let iconsReady = null;
+      function prepareIcons() {
+        if (!iconsReady) {
+          post({ type: "milestone", name: "icons-start" });
+          iconsReady = Promise.all(["leaf", "cactus", "flower"].map(function (kind) {
+            return loadIcon(kind).then(function (pixels) {
+              if (pixels) iconBitmaps[kind] = pixels;
+            });
+          })).then(function () {
+            const ready = !!(iconBitmaps.leaf && iconBitmaps.cactus && iconBitmaps.flower);
+            post({ type: "milestone", name: ready ? "icons-ready" : "icons-fallback" });
+          }).catch(function (err) {
+            report(err && err.message ? err.message : err);
+            post({ type: "milestone", name: "icons-fallback" });
+          });
+        }
+        return iconsReady;
+      }
+      function clearIcon() {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const g = canvas.getContext("2d");
+          if (!g) return null;
+          return g.getImageData(0, 0, 1, 1);
+        } catch (err) {
+          return null;
+        }
+      }
+      map.on("styleimagemissing", function (event) {
+        const id = event && event.id;
+        if (!id || id === "leaf" || id === "cactus" || id === "flower" || map.hasImage(id)) return;
+        try {
+          const image = clearIcon();
+          if (image) map.addImage(id, image);
+        } catch (err) {
+          /* A missing sprite must not stop the style from painting. */
+        }
+      });
+      function addLabelChip() {
+        const canvas = document.createElement("canvas");
+        const ratio = 2;
+        const size = 48;
+        canvas.width = size * ratio;
+        canvas.height = size * ratio;
+        const g = canvas.getContext("2d");
+        if (!g) return;
+        const radius = 12 * ratio;
+        const inset = ratio;
+        const x = inset;
+        const y = inset;
+        const w = canvas.width - inset * 2;
+        const h = canvas.height - inset * 2;
+        g.beginPath();
+        g.moveTo(x + radius, y);
+        g.arcTo(x + w, y, x + w, y + h, radius);
+        g.arcTo(x + w, y + h, x, y + h, radius);
+        g.arcTo(x, y + h, x, y, radius);
+        g.arcTo(x, y, x + w, y, radius);
+        g.closePath();
+        g.fillStyle = "#FFFFFF";
+        g.strokeStyle = "#EADBC2";
+        g.lineWidth = 2 * ratio;
+        g.fill();
+        g.stroke();
+        const image = g.getImageData(0, 0, canvas.width, canvas.height);
+        if (!map.hasImage("label-chip")) {
+          map.addImage("label-chip", image, {
+            pixelRatio: ratio,
+            stretchX: [[24, 72]],
+            stretchY: [[24, 72]],
+            content: [16, 16, 80, 80]
+          });
+        }
+      }
+      function selectedLabelLayout() {
         return {
           "text-field": ["get", "name"],
           "text-font": LABEL_FONT,
           "text-size": 16,
           "text-max-width": 9,
           "text-line-height": 1.15,
-          "text-anchor": "top",
-          "text-offset": [0, 1.5],
-          "text-justify": "center",
-          "text-allow-overlap": overlap
+          "text-variable-anchor": ["right", "left", "top", "bottom"],
+          "text-radial-offset": 1.35,
+          "text-justify": "auto",
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+          "icon-image": "label-chip",
+          "icon-text-fit": "both",
+          "icon-text-fit-padding": [6, 10, 6, 10],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+          "symbol-sort-key": 1000,
+          "visibility": "none"
         };
+      }
+      function applyFontScale() {
+        const scale = Math.max(1, Number(window.__chrome && window.__chrome.fontScale) || 1);
+        const size = 16 * scale;
+        const radial = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / size;
+        ["pin-label", "nearby-label"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
+          map.setLayoutProperty(layer, "text-size", size);
+          map.setLayoutProperty(layer, "text-radial-offset", ["coalesce", ["get", "radial"], radial]);
+        });
+        if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "text-size", size);
+      }
+      function neighborLabelsVisible(show) {
+        const value = show ? "visible" : "none";
+        ["pin-label", "nearby-label"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
+          if (map.getLayoutProperty(layer, "visibility") !== value) {
+            map.setLayoutProperty(layer, "visibility", value);
+          }
+        });
+      }
+      function aimSelectedLabel() {
+        if (!map.getLayer("selected-label")) return;
+        if (map.getLayoutProperty("selected-label", "visibility") !== "none") {
+          map.setLayoutProperty("selected-label", "visibility", "none");
+        }
+        return;
+        if (!selectedId || !map.getLayer("selected-label")) return;
+        const pin = findPin(selectedId);
+        if (!pin) return;
+        const point = map.project([pin.longitude, pin.latitude]);
+        const size = map.getContainer().getBoundingClientRect();
+        const chrome = window.__chrome || {};
+        const scale = Math.max(1, Number(chrome.fontScale) || 1);
+        const textSize = 16 * scale;
+        const chip = chipSize(pin.name, textSize);
+        const controlsBottom = Math.max(Number(chrome.toolsTop) || 0, (Number(chrome.titleTop) || 0) + 232);
+        const controlsRight = Number(chrome.controlsRight) || 0;
+        const cardTop = size.height - (Number(chrome.sheetHeight) || 0);
+        const neighbors = neighborOffsets(pin, map.getZoom());
+        neighbors.push({ dx: focusedOffset.dx, dy: focusedOffset.dy, r: 24 });
+        const place = focusedPinPlacement(
+          point.x,
+          point.y,
+          chip.w,
+          chip.h,
+          textSize,
+          size.width,
+          size.height,
+          controlsBottom,
+          controlsRight,
+          cardTop,
+          24,
+          null,
+          neighbors
+        );
+        const anchored = place && Math.abs(place.x - point.x) < 2 && Math.abs(place.y - point.y) < 2;
+        const anchor = anchored ? place.anchor : focusedAnchor;
+        map.setLayoutProperty("selected-label", "text-size", textSize);
+        map.setLayoutProperty("selected-label", "text-variable-anchor", [anchor]);
+      }
+      function labelLayout(overlap, sortKey) {
+        const layout = {
+          "text-field": ["case", ["==", ["get", "hide"], 1], "", ["get", "name"]],
+          "text-font": LABEL_FONT,
+          "text-size": 16,
+          "text-max-width": ["coalesce", ["get", "maxWidth"], 9],
+          "text-line-height": 1.15,
+          "text-anchor": ["coalesce", ["get", "anchor"], "left"],
+          "text-radial-offset": ["coalesce", ["get", "radial"], (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / 16],
+          "text-justify": "auto",
+          "text-allow-overlap": overlap,
+          "text-ignore-placement": false,
+          "text-padding": 0
+        };
+        if (sortKey) layout["symbol-sort-key"] = sortKey;
+        return layout;
       }
       const labelPaint = {
         "text-color": "#1F1A17",
@@ -208,17 +1215,102 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         "text-halo-width": 2
       };
       let installed = false;
+      let cameraBeforePin = null;
+      let restoredView = false;
+      function paddingSnapshot() {
+        const pad = map.getPadding ? map.getPadding() : {};
+        return {
+          top: Number(pad.top) || 0,
+          right: Number(pad.right) || 0,
+          bottom: Number(pad.bottom) || 0,
+          left: Number(pad.left) || 0
+        };
+      }
+      function rememberCamera() {
+        if (cameraBeforePin) return;
+        const center = map.getCenter();
+        cameraBeforePin = {
+          lng: center.lng,
+          lat: center.lat,
+          zoom: map.getZoom(),
+          bearing: map.getBearing ? map.getBearing() : 0,
+          pitch: map.getPitch ? map.getPitch() : 0,
+          padding: paddingSnapshot()
+        };
+      }
+      function restoreCamera() {
+        const saved = cameraBeforePin;
+        cameraBeforePin = null;
+        restoredView = true;
+        if (!saved) return;
+        if (map.stop) map.stop();
+        const pad = saved.padding || { top: 0, right: 0, bottom: 0, left: 0 };
+        applyPadding(pad);
+        noteCamera("restore-view", { zoom: saved.zoom });
+        map.jumpTo({
+          center: [saved.lng, saved.lat],
+          zoom: saved.zoom,
+          bearing: saved.bearing,
+          pitch: saved.pitch,
+          padding: pad
+        });
+      }
+      function syncPinAccess() {
+        let host = document.getElementById("pin-access");
+        if (!host) {
+          host = document.createElement("div");
+          host.id = "pin-access";
+          host.style.position = "absolute";
+          host.style.width = "1px";
+          host.style.height = "1px";
+          host.style.overflow = "hidden";
+          host.style.clip = "rect(0 0 0 0)";
+          host.style.pointerEvents = "none";
+          document.body.appendChild(host);
+          host.addEventListener("click", function (event) {
+            const target = event.target;
+            const button = target && target.closest ? target.closest("button") : null;
+            if (!button) return;
+            const id = button.getAttribute("data-pin");
+            if (!id) return;
+            rememberCamera();
+            post({ type: "log", level: "info", message: "pin-tap " + id });
+            post({ type: "select", id: id });
+          });
+        }
+        const next = data.pins.map(function (pin) {
+          const name = String(pin.name || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+          const label = name + " map pin";
+          return '<button type="button" data-pin="' + pin.id + '" aria-label="' + label + '">' + name + "</button>";
+        }).join("");
+        if (host.innerHTML !== next) host.innerHTML = next;
+      }
       function install() {
         if (installed || !map.isStyleLoaded()) return;
-        map.addImage("leaf", paintIcon("leaf"), { pixelRatio: 2 });
-        map.addImage("cactus", paintIcon("cactus"), { pixelRatio: 2 });
+        let iconsOk = true;
+        ["leaf", "cactus", "flower"].forEach(function (kind) {
+          if (!iconBitmaps[kind]) {
+            iconsOk = false;
+            return;
+          }
+          try {
+            if (!map.hasImage(kind)) map.addImage(kind, iconBitmaps[kind], { pixelRatio: 2 });
+          } catch (err) {
+            iconsOk = false;
+            report("icon " + kind + " " + (err && err.message ? err.message : err));
+          }
+        });
+        if (!iconsOk) post({ type: "milestone", name: "icons-skipped" });
         map.addSource("plants", {
           type: "geojson",
           data: { type: "FeatureCollection", features: data.pins.map(toFeature) },
           cluster: true,
           clusterRadius: CLUSTER_PX,
-          clusterMaxZoom: STREET_ZOOM - 1
+          clusterMaxZoom: MAX_ZOOM,
+          maxzoom: MAX_ZOOM + 1
         });
+        map.addSource("nearby", { type: "geojson", data: emptyCollection() });
+        map.addSource("close", { type: "geojson", data: emptyCollection() });
         map.addSource("selected", { type: "geojson", data: emptyCollection() });
         map.addSource("user", { type: "geojson", data: emptyCollection() });
         map.addLayer({
@@ -227,8 +1319,8 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           source: "plants",
           filter: ["has", "point_count"],
           paint: {
-            "circle-color": "#1E5A85",
-            "circle-radius": 24,
+            "circle-color": "#2F5D3A",
+            "circle-radius": 22,
             "circle-stroke-width": 3,
             "circle-stroke-color": "#FFFFFF"
           }
@@ -241,7 +1333,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           layout: {
             "text-field": ["to-string", ["get", "point_count"]],
             "text-font": LABEL_FONT,
-            "text-size": 20,
+            "text-size": 18,
             "text-allow-overlap": true
           },
           paint: { "text-color": "#FFFFFF" }
@@ -258,17 +1350,20 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
             "circle-stroke-color": "#FFFFFF"
           }
         });
-        map.addLayer({
-          id: "pin-icon",
-          type: "symbol",
-          source: "plants",
-          filter: ["!", ["has", "point_count"]],
-          layout: {
-            "icon-image": ["get", "icon"],
-            "icon-size": 1,
-            "icon-allow-overlap": true
-          }
-        });
+        if (iconsOk) {
+          map.addLayer({
+            id: "pin-icon",
+            type: "symbol",
+            source: "plants",
+            filter: ["!", ["has", "point_count"]],
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-size": 1,
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": false
+            }
+          });
+        }
         map.addLayer({
           id: "pin-label",
           type: "symbol",
@@ -279,12 +1374,81 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           paint: labelPaint
         });
         map.addLayer({
+          id: "nearby-body",
+          type: "circle",
+          source: "nearby",
+          paint: {
+            "circle-color": "#2F5D3A",
+            "circle-radius": 24,
+            "circle-stroke-width": 3,
+            "circle-stroke-color": "#FFFFFF"
+          }
+        });
+        if (iconsOk) {
+          map.addLayer({
+            id: "nearby-icon",
+            type: "symbol",
+            source: "nearby",
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-size": 1,
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": false
+            }
+          });
+        }
+        map.addLayer({
+          id: "nearby-label",
+          type: "symbol",
+          source: "nearby",
+          minzoom: LABEL_ZOOM,
+          layout: labelLayout(false),
+          paint: labelPaint
+        });
+        map.addLayer({
+          id: "close-cluster",
+          type: "circle",
+          source: "close",
+          paint: {
+            "circle-color": "#2F5D3A",
+            "circle-radius": 22,
+            "circle-stroke-width": 3,
+            "circle-stroke-color": "#FFFFFF",
+            "circle-translate": [CLOSE_OFFSET, -CLOSE_OFFSET],
+            "circle-translate-anchor": "viewport"
+          }
+        });
+        map.addLayer({
+          id: "close-count",
+          type: "symbol",
+          source: "close",
+          layout: {
+            "text-field": ["to-string", ["get", "count"]],
+            "text-font": LABEL_FONT,
+            "text-size": 18,
+            "text-offset": [CLOSE_OFFSET / 20, -CLOSE_OFFSET / 20],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true
+          },
+          paint: { "text-color": "#FFFFFF" }
+        });
+        map.addLayer({
+          id: "user-halo",
+          type: "circle",
+          source: "user",
+          paint: {
+            "circle-radius": 20,
+            "circle-color": "#1E5A85",
+            "circle-opacity": 0.25
+          }
+        });
+        map.addLayer({
           id: "user-dot",
           type: "circle",
           source: "user",
           paint: {
-            "circle-radius": 8,
-            "circle-color": "#1D4E89",
+            "circle-radius": 9,
+            "circle-color": "#1E5A85",
             "circle-stroke-width": 3,
             "circle-stroke-color": "#FFFFFF"
           }
@@ -309,25 +1473,38 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
             "circle-stroke-color": "#FFFFFF"
           }
         });
-        map.addLayer({
-          id: "selected-icon",
-          type: "symbol",
-          source: "selected",
-          layout: {
-            "icon-image": ["get", "icon"],
-            "icon-size": 1.25,
-            "icon-allow-overlap": true
-          }
-        });
+        if (iconsOk) {
+          map.addLayer({
+            id: "selected-icon",
+            type: "symbol",
+            source: "selected",
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-size": 1.25,
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": false,
+              "symbol-sort-key": 1000
+            }
+          });
+        }
+        addLabelChip();
         map.addLayer({
           id: "selected-label",
           type: "symbol",
           source: "selected",
-          layout: labelLayout(true),
-          paint: labelPaint
+          layout: selectedLabelLayout(),
+          paint: {
+            "text-color": "#1F1A17",
+            "text-halo-width": 0
+          }
         });
         installed = true;
-        ["clusters", "cluster-count", "pin-body", "pin-icon", "pin-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+        applyFontScale();
+        syncPinAccess();
+        raiseSelected();
+        post({ type: "milestone", name: "sources-added" });
+        ["clusters", "cluster-count", "close-cluster", "close-count", "pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
           map.on("click", layer, function (event) {
             handleTap(event.point);
           });
@@ -346,69 +1523,130 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         });
         return pin;
       }
-      function showSelected(id) {
+      function raiseSelected() {
+        ["selected-ring", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+          if (map.getLayer(layer)) map.moveLayer(layer);
+        });
+        // Place neighbor names after the icons so collision can move them off a pin.
+        ["pin-label", "nearby-label"].forEach(function (layer) {
+          if (map.getLayer(layer)) map.moveLayer(layer);
+        });
+      }
+      function splitPins(selected, zoom) {
+        const far = [];
+        const close = [];
+        const origin = selected ? findPin(selected) : null;
+        const tooClose = origin ? overlapMeters(zoom || MAX_ZOOM, origin.latitude) : 0;
+        data.pins.forEach(function (pin) {
+          if (origin && pin.id === origin.id) return;
+          if (origin && metersBetween(origin, pin) <= tooClose) close.push(pin);
+          else far.push(toFeature(pin));
+        });
+        return { far: { type: "FeatureCollection", features: far }, close: close };
+      }
+      function showSelected(id, zoom) {
         selectedId = id || null;
+        neighborLabelsVisible(!selectedId);
         const source = map.getSource("selected");
-        if (!source) return;
+        const plants = map.getSource("plants");
+        const closeSource = map.getSource("close");
+        if (!source || !plants) return;
         const pin = selectedId ? findPin(selectedId) : null;
+        const split = splitPins(selectedId, zoom);
         source.setData(pin ? { type: "FeatureCollection", features: [toFeature(pin)] } : emptyCollection());
+        labeledFar = split.far.features;
+        const plan = closeNeighborPlan(split.close.length);
+        if (plan === "offset-pin" && pin) {
+          const other = split.close[0];
+          labeledNearby = [{
+            type: "Feature",
+            geometry: { type: "Point", coordinates: offsetLonLat(pin, zoom || MAX_ZOOM, focusedOffset.dx, focusedOffset.dy) },
+            properties: { id: other.id, name: other.name, icon: iconName(other.glyph) }
+          }];
+        } else {
+          labeledNearby = [];
+        }
+        aimNeighborLabels();
+        if (closeSource) {
+          closeSource.setData(plan === "badge" && pin ? {
+            type: "FeatureCollection",
+            features: [{
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [pin.longitude, pin.latitude] },
+              properties: {
+                count: split.close.length,
+                ids: split.close.map(function (item) { return item.id; }).join(",")
+              }
+            }]
+          } : emptyCollection());
+        }
         const hide = ["!=", ["get", "id"], selectedId || ""];
         ["pin-body", "pin-icon", "pin-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
           map.setFilter(layer, ["all", ["!", ["has", "point_count"]], hide]);
         });
+        raiseSelected();
+      }
+      function offsetLonLat(origin, zoom, dx, dy) {
+        const scale = 156543.03392 * Math.cos(origin.latitude * Math.PI / 180) / Math.pow(2, (zoom || MAX_ZOOM) + 1);
+        const east = (dx == null ? focusedOffset.dx : dx) * scale;
+        const north = -((dy == null ? focusedOffset.dy : dy) * scale);
+        const latRad = origin.latitude * Math.PI / 180;
+        return [
+          origin.longitude + east / (111320 * Math.cos(latRad)),
+          origin.latitude + north / 111320
+        ];
+      }
+      function sameCoordinates(leaves) {
+        const origin = leaves[0].geometry && leaves[0].geometry.coordinates;
+        if (!origin) return false;
+        for (let i = 1; i < leaves.length; i += 1) {
+          const coords = leaves[i].geometry && leaves[i].geometry.coordinates;
+          if (!coords || coords[0] !== origin[0] || coords[1] !== origin[1]) return false;
+        }
+        return true;
       }
       function openCluster(feature) {
         const source = map.getSource("plants");
-        const clusterId = feature.properties && feature.properties.cluster_id;
-        if (!source || clusterId == null || !source.getClusterLeaves) return;
-        source.getClusterLeaves(clusterId, 100, 0, function (err, leaves) {
-          if (err || !leaves) {
-            report(err && err.message ? err.message : "cluster");
+        const rawId = feature.properties && feature.properties.cluster_id;
+        const clusterId = typeof rawId === "string" ? Number(rawId) : rawId;
+        if (!source || clusterId == null || !source.getClusterLeaves || !source.getClusterExpansionZoom) return;
+        // MapLibre 5 returns a Promise. A callback is ignored, so the tap did nothing.
+        Promise.all([
+          source.getClusterLeaves(clusterId, 100, 0),
+          source.getClusterExpansionZoom(clusterId)
+        ]).then(function (result) {
+          const leaves = result[0];
+          const expansionZoom = Number(result[1]);
+          if (!leaves || !leaves.length || !Number.isFinite(expansionZoom)) {
+            report("cluster");
             return;
           }
-          const points = leaves.map(function (leaf) {
-            const coords = leaf.geometry.coordinates;
-            const projected = map.project(coords);
-            return {
-              id: leaf.properties && leaf.properties.id,
-              x: projected.x,
-              y: projected.y
-            };
+          const ids = [];
+          leaves.forEach(function (leaf) {
+            const id = leaf.properties && leaf.properties.id;
+            if (id && ids.indexOf(id) < 0) ids.push(id);
           });
-          let closest = Infinity;
-          let farthest = 0;
-          for (let i = 0; i < points.length; i++) {
-            for (let j = i + 1; j < points.length; j++) {
-              const dx = points[i].x - points[j].x;
-              const dy = points[i].y - points[j].y;
-              const dist = Math.sqrt(dx * dx + dy * dy);
-              if (dist < closest) closest = dist;
-              if (dist > farthest) farthest = dist;
-            }
-          }
-          const plan = points.length < 2 ? { action: "list" } : clusterTapPlan({
-            zoom: map.getZoom(),
-            maxZoom: map.getMaxZoom(),
-            streetZoom: STREET_ZOOM,
-            closestPx: closest,
-            farthestPx: farthest,
-            clusterPx: CLUSTER_PX
-          });
-          if (!plan || plan.action === "list") {
-            const ids = [];
-            points.forEach(function (point) {
-              if (point.id && ids.indexOf(point.id) < 0) ids.push(point.id);
-            });
+          const current = map.getZoom();
+          const maxZoom = map.getMaxZoom();
+          // Supercluster returns clusterMaxZoom + 1 when the points never separate.
+          // A camera just under a whole zoom, such as 11.964 under 12, can still split.
+          const ceiling = Math.min(maxZoom, MAX_ZOOM);
+          if (expansionZoom > ceiling || sameCoordinates(leaves)) {
+            post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
             post({ type: "cluster", ids: ids });
             return;
           }
           const center = feature.geometry && feature.geometry.coordinates;
-          map.easeTo({
+          const nextZoom = Math.min(maxZoom, Math.max(expansionZoom, current + 1));
+          post({ type: "log", level: "info", message: "cluster-tap zoom " + nextZoom });
+          easeCamera({
             center: center,
-            zoom: plan.zoom,
+            zoom: nextZoom,
             duration: 450
-          });
+          }, "cluster");
+        }).catch(function (err) {
+          report(err && err.message ? err.message : err);
         });
       }
       let lastTap = 0;
@@ -416,6 +1654,18 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
       function handleTap(point) {
         const now = Date.now();
         if (now - lastTap < 450) return;
+        const closeLayers = ["close-cluster", "close-count"].filter(function (layer) { return map.getLayer(layer); });
+        const closeHits = closeLayers.length ? map.queryRenderedFeatures(point, { layers: closeLayers }) : [];
+        if (closeHits.length) {
+          const rawIds = closeHits[0].properties && closeHits[0].properties.ids;
+          const ids = String(rawIds || "").split(",").filter(Boolean);
+          if (ids.length) {
+            lastTap = now;
+            post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
+            post({ type: "cluster", ids: ids });
+            return;
+          }
+        }
         const clusters = map.queryRenderedFeatures(point, { layers: ["clusters", "cluster-count"] });
         if (clusters.length) {
           lastTap = now;
@@ -423,7 +1673,7 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
           return;
         }
         const pins = map.queryRenderedFeatures(point, {
-          layers: ["pin-body", "pin-icon", "pin-label", "selected-body", "selected-icon", "selected-label"]
+          layers: ["pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"]
         });
         const ids = [];
         pins.forEach(function (feature) {
@@ -432,8 +1682,14 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         });
         if (!ids.length) return;
         lastTap = now;
-        if (ids.length > 1) post({ type: "cluster", ids: ids });
-        else post({ type: "select", id: ids[0] });
+        if (ids.length > 1) {
+          post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
+          post({ type: "cluster", ids: ids });
+        } else {
+          rememberCamera();
+          post({ type: "log", level: "info", message: "pin-tap " + ids[0] });
+          post({ type: "select", id: ids[0] });
+        }
       }
       map.on("touchstart", function (event) {
         touchStart = event.point ? { x: event.point.x, y: event.point.y } : null;
@@ -458,30 +1714,29 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
             properties: {}
           }]
         });
-        map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) });
+        flyCamera({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) }, "center-on-me");
       };
       window.setSelected = function (id, center) {
-        showSelected(id);
-        if (!id) return;
-        const pin = findPin(id);
-        if (!pin) return;
-        if (center) {
-          map.easeTo({
-            center: [pin.longitude, pin.latitude],
-            zoom: Math.max(map.getZoom(), STREET_ZOOM),
-            duration: 450
-          });
+        if (!id) {
+          showSelected(null);
+          pinFocused = false;
+          restoreCamera();
           return;
         }
-        const point = map.project([pin.longitude, pin.latitude]);
-        const size = map.getContainer().getBoundingClientRect();
-        const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
-        const cramped = point.x < pad.left + 48 || point.x > size.width - pad.right - 48 || point.y < pad.top + 48 || point.y > size.height - pad.bottom - 48;
-        if (cramped) map.easeTo({ center: [pin.longitude, pin.latitude], duration: 350 });
+        rememberCamera();
+        showSelected(id);
+        const pin = findPin(id);
+        if (!pin) return;
+        pinFocused = true;
+        frameNeighbors(pin);
       };
       map.on("error", function (event) {
         const err = event && event.error;
-        report(err && err.message ? err.message : "map error");
+        const text = String(err && err.message ? err.message : "map error");
+        report(text);
+        if (!window.__mapLoadedPosted && /webgl|failed to initialize|Failed to load style/i.test(text)) {
+          fail(text, true);
+        }
       });
       let announced = false;
       let didFit = false;
@@ -489,28 +1744,205 @@ export function buildMapHtml(pins: readonly MapPinInput[]): string {
         if (didFit) return;
         try {
           map.resize();
-          applyPadding(window.__chrome);
+          cameraPadding();
           if (!bounds.isEmpty()) {
-            map.fitBounds(bounds, { maxZoom: 17, duration: 0 });
+            fitCamera(bounds, { maxZoom: 17, duration: 0 }, "initial");
           }
           didFit = true;
         } catch (err) {
           /* The style can still be loading. The next attempt fits the pins. */
         }
       }
-      function announce() {
+      function finishSetup() {
         try { install(); } catch (err) { report(err && err.message ? err.message : err); }
         fit();
-        if (!announced && map.getLayer("pin-body")) {
+        if (!announced) {
           announced = true;
           post({ type: "ready" });
         }
       }
-      map.on("load", announce);
-      setTimeout(announce, 800);
+      function markLoaded(via) {
+        if (window.__mapLoadedPosted) return;
+        window.__mapLoadedPosted = true;
+        post({ type: "map-loaded", message: "map-loaded via " + via });
+      }
+      function announce() {
+        prepareIcons().then(finishSetup).catch(function (err) {
+          report(err && err.message ? err.message : err);
+          finishSetup();
+        });
+      }
+      let cullCamera = "";
+      let cullPass = 0;
+      let cullMiss = {};
+      function cameraStamp() {
+        const center = map.getCenter();
+        const chrome = window.__chrome || {};
+        const rects = chrome.controlRects || [];
+        const mark = rects.map(function (rect) {
+          return (Number(rect.left) || 0) + "," + (Number(rect.top) || 0) + "," + (Number(rect.right) || 0) + "," + (Number(rect.bottom) || 0);
+        }).join(";");
+        return center.lng.toFixed(5) + "," + center.lat.toFixed(5) + "," + map.getZoom().toFixed(2) + "," + (chrome.sheetHeight || 0) + "," + (chrome.fontScale || 1) + "," + mark;
+      }
+      function scanBadLabels() {
+        const bad = {};
+        const prior = JSON.parse(JSON.stringify(cullReject));
+        const size = map.getContainer().getBoundingClientRect();
+        const layers = ["pin-label", "nearby-label"].filter(function (layer) { return map.getLayer(layer); });
+        if (!layers.length || !(size.width > 0)) return bad;
+        function note(feature, reason) {
+          const id = feature.properties && feature.properties.id;
+          if (!id) return;
+          bad[id] = true;
+          const key = placeKey(feature.properties.anchor, feature.properties.maxWidth, feature.properties.radial);
+          if (!cullReject[id]) cullReject[id] = {};
+          if (prior[id] && prior[id][key]) cullReject[id].__all = true;
+          cullReject[id][key] = reason;
+        }
+        for (let y = 0; y < size.height; y += 3) {
+          [1, size.width - 2].forEach(function (x) {
+            map.queryRenderedFeatures([x, y], { layers: layers }).forEach(function (feature) { note(feature, "edge"); });
+          });
+        }
+        for (let x = 0; x < size.width; x += 3) {
+          map.queryRenderedFeatures([x, 1], { layers: layers }).forEach(function (feature) { note(feature, "edge"); });
+        }
+        const sheet = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
+        const cardTop = size.height - sheet;
+        const bandTop = sheet > 0 ? cardTop - 24 : size.height;
+        for (let y = bandTop; y < size.height; y += 4) {
+          for (let x = 0; x < size.width; x += 8) {
+            map.queryRenderedFeatures([x, y], { layers: layers }).forEach(function (feature) { note(feature, "card"); });
+          }
+        }
+        ["pin-body", "nearby-body", "selected-body"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
+          const radius = layer === "selected-body" ? 24 : 18;
+          map.queryRenderedFeatures({ layers: [layer] }).forEach(function (feature) {
+            const coords = feature.geometry && feature.geometry.coordinates;
+            const pinId = feature.properties && feature.properties.id;
+            if (!coords || !pinId) return;
+            const point = map.project(coords);
+            for (let dy = -radius; dy <= radius; dy += 4) {
+              for (let dx = -radius; dx <= radius; dx += 4) {
+                if (dx * dx + dy * dy > radius * radius) continue;
+                map.queryRenderedFeatures([point.x + dx, point.y + dy], { layers: layers }).forEach(function (hit) {
+                  const id = hit.properties && hit.properties.id;
+                  if (id && id !== pinId) note(hit, "pin:" + pinId);
+                });
+              }
+            }
+          });
+        });
+        ["plants", "nearby"].forEach(function (sourceId) {
+          const source = map.getSource(sourceId);
+          const serialized = source && source.serialize ? source.serialize() : null;
+          const features = serialized && serialized.data && serialized.data.features ? serialized.data.features : [];
+          const layer = sourceId === "plants" ? "pin-label" : "nearby-label";
+          if (!map.getLayer(layer)) return;
+          const rendered = {};
+          map.queryRenderedFeatures({ layers: [layer] }).forEach(function (feature) {
+            const id = feature.properties && feature.properties.id;
+            if (id) rendered[id] = true;
+          });
+          const missed = {};
+          Object.keys(rendered).forEach(function (id) { delete cullMiss[id]; });
+          features.forEach(function (feature) {
+            const props = feature.properties || {};
+            const coords = feature.geometry && feature.geometry.coordinates;
+            if (!props.id || props.hide || !coords || rendered[props.id]) return;
+            const point = map.project(coords);
+            if (point.x < 0 || point.y < 0 || point.x > size.width || point.y > size.height) return;
+            const key = placeKey(props.anchor, props.maxWidth, props.radial);
+            if (cullMiss[props.id] === key) note({ properties: props }, "unplaced");
+            else missed[props.id] = key;
+          });
+          Object.keys(missed).forEach(function (id) { cullMiss[id] = missed[id]; });
+        });
+        return bad;
+      }
+      function commitLabels() {
+        window.__farAnchorKey = "";
+        window.__nearAnchorKey = "";
+        aimNeighborLabels();
+      }
+      map.on("moveend", function () {
+        aimSelectedLabel();
+      });
+      map.on("idle", function () {
+        aimSelectedLabel();
+        if (selectedId) {
+          neighborLabelsVisible(false);
+          return;
+        }
+        const stamp = cameraStamp();
+        if (stamp !== cullCamera) {
+          cullCamera = stamp;
+          cullReject = {};
+          cullMiss = {};
+          cullPass = 0;
+          commitLabels();
+          return;
+        }
+        const before = JSON.stringify(cullReject);
+        scanBadLabels();
+        const changed = JSON.stringify(cullReject) !== before;
+        if (!changed) return;
+        cullPass += 1;
+        if (cullPass >= 24) {
+          Object.keys(cullReject).forEach(function (id) { cullReject[id].__all = true; });
+        }
+        commitLabels();
+      });
+      map.on("load", function () {
+        markLoaded("load");
+        announce();
+      });
+      setTimeout(function () {
+        if (!map.loaded()) return;
+        markLoaded("loaded-check");
+        announce();
+      }, 800);
+      }
+      function startMap(style, buffer) {
+        try {
+          boot(style, buffer);
+        } catch (err) {
+          fail(err && err.message ? err.message : err, true);
+        }
+      }
+      if (window.ReactNativeWebView) {
+        post({ type: "milestone", name: "boot-style-url" });
+        if (!webglAvailable()) fail("webgl", true);
+        else startMap(STYLE_URL, false);
+      } else {
+        fetch(STYLE_URL).then(function (res) {
+          if (!res.ok) throw new Error("map style");
+          return res.json();
+        }).then(function (style) {
+          try {
+            if (style.layers) {
+              style.layers.forEach(function (layer) {
+                if (layer.filter) layer.filter = numericFilter(layer.filter);
+              });
+            }
+          } catch (err) {
+            report(err && err.message ? err.message : err);
+            startMap(STYLE_URL, true);
+            return;
+          }
+          startMap(style, true);
+        }).catch(function (err) {
+          report(err && err.message ? err.message : err);
+          startMap(STYLE_URL, true);
+        });
       }
     }
   </script>
 </body>
 </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }

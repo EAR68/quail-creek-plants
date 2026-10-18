@@ -1,12 +1,16 @@
-import { useMemo, useState } from "react";
-import { Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, findNodeHandle, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import Constants from "expo-constants";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { PlantDetailsButton } from "@/components/PlantDetailsButton";
 import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
 import { PlantMap } from "@/components/PlantMap";
 import { PlantRow } from "@/components/PlantRow";
+import { calloutBody } from "@/components/calloutText";
+import { pinCardLayer } from "@/components/plantDetails";
 import { AppButton, AppText, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
 import { colocatedPins } from "@/data/colocatedPins";
@@ -16,8 +20,23 @@ import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
-import { listBottomPad, mapChrome } from "@/components/safeInset";
+import { centerButtonLineClamp } from "@/components/centerControl";
+import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
+import { readFontScale } from "@/components/fontScale";
+import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
+import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
+import { plantCountPhrase } from "@/components/mapPageScript";
+import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
+import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
+
+function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((rect, index) => {
+    const other = b[index];
+    return rect.left === other.left && rect.top === other.top && rect.right === other.right && rect.bottom === other.bottom;
+  });
+}
 
 export default function MapScreen() {
   const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string }>();
@@ -33,30 +52,164 @@ export default function MapScreen() {
   const plants = bundledCatalog.listPlants();
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
-  const { location, message, busy, showMe } = useUserLocation();
+  const { location, busy, showMe } = useUserLocation();
   const [selectedId, setSelectedId] = useState<string | null>(focusPlant ?? null);
   const [showList, setShowList] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(true);
   const [focusedPlant, setFocusedPlant] = useState(focusPlant);
   if (focusPlant && focusPlant !== focusedPlant) {
     setFocusedPlant(focusPlant);
     setSelectedId(focusPlant);
-    setSheetOpen(true);
     setShowList(false);
   }
   const [clusterIds, setClusterIds] = useState<string[]>([]);
+  const [mapAttempt, setMapAttempt] = useState(0);
+  const [mapAvailable, setMapAvailable] = useState(true);
   const [areaHeight, setAreaHeight] = useState(0);
+  const [stackBottom, setStackBottom] = useState(0);
+  const [controlsRight, setControlsRight] = useState(0);
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [browseHidden, setBrowseHidden] = useState(Boolean(focusPlant));
+  const [browseOpacity] = useState(() => new Animated.Value(focusPlant ? 0 : 1));
+  const centerRef = useRef<View>(null);
+  const closeRef = useRef<View>(null);
+  const screenRef = useRef<View>(null);
+  const controlNodes = useRef<Record<string, View | null>>({});
+  const [controlBoxes, setControlBoxes] = useState<MapControlBox[]>([]);
+  const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
-  const chrome = useMemo(
-    () =>
-      mapChrome(
-        Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
-        Platform.OS === "android" ? 56 : 0,
-      ),
-    [insets.top],
-  );
+  const windowSize = useWindowDimensions();
+  const fontScale = readFontScale();
+  const tools = toolRowLayout(fontScale, windowSize.width);
+  const header = cardHeaderLayout(windowSize.width, fontScale);
+  const mapHeight = areaHeight || windowSize.height;
+  const cardCap = plantCardMaxHeight(mapHeight);
+  const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
+  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardCap) : cardCap;
+  const sheetCover = selectedId ? measuredSheet : 0;
+  useEffect(() => {
+    if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId) return;
+    console.warn("[map]", "card-open " + selectedId);
+  }, [selectedId]);
+  useEffect(() => {
+    return () => {
+      if (sheetTimer.current) clearTimeout(sheetTimer.current);
+    };
+  }, []);
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (live) setReduceMotion(Boolean(value));
+      })
+      .catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
+      setReduceMotion(Boolean(value));
+    });
+    return () => {
+      live = false;
+      subscription.remove();
+    };
+  }, []);
+  const openedOnce = useRef(false);
+  function moveFocus(label: string, node: View | null) {
+    if (node) {
+      try {
+        const handle = findNodeHandle(node);
+        if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+      } catch {
+        // Web has no native node handle. The element focus below covers it.
+      }
+      const host = node as unknown as { focus?: () => void };
+      if (typeof host.focus === "function") host.focus();
+    }
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const el = document.querySelector(`[aria-label="${label}"]`);
+    if (el instanceof HTMLElement) el.focus();
+  }
+  useEffect(() => {
+    const duration = browseFadeDuration(reduceMotion);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let onFocusIn: ((event: Event) => void) | undefined;
+    if (selectedId) {
+      openedOnce.current = true;
+      const fade = Animated.timing(browseOpacity, { toValue: 0, duration, useNativeDriver: false });
+      fade.start();
+      timers.push(setTimeout(() => setBrowseHidden(true), duration));
+      const focusClose = () => moveFocus(FOCUS_WHEN_CONTROLS_HIDE, closeRef.current);
+      // A pin tap focuses the map iframe after the first timeout, and switching
+      // pins does it again. Keep Close unless focus has moved into the card.
+      const focusCloseUnlessCard = () => {
+        if (Platform.OS === "web" && typeof document !== "undefined") {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && active.tagName !== "IFRAME" && active !== document.body) {
+            const label = active.getAttribute("aria-label");
+            if (label && label !== FOCUS_WHEN_CONTROLS_HIDE) return;
+          }
+        }
+        focusClose();
+      };
+      [0, 50, 300, 800].forEach((delay) => {
+        timers.push(setTimeout(focusCloseUnlessCard, delay));
+      });
+      if (Platform.OS === "web" && typeof document !== "undefined") {
+        onFocusIn = (event: Event) => {
+          const target = event.target;
+          if (target instanceof HTMLElement && target.tagName === "IFRAME") focusClose();
+        };
+        document.addEventListener("focusin", onFocusIn, true);
+      }
+      return () => {
+        fade.stop();
+        timers.forEach((timer) => clearTimeout(timer));
+        if (onFocusIn && typeof document !== "undefined") document.removeEventListener("focusin", onFocusIn, true);
+      };
+    }
+    const show = setTimeout(() => {
+      setBrowseHidden(false);
+      if (openedOnce.current) {
+        timers.push(setTimeout(() => moveFocus(FOCUS_WHEN_CONTROLS_RETURN, centerRef.current), 0));
+      }
+    }, 0);
+    const fade = Animated.timing(browseOpacity, { toValue: 1, duration, useNativeDriver: false });
+    fade.start();
+    return () => {
+      fade.stop();
+      clearTimeout(show);
+      timers.forEach((timer) => clearTimeout(timer));
+    };
+  }, [browseOpacity, reduceMotion, selectedId]);
+  const chrome = useMemo(() => {
+    const base = mapChrome(
+      Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
+      androidZoomShift({
+        platform: Platform.OS,
+        dev: typeof __DEV__ !== "undefined" && __DEV__,
+        executionEnvironment: Constants.executionEnvironment,
+      }),
+    );
+    const toolsTop = stackBottom > base.titleTop ? stackBottom + 8 : base.toolsTop;
+    return {
+      ...base,
+      toolsTop,
+      sheetHeight: sheetCover,
+      fontScale,
+      controlsRight: selectedId ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
+      browseControls: selectedId ? 0 : 1,
+      zoomHeight: 96,
+      controlRects: selectedId ? [] : controlBoxes,
+    };
+  }, [controlBoxes, controlsRight, fontScale, insets.top, selectedId, sheetCover, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
+  const fallbackLayout = mapFallbackLayout({
+    fontScale,
+    viewportHeight: areaHeight || 844,
+    topInset: chrome.titleTop,
+    bottomInset: listPad,
+    contentWidth: 390,
+  });
 
   const filtered = useMemo(() => {
     const byFilter = applyFilters(plants, filters);
@@ -105,17 +258,118 @@ export default function MapScreen() {
     if (next > 0 && next !== areaHeight) setAreaHeight(next);
   }
 
+  function onControlsLayout(event: LayoutChangeEvent) {
+    const next = Math.round(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
+    setStackBottom((current) => (current === next ? current : next));
+    const edge = Math.round(event.nativeEvent.layout.x + event.nativeEvent.layout.width);
+    setControlsRight((current) => (current === edge ? current : edge));
+    syncControlBoxes();
+  }
+
+  function tabBarOverlap(): MapControlBox | null {
+    if (Platform.OS !== "web" || typeof document === "undefined") return null;
+    const bar = document.querySelector('[aria-label="Sections"]');
+    const screen = screenRef.current as unknown as HTMLElement | null;
+    if (!(bar instanceof HTMLElement) || !screen || typeof screen.getBoundingClientRect !== "function") return null;
+    const origin = screen.getBoundingClientRect();
+    const box = bar.getBoundingClientRect();
+    const top = box.top - origin.top;
+    const bottom = box.bottom - origin.top;
+    if (!(top < origin.height) || !(bottom > 0)) return null;
+    return {
+      left: Math.round(box.left - origin.left),
+      top: Math.round(top),
+      right: Math.round(box.right - origin.left),
+      bottom: Math.round(bottom),
+    };
+  }
+
+  const syncControlBoxes = useCallback(() => {
+    const screen = screenRef.current;
+    if (!screen?.measureInWindow) return;
+    const entries = Object.entries(controlNodes.current).filter((entry): entry is [string, View] => Boolean(entry[1]));
+    screen.measureInWindow((sx, sy) => {
+      const next: MapControlBox[] = [];
+      let pending = entries.length;
+      const finish = () => {
+        pending -= 1;
+        if (pending > 0) return;
+        const bar = tabBarOverlap();
+        if (bar) next.push(bar);
+        next.sort((a, b) => a.top - b.top || a.left - b.left);
+        setControlBoxes((current) => (sameControlBoxes(current, next) ? current : next));
+      };
+      if (!entries.length) {
+        pending = 1;
+        finish();
+        return;
+      }
+      entries.forEach(([, node]) => {
+        node.measureInWindow((x, y, width, height) => {
+          if (width > 0 && height > 0) {
+            next.push({
+              left: Math.round(x - sx),
+              top: Math.round(y - sy),
+              right: Math.round(x - sx + width),
+              bottom: Math.round(y - sy + height),
+            });
+          }
+          finish();
+        });
+      });
+    });
+  }, []);
+
+  const bindCenter = useCallback((node: View | null) => {
+    centerRef.current = node;
+    controlNodes.current.center = node;
+  }, []);
+  const bindList = useCallback((node: View | null) => {
+    controlNodes.current.list = node;
+  }, []);
+  const bindFilters = useCallback((node: View | null) => {
+    controlNodes.current.filters = node;
+  }, []);
+  const bindFixture = useCallback((node: View | null) => {
+    controlNodes.current.fixture = node;
+  }, []);
+  const bindPanel = useCallback((node: View | null) => {
+    controlNodes.current.panel = node;
+  }, []);
+  const bindListSheet = useCallback((node: View | null) => {
+    controlNodes.current.listSheet = node;
+  }, []);
+  const bindClusterSheet = useCallback((node: View | null) => {
+    controlNodes.current.clusterSheet = node;
+  }, []);
+
+  useEffect(() => {
+    syncControlBoxes();
+  }, [areaHeight, browseHidden, clusterIds.length, fixtureOn, fontScale, selectedId, showFilters, showList, syncControlBoxes]);
+
+  function onSheetLayout(event: LayoutChangeEvent) {
+    const next = Math.round(event.nativeEvent.layout.height);
+    if (sheetTimer.current) clearTimeout(sheetTimer.current);
+    sheetTimer.current = setTimeout(() => {
+      setSheetHeight((current) => (current === next ? current : next));
+    }, PLANT_CARD_SETTLE_MS);
+  }
+
   return (
-    <View style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+    <View ref={screenRef} style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+      <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
+        Map
+      </AppText>
       <PlantMap
+        key={mapAttempt}
         pins={pins}
         userLocation={location}
         chrome={chrome}
+        announceList
         focusId={focusPlant}
         onSelect={(id) => {
           setClusterIds([]);
           setSelectedId(id);
-          setSheetOpen(true);
         }}
         onCluster={(ids) => {
           setShowList(false);
@@ -124,27 +378,120 @@ export default function MapScreen() {
         }}
         selectedId={selectedId}
         height={areaHeight || 480}
-        onAvailability={(available) => {
-          if (!available) setShowList(true);
+        fallbackMode="parent"
+        onAvailability={setMapAvailable}
+        onShowList={() => setShowList(true)}
+        onRetry={() => {
+          setMapAvailable(true);
+          setMapAttempt((attempt) => attempt + 1);
         }}
       />
-      <View style={[styles.top, { top: chrome.titleTop }]} pointerEvents="box-none">
-        <View style={styles.titleChip}>
-          <AppText kind="title1" accessibilityRole="header">
-            Map
-          </AppText>
+      {mapAvailable ? null : (
+        <View style={[styles.failureWrap, { paddingTop: chrome.titleTop }]} pointerEvents="box-none">
+          <ScrollView
+            style={styles.failureScrollView}
+            contentContainerStyle={[
+              styles.failureScroll,
+              fallbackLayout.centered ? styles.failureCentered : null,
+            ]}
+          >
+            <View style={styles.failureCard}>
+              <AppText kind="title2">{FALLBACK_COPY}</AppText>
+              <AppButton
+                label="Show list"
+                onPress={() => setShowList(true)}
+                accessibilityLabel="Show list of plants"
+                style={styles.failureButton}
+              />
+              <AppButton
+                label="Try again"
+                tone="secondary"
+                onPress={() => {
+                  setMapAvailable(true);
+                  setMapAttempt((attempt) => attempt + 1);
+                }}
+                accessibilityLabel="Try the map again"
+                style={styles.failureButton}
+              />
+            </View>
+          </ScrollView>
         </View>
+      )}
+      {mapAvailable ? (
+      <Animated.View
+        style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
+        pointerEvents={selectedId ? "none" : "box-none"}
+        accessibilityElementsHidden={Boolean(selectedId)}
+        importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
+        onLayout={onControlsLayout}
+      >
+        {browseHidden ? null : (
+        <>
         <AppButton
-          label={busy ? "Finding you…" : "◎ Center on me"}
+          label={busy ? "Finding you…" : "Center on me"}
           onPress={() => void showMe()}
           disabled={busy}
           tone="primary"
-          accessibilityLabel="Center on me"
+          accessibilityLabel={FOCUS_WHEN_CONTROLS_RETURN}
+          numberOfLines={centerButtonLineClamp(fontScale)}
+          buttonRef={bindCenter}
           style={styles.center}
         />
-      </View>
-      {__DEV__ ? (
+        <View style={styles.toolRow}>
+          <Pressable
+            ref={bindList}
+            onLayout={syncControlBoxes}
+            accessibilityRole="button"
+            accessibilityLabel={
+              showList
+                ? "Hide plant list"
+                : "Show list of plants on the map. Lists every plant so you can hear each one."
+            }
+            accessibilityHint="Lists every plant. This is how a screen reader reaches each plant."
+            accessibilityState={{ expanded: showList }}
+            aria-expanded={showList}
+            onPress={() => setShowList((value) => !value)}
+            style={[
+              styles.tool,
+              {
+                minWidth: toolButtonWidth(showList ? "Hide list" : "Show list", fontScale),
+                flexBasis: tools.stacked ? "100%" : 0,
+                flexShrink: 0,
+              },
+            ]}
+          >
+            <AppText kind="button" color={theme.colors.saguaro}>
+              {showList ? "Hide list" : "Show list"}
+            </AppText>
+          </Pressable>
+          <Pressable
+            ref={bindFilters}
+            onLayout={syncControlBoxes}
+            accessibilityRole="button"
+            accessibilityLabel={active ? "Filters on" : "Filters"}
+            onPress={() => setShowFilters((value) => !value)}
+            style={[
+              styles.tool,
+              {
+                minWidth: toolButtonWidth(active ? "Filters on" : "Filters", fontScale),
+                flexBasis: tools.stacked ? "100%" : 0,
+                flexShrink: 0,
+              },
+            ]}
+          >
+            <AppText kind="button" color={theme.colors.saguaro}>
+              {active ? "Filters on" : "Filters"}
+            </AppText>
+          </Pressable>
+        </View>
+        </>
+        )}
+      </Animated.View>
+      ) : null}
+      {mapAvailable && __DEV__ ? (
         <Pressable
+          ref={bindFixture}
+          onLayout={syncControlBoxes}
           accessibilityRole="button"
           accessibilityLabel={fixtureOn ? "Hide the test cluster" : "Load three plants on one spot"}
           onPress={() => setFixtureOn((value) => !value)}
@@ -155,29 +502,8 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       ) : null}
-      <View style={[styles.tools, { top: chrome.toolsTop }]} pointerEvents="box-none">
-        <Pressable accessibilityRole="button" onPress={() => setShowList((value) => !value)} style={styles.tool}>
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
-            {showList ? "Hide list" : "Show list"}
-          </AppText>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowFilters((value) => !value)}
-          style={styles.tool}
-        >
-          <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
-            {active ? "Filters on" : "Filters"}
-          </AppText>
-        </Pressable>
-      </View>
-      {message ? (
-        <View style={[styles.message, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
-          <AppText>{message}</AppText>
-        </View>
-      ) : null}
-      {showFilters ? (
-        <View style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
+      {mapAvailable && showFilters ? (
+        <View ref={bindPanel} onLayout={syncControlBoxes} style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
             <AppButton label="Show every plant" href="/map" tone="text" />
@@ -185,7 +511,7 @@ export default function MapScreen() {
         </View>
       ) : null}
       {showList ? (
-        <View style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
+        <View ref={bindListSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <AppText kind="title3" accessibilityRole="header">
               Plants on the map
@@ -209,14 +535,11 @@ export default function MapScreen() {
         </View>
       ) : null}
       {clusterPlants.length > 0 ? (
-        <View style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
+        <View ref={bindClusterSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <View style={styles.grow}>
               <AppText kind="title3" accessibilityRole="header">
-                {clusterPlants.length} plants in this spot
-              </AppText>
-              <AppText kind="caption" color={theme.colors.inkMuted}>
-                They are too close to show as separate pins.
+                {plantCountPhrase(clusterPlants.length)} at this spot
               </AppText>
             </View>
             <Pressable
@@ -233,99 +556,144 @@ export default function MapScreen() {
               <PlantRow
                 key={plant.id}
                 plant={plant}
+                compact
                 meters={location ? closestMeters(location, plant.locations) : undefined}
                 onPress={() => {
                   setClusterIds([]);
                   setSelectedId(plant.id);
-                  setSheetOpen(true);
                 }}
               />
             ))}
           </ScrollView>
         </View>
       ) : null}
-      {selected && sheetOpen ? (
-        <View style={styles.sheet}>
-          <View style={styles.sheetBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Collapse preview"
-              onPress={() => setSheetOpen(false)}
-              style={styles.sheetAction}
-            >
-              <AppText kind="button" color={theme.colors.saguaro} style={styles.toolText}>
-                ▼ Collapse
-              </AppText>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close preview"
-              onPress={() => setSelectedId(null)}
-              style={styles.close}
-            >
-              <AppText kind="button">✕ Close</AppText>
-            </Pressable>
-          </View>
-          <View style={styles.sheetBody}>
-            <View
-              style={[
-                styles.sheetThumb,
-                { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
-              ]}
-            >
-              {selected.photos[0] ? (
-                <PlantImage
-                  file={selected.photos[0].file}
-                  thumb
-                  width={72}
-                  height={72}
-                  label={`${selected.commonName}, ${selected.photos[0].caption}`}
-                />
-              ) : null}
-            </View>
-            <View style={styles.sheetCopy}>
-              <AppText kind="title3">{selected.commonName}</AppText>
-              {selected.scientificName ? (
-                <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
-                  {shortScientificName(selected.scientificName)}
+      {selected ? (
+        <View
+          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap) }]}
+          collapsable={false}
+          needsOffscreenAlphaCompositing
+          onLayout={onSheetLayout}
+        >
+          <View
+            style={header.stacked ? styles.stackedName : styles.identityRow}
+            onLayout={(event) => {
+              if (header.stacked) return;
+              const next = Math.round(event.nativeEvent.layout.height);
+              setBarHeight((current) => (current === next ? current : next));
+            }}
+          >
+            {header.stacked ? null : (
+              <View
+                style={[
+                  styles.sheetThumb,
+                  { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
+                ]}
+              >
+                {selected.photos[0] ? (
+                  <PlantImage
+                    file={selected.photos[0].file}
+                    thumb
+                    width={72}
+                    height={72}
+                    label={selected.photos[0].caption}
+                  />
+                ) : null}
+              </View>
+            )}
+            {header.stacked ? null : (
+              <View style={styles.sheetCopy}>
+                <AppText kind="title3">{selected.commonName}</AppText>
+                {selected.scientificName ? (
+                  <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+                    {shortScientificName(selected.scientificName)}
+                  </AppText>
+                ) : null}
+                <AppText kind="caption" color={theme.colors.sky}>
+                  {selectedMeters === undefined
+                    ? "📍 Turn on location to see distance"
+                    : `📍 ${distanceLabel(selectedMeters)}`}
+                  {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
                 </AppText>
-              ) : null}
-              <AppText kind="caption" color={theme.colors.sky}>
-                {selectedMeters === undefined
-                  ? "📍 Turn on location to see distance"
-                  : `📍 ${distanceLabel(selectedMeters)}`}
-                {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
+              </View>
+            )}
+            <Pressable
+              ref={closeRef}
+              accessibilityRole="button"
+              accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
+              onPress={() => setSelectedId(null)}
+              onLayout={(event) => {
+                if (!header.stacked) return;
+                const next = Math.round(event.nativeEvent.layout.height);
+                setBarHeight((current) => (current === next ? current : next));
+              }}
+              style={[styles.cardClose, header.stacked ? styles.cardCloseFull : null]}
+            >
+              <AppText kind="button" color={theme.colors.ink}>
+                ✕ Close
               </AppText>
-            </View>
+            </Pressable>
           </View>
-          {selected.summary ? <AppText>{selected.summary}</AppText> : null}
-          {selected.caution ? <AppText>{selected.caution.summary}</AppText> : null}
-          <View style={styles.sheetButtons}>
-            <View style={styles.grow}>
-              <AppButton
-                label="More details ›"
-                href={{ pathname: "/plant/[id]", params: { id: selected.id } }}
-                accessibilityLabel={`More details about ${selected.commonName}`}
+          <ScrollView
+            style={[styles.sheetScroll, scrollMax > 0 ? { maxHeight: scrollMax } : null]}
+            contentContainerStyle={styles.sheetScrollContent}
+          >
+            {header.stacked ? (
+              <View style={styles.stackedName}>
+                <AppText kind="title3">{selected.commonName}</AppText>
+                {selected.scientificName ? (
+                  <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+                    {shortScientificName(selected.scientificName)}
+                  </AppText>
+                ) : null}
+                <View
+                  style={[
+                    styles.sheetThumb,
+                    { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
+                  ]}
+                >
+                  {selected.photos[0] ? (
+                    <PlantImage
+                      file={selected.photos[0].file}
+                      thumb
+                      width={72}
+                      height={72}
+                      label={selected.photos[0].caption}
+                    />
+                  ) : null}
+                </View>
+                <AppText kind="caption" color={theme.colors.sky}>
+                  {selectedMeters === undefined
+                    ? "📍 Turn on location to see distance"
+                    : `📍 ${distanceLabel(selectedMeters)}`}
+                  {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
+                </AppText>
+              </View>
+            ) : null}
+            {selected.summary ? <AppText>{selected.summary}</AppText> : null}
+            {selected.caution ? (
+              <View
+                accessibilityRole="alert"
+                accessibilityLabel={`${selected.caution.level === "danger" ? "DANGER" : "CAUTION"}. ${calloutBody(selected.caution.summary)}`}
+                style={[styles.cardCallout, selected.caution.level === "danger" ? styles.cardDanger : styles.cardCaution]}
+              >
+                <AppText style={[styles.cardCalloutLabel, selected.caution.level === "danger" ? styles.cardDangerLabel : styles.cardCautionLabel]}>
+                  {selected.caution.level === "danger" ? "⚠️ DANGER" : "⚠️ CAUTION"}
+                </AppText>
+                <AppText>{calloutBody(selected.caution.summary)}</AppText>
+              </View>
+            ) : null}
+            <View style={styles.sheetButtons}>
+              <View style={styles.grow}>
+                <PlantDetailsButton id={selected.id} name={selected.commonName} />
+              </View>
+              <FavoriteButton
+                saved={favorites.isSaved(selected.id)}
+                plantName={selected.commonName}
+                onPress={() => favorites.toggle(selected.id)}
               />
             </View>
-            <FavoriteButton
-              saved={favorites.isSaved(selected.id)}
-              plantName={selected.commonName}
-              onPress={() => favorites.toggle(selected.id)}
-            />
-          </View>
+          </ScrollView>
         </View>
-      ) : selected ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Expand ${selected.commonName}`}
-          onPress={() => setSheetOpen(true)}
-          style={styles.expand}
-        >
-          <AppText kind="button" color={theme.colors.saguaro}>
-            ▲ Expand {selected.commonName}
-          </AppText>
-        </Pressable>
       ) : null}
     </View>
   );
@@ -336,27 +704,74 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.sand,
   },
-  top: {
+  controls: {
     position: "absolute",
     top: 12,
     left: 16,
-    right: 16,
+    gap: theme.space.sm,
+    alignItems: "stretch",
+  },
+  toolRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
     gap: theme.space.sm,
   },
   titleChip: {
+    alignSelf: "flex-start",
     backgroundColor: theme.colors.sand,
     borderRadius: theme.radius.md,
     paddingHorizontal: theme.space.sm,
   },
+  srOnly: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
+  },
   center: {
     backgroundColor: theme.colors.sky,
-    alignSelf: "flex-start",
+    alignSelf: "stretch",
     flexShrink: 1,
     maxWidth: "100%",
+    paddingHorizontal: 8,
+  },
+  failureWrap: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 6,
+    backgroundColor: theme.colors.sand,
+    paddingHorizontal: theme.space.lg,
+  },
+  failureTitle: {
+    backgroundColor: theme.colors.sand,
+    alignSelf: "flex-start",
+    paddingHorizontal: theme.space.sm,
+  },
+  failureScrollView: {
+    flex: 1,
+  },
+  failureScroll: {
+    flexGrow: 1,
+    paddingVertical: theme.space.lg,
+    paddingBottom: theme.space.xxl,
+  },
+  failureCentered: {
+    justifyContent: "center",
+  },
+  failureCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.lg,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+    padding: theme.space.lg,
+    gap: theme.space.md,
+  },
+  failureButton: {
+    minHeight: 72,
+    alignSelf: "stretch",
   },
   fixture: {
     position: "absolute",
@@ -370,30 +785,15 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: theme.colors.border,
   },
-  tools: {
-    position: "absolute",
-    left: 16,
-    top: 88,
-    gap: theme.space.sm,
-  },
   tool: {
     minHeight: theme.size.minTap,
     justifyContent: "center",
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.md,
-    paddingHorizontal: theme.space.md,
-  },
-  toolText: {
-    textDecorationLine: "underline",
-  },
-  message: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    top: 150,
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
-    padding: theme.space.md,
+    paddingHorizontal: 4,
+    flexGrow: 1,
+    flexBasis: 0,
+    flexShrink: 1,
   },
   panel: {
     position: "absolute",
@@ -445,20 +845,48 @@ const styles = StyleSheet.create({
     borderTopRightRadius: theme.radius.xl,
     padding: theme.space.md,
     gap: theme.space.sm,
+    overflow: "hidden",
     ...theme.shadow.card,
+    zIndex: pinCardLayer.zIndex,
+    elevation: pinCardLayer.elevation,
   },
-  sheetBar: {
+  sheetScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  sheetScrollContent: {
+    gap: theme.space.sm,
+  },
+  identityRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    gap: theme.space.md,
   },
-  sheetAction: {
-    minHeight: theme.size.minTap,
+  stackedName: {
+    alignItems: "flex-start",
+    alignSelf: "stretch",
+    gap: theme.space.sm,
+  },
+  cardClose: {
+    minHeight: 48,
+    minWidth: 48,
+    flexShrink: 0,
     justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: theme.space.sm,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderColor: theme.colors.ink,
+    backgroundColor: theme.colors.surface,
+  },
+  cardCloseFull: {
+    alignSelf: "stretch",
+    width: "100%",
   },
   close: {
     minHeight: theme.size.minTap,
     minWidth: theme.size.minTap,
+    flexShrink: 1,
     justifyContent: "center",
     paddingHorizontal: theme.space.md,
     borderRadius: theme.radius.md,
@@ -473,6 +901,7 @@ const styles = StyleSheet.create({
   sheetThumb: {
     width: 72,
     height: 72,
+    flexShrink: 0,
     borderRadius: theme.radius.md,
     overflow: "hidden",
   },
@@ -483,6 +912,32 @@ const styles = StyleSheet.create({
   italic: {
     fontStyle: "italic",
   },
+  cardCallout: {
+    borderLeftWidth: 4,
+    borderRadius: theme.radius.md,
+    padding: theme.space.md,
+    gap: theme.space.xs,
+  },
+  cardDanger: {
+    borderLeftColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerBg,
+  },
+  cardCaution: {
+    borderLeftColor: theme.colors.terracotta,
+    backgroundColor: theme.colors.cautionBg,
+  },
+  cardCalloutLabel: {
+    fontSize: theme.fontSize.eyebrow,
+    lineHeight: 20,
+    fontWeight: theme.fontWeight.bold,
+    letterSpacing: 0.4,
+  },
+  cardDangerLabel: {
+    color: theme.colors.danger,
+  },
+  cardCautionLabel: {
+    color: theme.colors.terracotta,
+  },
   sheetButtons: {
     flexDirection: "row",
     gap: theme.space.sm,
@@ -490,19 +945,5 @@ const styles = StyleSheet.create({
   },
   grow: {
     flex: 1,
-  },
-  expand: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: theme.size.button,
-    minHeight: theme.size.button,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: theme.colors.white,
-    paddingHorizontal: theme.space.lg,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.sandDeep,
   },
 });

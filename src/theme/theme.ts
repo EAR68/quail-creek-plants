@@ -4,8 +4,8 @@
  * used 17). Every other type step is that file's size times 18/17, rounded.
  * Change this file to restyle the app. Screens use these tokens.
  *
- * Do not set allowFontScaling to false. Tab labels cap
- * maxFontSizeMultiplier so Browse and Favorites stay inside the tab.
+ * Do not set allowFontScaling to false. Tab labels wrap to two lines.
+ * On a phone they also shrink to fit. A word is never split.
  * Other text should scale with the phone.
  */
 
@@ -29,10 +29,13 @@ export const colors = {
   danger: "#7F1D1D",
   dangerBg: "#F8D6D0",
   cautionBg: "#F8E6C8",
+  factBg: "#EEF3F8",
+  lookCloserBg: "#E8F1E4",
   line: "#8A7B6A",
 } as const;
 
 export const fontSize = {
+  eyebrow: 15,
   caption: 16,
   body: 18,
   bodyLarge: 20,
