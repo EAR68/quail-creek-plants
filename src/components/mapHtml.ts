@@ -2,6 +2,7 @@ import { mapAnnouncement } from "@/components/mapAnnouncement";
 import {
   LABEL_OVERHANG,
   MIN_MAP_VIEW,
+  PIN_RADIUS,
   closeNeighborSource,
   clusterInViewSource,
   focusPaddingSource,
@@ -232,6 +233,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let labeledFar = data.pins.map(toFeature);
       let labeledNearby = [];
       let cullReject = {};
+      const LABEL_ICON_RADIUS = ${PIN_RADIUS};
+      const LABEL_SIDE_GAP = 8;
       function measureLabel(name, textSize, maxPx) {
         const words = String(name || "").split(/[^A-Za-z0-9()]+/).filter(Boolean);
         const charPx = textSize * 0.52;
@@ -299,38 +302,54 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
       }
       function placeLabel(name, x, y, ownId, obstacles, bounds, taken) {
-        const anchors = ["bottom-right", "bottom-left", "top-right", "top-left", "right", "left", "bottom", "top"];
-        const widths = [9, 8, 7, 6, 5, 4, 3, 2.5, 2];
-        const radials = [1.35, 2.2, 3.2, 4.2, 5.4, 6.5];
+        const anchors = x > bounds.width * 0.5 ? ["right", "left"] : ["left", "right"];
+        const textSize = bounds.textSize;
+        const radialEm = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / textSize;
+        const parts = String(name || "").split(/[^A-Za-z0-9()]+/).filter(Boolean);
+        const charPx = textSize * 0.62;
+        let longest = textSize * 2;
+        for (let i = 0; i < parts.length; i += 1) longest = Math.max(longest, parts[i].length * charPx);
+        const full = Math.max(longest, String(name || "").length * charPx);
+        const widths = [Math.max(longest, full / 2), full];
         if (ownId && cullReject[ownId] && cullReject[ownId].__all) return null;
         for (let w = 0; w < widths.length; w += 1) {
-          const size = measureLabel(name, bounds.textSize, widths[w] * bounds.textSize);
-          for (let r = 0; r < radials.length; r += 1) {
-            for (let a = 0; a < anchors.length; a += 1) {
-              const key = placeKey(anchors[a], widths[w], radials[r]);
-              if (ownId && cullReject[ownId] && cullReject[ownId][key]) continue;
-              const box = placedBox(anchors[a], x, y, size.w, size.h, radials[r], bounds.textSize);
-              if (box.left < 4 || box.right > bounds.width - 4 || box.top < 4) continue;
-              if (bounds.cardTop > 0 && box.bottom > bounds.cardTop - 24) continue;
-              let blocked = false;
-              for (let i = 0; i < obstacles.length; i += 1) {
-                const pin = obstacles[i];
-                const radius = pin.id === ownId ? Math.min(pin.r, 26) : pin.r;
-                if (boxHitsPin(box, pin.x, pin.y, radius)) {
-                  blocked = true;
-                  break;
-                }
+          const size = measureLabel(name, textSize, widths[w]);
+          const lines = Math.max(1, Math.round((size.h - 8) / (textSize * 1.15)));
+          if (lines > 2) continue;
+          const maxWidth = Math.max(2, Math.round((widths[w] / textSize) * 10) / 10);
+          for (let a = 0; a < anchors.length; a += 1) {
+            const key = placeKey(anchors[a], maxWidth, radialEm);
+            if (ownId && cullReject[ownId] && cullReject[ownId][key]) continue;
+            const box = placedBox(anchors[a], x, y, size.w, size.h, radialEm, textSize);
+            if (box.left < 4 || box.right > bounds.width - 4 || box.top < 4 || box.bottom > bounds.height - 4) continue;
+            if (bounds.cardTop > 0 && box.bottom > bounds.cardTop - 24) continue;
+            let blocked = false;
+            const rects = bounds.rects || [];
+            for (let i = 0; i < rects.length; i += 1) {
+              const rect = rects[i];
+              if (box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top) {
+                blocked = true;
+                break;
               }
-              if (blocked) continue;
-              for (let i = 0; i < taken.length; i += 1) {
-                if (boxesOverlap(box, taken[i], 6)) {
-                  blocked = true;
-                  break;
-                }
-              }
-              if (blocked) continue;
-              return { anchor: anchors[a], maxWidth: widths[w], radial: radials[r], box: box };
             }
+            if (blocked) continue;
+            for (let i = 0; i < obstacles.length; i += 1) {
+              const pin = obstacles[i];
+              if (pin.id === ownId) continue;
+              if (boxHitsPin(box, pin.x, pin.y, pin.r)) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) continue;
+            for (let i = 0; i < taken.length; i += 1) {
+              if (boxesOverlap(box, taken[i], 4)) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) continue;
+            return { anchor: anchors[a], maxWidth: maxWidth, radial: radialEm, box: box };
           }
         }
         return null;
@@ -347,8 +366,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const sheet = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
         const bounds = {
           width: size.width,
+          height: size.height,
           textSize: textSize,
-          cardTop: sheet > 0 ? size.height - sheet : 0
+          cardTop: sheet > 0 ? size.height - sheet : 0,
+          rects: obstacleRects(size)
         };
         const offsetIds = {};
         labeledNearby.forEach(function (feature) {
@@ -383,9 +404,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             props.hide = 0;
             taken.push(placed.box);
           } else {
-            props.anchor = "bottom";
+            props.anchor = "left";
             props.maxWidth = 9;
-            props.radial = 1.35;
+            props.radial = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / textSize;
             props.hide = 1;
           }
           return { type: "Feature", geometry: feature.geometry, properties: props };
@@ -1061,8 +1082,21 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       function applyFontScale() {
         const scale = Math.max(1, Number(window.__chrome && window.__chrome.fontScale) || 1);
         const size = 16 * scale;
-        ["pin-label", "nearby-label", "selected-label"].forEach(function (layer) {
-          if (map.getLayer(layer)) map.setLayoutProperty(layer, "text-size", size);
+        const radial = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / size;
+        ["pin-label", "nearby-label"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
+          map.setLayoutProperty(layer, "text-size", size);
+          map.setLayoutProperty(layer, "text-radial-offset", ["coalesce", ["get", "radial"], radial]);
+        });
+        if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "text-size", size);
+      }
+      function neighborLabelsVisible(show) {
+        const value = show ? "visible" : "none";
+        ["pin-label", "nearby-label"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
+          if (map.getLayoutProperty(layer, "visibility") !== value) {
+            map.setLayoutProperty(layer, "visibility", value);
+          }
         });
       }
       function aimSelectedLabel() {
@@ -1112,12 +1146,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "text-size": 16,
           "text-max-width": ["coalesce", ["get", "maxWidth"], 9],
           "text-line-height": 1.15,
-          "text-anchor": ["coalesce", ["get", "anchor"], "bottom"],
-          "text-radial-offset": ["coalesce", ["get", "radial"], 1.35],
+          "text-anchor": ["coalesce", ["get", "anchor"], "left"],
+          "text-radial-offset": ["coalesce", ["get", "radial"], (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / 16],
           "text-justify": "auto",
           "text-allow-overlap": overlap,
           "text-ignore-placement": false,
-          "text-padding": 8
+          "text-padding": 0
         };
         if (sortKey) layout["symbol-sort-key"] = sortKey;
         return layout;
@@ -1130,6 +1164,15 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let installed = false;
       let cameraBeforePin = null;
       let restoredView = false;
+      function paddingSnapshot() {
+        const pad = map.getPadding ? map.getPadding() : {};
+        return {
+          top: Number(pad.top) || 0,
+          right: Number(pad.right) || 0,
+          bottom: Number(pad.bottom) || 0,
+          left: Number(pad.left) || 0
+        };
+      }
       function rememberCamera() {
         if (cameraBeforePin) return;
         const center = map.getCenter();
@@ -1138,7 +1181,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           lat: center.lat,
           zoom: map.getZoom(),
           bearing: map.getBearing ? map.getBearing() : 0,
-          pitch: map.getPitch ? map.getPitch() : 0
+          pitch: map.getPitch ? map.getPitch() : 0,
+          padding: paddingSnapshot()
         };
       }
       function restoreCamera() {
@@ -1147,16 +1191,46 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         restoredView = true;
         if (!saved) return;
         if (map.stop) map.stop();
-        const zero = { top: 0, right: 0, bottom: 0, left: 0 };
-        applyPadding(zero);
+        const pad = saved.padding || { top: 0, right: 0, bottom: 0, left: 0 };
+        applyPadding(pad);
         noteCamera("restore-view", { zoom: saved.zoom });
         map.jumpTo({
           center: [saved.lng, saved.lat],
           zoom: saved.zoom,
           bearing: saved.bearing,
           pitch: saved.pitch,
-          padding: zero
+          padding: pad
         });
+      }
+      function syncPinAccess() {
+        let host = document.getElementById("pin-access");
+        if (!host) {
+          host = document.createElement("div");
+          host.id = "pin-access";
+          host.style.position = "absolute";
+          host.style.width = "1px";
+          host.style.height = "1px";
+          host.style.overflow = "hidden";
+          host.style.clip = "rect(0 0 0 0)";
+          host.style.pointerEvents = "none";
+          document.body.appendChild(host);
+          host.addEventListener("click", function (event) {
+            const target = event.target;
+            const button = target && target.closest ? target.closest("button") : null;
+            if (!button) return;
+            const id = button.getAttribute("data-pin");
+            if (!id) return;
+            rememberCamera();
+            post({ type: "log", level: "info", message: "pin-tap " + id });
+            post({ type: "select", id: id });
+          });
+        }
+        const next = data.pins.map(function (pin) {
+          const name = String(pin.name || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+          const label = name + " map pin";
+          return '<button type="button" data-pin="' + pin.id + '" aria-label="' + label + '">' + name + "</button>";
+        }).join("");
+        if (host.innerHTML !== next) host.innerHTML = next;
       }
       function install() {
         if (installed || !map.isStyleLoaded()) return;
@@ -1373,6 +1447,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
         installed = true;
         applyFontScale();
+        syncPinAccess();
         raiseSelected();
         post({ type: "milestone", name: "sources-added" });
         ["clusters", "cluster-count", "close-cluster", "close-count", "pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
@@ -1418,6 +1493,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       function showSelected(id, zoom) {
         selectedId = id || null;
+        neighborLabelsVisible(!selectedId);
         const source = map.getSource("selected");
         const plants = map.getSource("plants");
         const closeSource = map.getSource("close");
@@ -1738,6 +1814,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       });
       map.on("idle", function () {
         aimSelectedLabel();
+        if (selectedId) {
+          neighborLabelsVisible(false);
+          return;
+        }
         const stamp = cameraStamp();
         if (stamp !== cullCamera) {
           cullCamera = stamp;

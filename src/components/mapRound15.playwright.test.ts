@@ -18,8 +18,6 @@ const GL_ARGS = [
   "--ignore-gpu-blocklist",
 ];
 
-const SLIPPER = "Slipper Plant (Lady Slipper)";
-
 type CameraSnap = { lng: number; lat: number; zoom: number };
 
 async function launchBrowser(): Promise<Browser | null> {
@@ -328,12 +326,8 @@ describe("round 15 map blockers", () => {
         console.log(`R15-01@${scale}`, JSON.stringify(report));
         if (!report.jubileeOnScreen) failures.push(`${scale}x Orange Jubilee pin is off screen`);
         if (report.clipped.length) failures.push(`${scale}x clipped: ${report.clipped.join(" / ")}`);
-        if (report.covering.some((name) => name === SLIPPER)) {
-          failures.push(`${scale}x ${SLIPPER} covers the Orange Jubilee pin`);
-        }
-        if (report.jubileeOnScreen && !report.jubileeLabel) {
-          failures.push(`${scale}x Orange Jubilee's label is missing`);
-        }
+        if (report.covering.length) failures.push(`${scale}x a label covers a pin: ${report.covering.join(" / ")}`);
+        if (report.rendered.length) failures.push(`${scale}x labels stay up while the card is open: ${report.rendered.join(" / ")}`);
       } finally {
         await page.close();
       }

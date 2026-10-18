@@ -120,23 +120,46 @@ export default function MapScreen() {
   }
   useEffect(() => {
     const duration = browseFadeDuration(reduceMotion);
-    let focusTimer: ReturnType<typeof setTimeout> | undefined;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let onFocusIn: ((event: Event) => void) | undefined;
     if (selectedId) {
       openedOnce.current = true;
       const fade = Animated.timing(browseOpacity, { toValue: 0, duration, useNativeDriver: false });
       fade.start();
-      const hide = setTimeout(() => setBrowseHidden(true), duration);
-      focusTimer = setTimeout(() => moveFocus(FOCUS_WHEN_CONTROLS_HIDE, closeRef.current), 0);
+      timers.push(setTimeout(() => setBrowseHidden(true), duration));
+      const focusClose = () => moveFocus(FOCUS_WHEN_CONTROLS_HIDE, closeRef.current);
+      // A pin tap focuses the map iframe after the first timeout, and switching
+      // pins does it again. Keep Close unless focus has moved into the card.
+      const focusCloseUnlessCard = () => {
+        if (Platform.OS === "web" && typeof document !== "undefined") {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && active.tagName !== "IFRAME" && active !== document.body) {
+            const label = active.getAttribute("aria-label");
+            if (label && label !== FOCUS_WHEN_CONTROLS_HIDE) return;
+          }
+        }
+        focusClose();
+      };
+      [0, 50, 300, 800].forEach((delay) => {
+        timers.push(setTimeout(focusCloseUnlessCard, delay));
+      });
+      if (Platform.OS === "web" && typeof document !== "undefined") {
+        onFocusIn = (event: Event) => {
+          const target = event.target;
+          if (target instanceof HTMLElement && target.tagName === "IFRAME") focusClose();
+        };
+        document.addEventListener("focusin", onFocusIn, true);
+      }
       return () => {
         fade.stop();
-        clearTimeout(hide);
-        clearTimeout(focusTimer);
+        timers.forEach((timer) => clearTimeout(timer));
+        if (onFocusIn && typeof document !== "undefined") document.removeEventListener("focusin", onFocusIn, true);
       };
     }
     const show = setTimeout(() => {
       setBrowseHidden(false);
       if (openedOnce.current) {
-        focusTimer = setTimeout(() => moveFocus(FOCUS_WHEN_CONTROLS_RETURN, centerRef.current), 0);
+        timers.push(setTimeout(() => moveFocus(FOCUS_WHEN_CONTROLS_RETURN, centerRef.current), 0));
       }
     }, 0);
     const fade = Animated.timing(browseOpacity, { toValue: 1, duration, useNativeDriver: false });
@@ -144,7 +167,7 @@ export default function MapScreen() {
     return () => {
       fade.stop();
       clearTimeout(show);
-      clearTimeout(focusTimer);
+      timers.forEach((timer) => clearTimeout(timer));
     };
   }, [browseOpacity, reduceMotion, selectedId]);
   const chrome = useMemo(() => {
