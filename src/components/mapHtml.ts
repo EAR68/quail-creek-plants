@@ -369,7 +369,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           height: size.height,
           textSize: textSize,
           cardTop: sheet > 0 ? size.height - sheet : 0,
-          rects: obstacleRects(size)
+          rects: labelObstacleRects(size)
         };
         const offsetIds = {};
         labeledNearby.forEach(function (feature) {
@@ -555,6 +555,43 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const north = (pin.latitude - origin.latitude) * 111320;
         const east = (pin.longitude - origin.longitude) * 111320 * Math.cos(origin.latitude * Math.PI / 180);
         return { x: cx + east / scale, y: cy - north / scale };
+      }
+      function domObstacle(node) {
+        if (!node || !node.getBoundingClientRect) return null;
+        const mapBox = map.getContainer().getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        if (!(box.width > 0) || !(box.height > 0)) return null;
+        return {
+          left: box.left - mapBox.left,
+          top: box.top - mapBox.top,
+          right: box.right - mapBox.left,
+          bottom: box.bottom - mapBox.top
+        };
+      }
+      // Label collision uses the buttons themselves. Camera padding and the
+      // control column stay in obstacleRects, which only frames the camera.
+      function labelObstacleRects(size) {
+        const chrome = window.__chrome || {};
+        const rects = [];
+        const passed = chrome.controlRects;
+        if (passed && passed.length) {
+          for (let i = 0; i < passed.length; i += 1) {
+            const rect = passed[i];
+            if (!rect) continue;
+            const left = Number(rect.left) || 0;
+            const top = Number(rect.top) || 0;
+            const right = Number(rect.right) || 0;
+            const bottom = Number(rect.bottom) || 0;
+            if (right > left && bottom > top) rects.push({ left: left, top: top, right: right, bottom: bottom });
+          }
+        }
+        [".maplibregl-ctrl-top-right", ".map-credit", ".maplibregl-ctrl-attrib"].forEach(function (selector) {
+          const box = domObstacle(document.querySelector(selector));
+          if (box) rects.push(box);
+        });
+        const sheet = Number(chrome.sheetHeight) || 0;
+        if (sheet > 0) rects.push({ left: 0, top: size.height - sheet, right: size.width, bottom: size.height });
+        return rects;
       }
       function obstacleRects(size) {
         const chrome = window.__chrome || {};
@@ -839,15 +876,31 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }, "see-where");
         if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "visibility", "none");
       }
+      function chromeCameraKey(value) {
+        const chrome = value || {};
+        return [chrome.titleTop, chrome.toolsTop, chrome.zoomTop, chrome.zoomHeight, chrome.rightInset, chrome.sheetHeight, chrome.fontScale, chrome.controlsRight, chrome.browseControls].join(",");
+      }
       window.setChrome = function (chrome) {
         if (!chrome) return;
         const previousSheet = window.__chrome && window.__chrome.sheetHeight ? window.__chrome.sheetHeight : 0;
         const nextSheet = chrome.sheetHeight || 0;
+        const sameCamera = chromeCameraKey(window.__chrome) === chromeCameraKey(chrome);
         // React applies chrome before the selection. Save the pre-tap camera
         // here, before fit or the gap pan can move it. Re-selection no-ops.
         if (!cameraBeforePin && !selectedId && nextSheet > 0) rememberCamera();
         window.__chrome = chrome;
         applyFontScale();
+        // A later control-rect measurement must not refit the camera. That
+        // measurement arrives after Close has restored the view.
+        if (sameCamera) {
+          if (!selectedId && map.getSource && map.getSource("plants")) {
+            cullReject = {};
+            cullMiss = {};
+            cullPass = 0;
+            commitLabels();
+          }
+          return;
+        }
         const ctrl = document.querySelector(".maplibregl-ctrl-top-right");
         if (ctrl) {
           if (chrome.zoomTop != null) ctrl.style.top = chrome.zoomTop + "px";
@@ -1725,7 +1778,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       function cameraStamp() {
         const center = map.getCenter();
         const chrome = window.__chrome || {};
-        return center.lng.toFixed(5) + "," + center.lat.toFixed(5) + "," + map.getZoom().toFixed(2) + "," + (chrome.sheetHeight || 0) + "," + (chrome.fontScale || 1);
+        const rects = chrome.controlRects || [];
+        const mark = rects.map(function (rect) {
+          return (Number(rect.left) || 0) + "," + (Number(rect.top) || 0) + "," + (Number(rect.right) || 0) + "," + (Number(rect.bottom) || 0);
+        }).join(";");
+        return center.lng.toFixed(5) + "," + center.lat.toFixed(5) + "," + map.getZoom().toFixed(2) + "," + (chrome.sheetHeight || 0) + "," + (chrome.fontScale || 1) + "," + mark;
       }
       function scanBadLabels() {
         const bad = {};

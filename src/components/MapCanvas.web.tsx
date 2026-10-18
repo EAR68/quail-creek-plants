@@ -11,14 +11,14 @@ type Frame = {
   contentWindow?: {
     setUserLocation?: (latitude: number, longitude: number) => void;
     setSelected?: (id: string | null, center?: boolean) => void;
-    setChrome?: (chrome: Record<string, number>) => void;
+    setChrome?: (chrome: object) => void;
   } | null;
 };
 
 export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
   setSelected: (id: string | null, center?: boolean) => void;
-  setChrome: (chrome: Record<string, number>) => void;
+  setChrome: (chrome: object) => void;
 };
 
 export const MapCanvas = forwardRef<
@@ -46,7 +46,7 @@ export const MapCanvas = forwardRef<
     setSelected(id: string | null, center = false) {
       frameRef.current?.contentWindow?.setSelected?.(id, center);
     },
-    setChrome(chrome: Record<string, number>) {
+    setChrome(chrome: object) {
       frameRef.current?.contentWindow?.setChrome?.(chrome);
     },
   }));

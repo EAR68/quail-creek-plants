@@ -324,6 +324,103 @@ describe("round 16 map blockers", () => {
     expect(failures).toEqual([]);
   }, 90000);
 
+  it("R17-01 draws Ocotillo and Red Bird when open space is beside the pins", async (ctx) => {
+    if (!browser) {
+      ctx.skip();
+      return;
+    }
+    const viewports = [
+      { width: 390, height: 844 },
+      { width: 360, height: 780 },
+    ];
+    const scales = [1, 1.5, 2];
+    const failures: string[] = [];
+    for (const viewport of viewports) {
+      for (const scale of scales) {
+        const report = await withMap(viewport, (page) =>
+          page.evaluate(async (fontScale) => {
+            const win = window as unknown as {
+              setChrome: (chrome: Record<string, number>) => void;
+              __qcMap: {
+                once: (event: string, fn: () => void) => void;
+                jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
+                getLayer: (id: string) => unknown;
+                project: (lngLat: [number, number]) => { x: number; y: number };
+                queryRenderedFeatures: (options: { layers: string[] }) => { properties?: { name?: string; hide?: number } }[];
+                getSource: (id: string) => {
+                  serialize?: () => {
+                    data?: { features?: { properties?: { name?: string; hide?: number }; geometry?: { coordinates?: [number, number] } }[] };
+                  };
+                };
+              };
+            };
+            const map = win.__qcMap;
+            const settle = (move: () => void) =>
+              new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 2500);
+                map.once("idle", () => {
+                  clearTimeout(timer);
+                  resolve();
+                });
+                move();
+              });
+            // Same chrome the app sends after layout: toolsTop is the control
+            // stack bottom, not the camera's padded inset.
+            await settle(() =>
+              win.setChrome({
+                titleTop: 12,
+                toolsTop: 132,
+                zoomTop: 12,
+                zoomHeight: 96,
+                rightInset: 8,
+                sheetHeight: 0,
+                fontScale,
+                controlsRight: 227,
+                browseControls: 1,
+              }),
+            );
+            await settle(() => map.jumpTo({ center: [-110.9432, 31.8934], zoom: 19 }));
+            await new Promise((resolve) => setTimeout(resolve, 700));
+            const layers = ["pin-label", "nearby-label"].filter((layer) => map.getLayer(layer));
+            const names = [
+              ...new Set(
+                map
+                  .queryRenderedFeatures({ layers })
+                  .map((feature) => feature.properties?.name || "")
+                  .filter(Boolean),
+              ),
+            ];
+            const features = map.getSource("plants").serialize?.().data?.features || [];
+            const placed = features
+              .filter((feature) => {
+                const name = feature.properties?.name || "";
+                return name.startsWith("Ocotillo") || name.startsWith("Red Bird");
+              })
+              .map((feature) => {
+                const coords = feature.geometry?.coordinates;
+                const point = coords ? map.project(coords) : { x: -1, y: -1 };
+                return {
+                  name: feature.properties?.name,
+                  hide: feature.properties?.hide,
+                  x: Math.round(point.x),
+                  y: Math.round(point.y),
+                };
+              });
+            return { names, placed };
+          }, scale),
+        );
+        const label = `${viewport.width}x${viewport.height}@${scale}`;
+        console.log(`R17-01 ${label}`, JSON.stringify(report));
+        // Ocotillo fits beside the pin at every scale. The full Red Bird name
+        // fits on one side in two lines at 1x, and not at 1.5x or 2x.
+        const wanted = scale === 1 ? ["Ocotillo", "Red Bird of Paradise"] : ["Ocotillo"];
+        const missing = wanted.filter((name) => !report.names.some((drawn) => drawn.startsWith(name)));
+        if (missing.length) failures.push(`${label} missing ${missing.join(", ")}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 120000);
+
   it("R17 browse labels sit 8dp beside their own pin and never borrow another", async (ctx) => {
     if (!browser) {
       ctx.skip();
