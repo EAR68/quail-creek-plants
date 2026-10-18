@@ -231,33 +231,176 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let selectedId = null;
       let labeledFar = data.pins.map(toFeature);
       let labeledNearby = [];
-      function stampAnchors(features) {
+      let cullReject = {};
+      function measureLabel(name, textSize, maxPx) {
+        const words = String(name || "").split(/[^A-Za-z0-9()]+/).filter(Boolean);
+        const charPx = textSize * 0.52;
+        const lines = [];
+        let current = "";
+        for (let i = 0; i < words.length; i += 1) {
+          const word = words[i];
+          if (!current) {
+            current = word;
+            continue;
+          }
+          const together = (current.length + 1 + word.length) * charPx;
+          if (together > maxPx) {
+            lines.push(current);
+            current = word;
+          } else current = current + " " + word;
+        }
+        if (current) lines.push(current);
+        if (!lines.length) lines.push("");
+        let width = textSize;
+        for (let i = 0; i < lines.length; i += 1) width = Math.max(width, lines[i].length * charPx);
+        return { w: width + 8, h: lines.length * textSize * 1.15 + 8 };
+      }
+      // Same anchor geometry as labelScreenBox, with a per-label radial offset.
+      function placedBox(anchor, x, y, w, h, radialEm, textSize) {
+        const scale = textSize / 24;
+        const radial = radialEm * 24;
+        const baseline = 7;
+        const hyp = radial / Math.sqrt(2);
+        let ox = 0;
+        let oy = 0;
+        if (anchor === "top") oy = radial - baseline;
+        else if (anchor === "bottom") oy = -radial + baseline;
+        else if (anchor === "left") ox = radial;
+        else if (anchor === "right") ox = -radial;
+        else if (anchor === "top-left") { ox = hyp; oy = hyp - baseline; }
+        else if (anchor === "top-right") { ox = -hyp; oy = hyp - baseline; }
+        else if (anchor === "bottom-left") { ox = hyp; oy = -hyp + baseline; }
+        else if (anchor === "bottom-right") { ox = -hyp; oy = -hyp + baseline; }
+        const ax = x + ox * scale;
+        const ay = y + oy * scale;
+        let left = ax;
+        let top = ay;
+        if (anchor === "top") { left = ax - w / 2; top = ay; }
+        else if (anchor === "bottom") { left = ax - w / 2; top = ay - h; }
+        else if (anchor === "left") { left = ax; top = ay - h / 2; }
+        else if (anchor === "right") { left = ax - w; top = ay - h / 2; }
+        else if (anchor === "top-left") { left = ax; top = ay; }
+        else if (anchor === "top-right") { left = ax - w; top = ay; }
+        else if (anchor === "bottom-left") { left = ax; top = ay - h; }
+        else if (anchor === "bottom-right") { left = ax - w; top = ay - h; }
+        return { left: left, top: top, right: left + w, bottom: top + h };
+      }
+      function boxHitsPin(box, px, py, radius) {
+        const cx = Math.max(box.left, Math.min(px, box.right));
+        const cy = Math.max(box.top, Math.min(py, box.bottom));
+        const dx = px - cx;
+        const dy = py - cy;
+        return dx * dx + dy * dy < radius * radius;
+      }
+      function placeKey(anchor, maxWidth, radial) {
+        return String(anchor || "") + "|" + String(Number(maxWidth)) + "|" + Number(radial).toFixed(2);
+      }
+      function boxesOverlap(a, b, pad) {
+        return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+      }
+      function placeLabel(name, x, y, ownId, obstacles, bounds, taken) {
+        const anchors = ["bottom-right", "bottom-left", "top-right", "top-left", "right", "left", "bottom", "top"];
+        const widths = [9, 8, 7, 6, 5, 4, 3, 2.5, 2];
+        const radials = [1.35, 2.2, 3.2, 4.2, 5.4, 6.5];
+        if (ownId && cullReject[ownId] && cullReject[ownId].__all) return null;
+        for (let w = 0; w < widths.length; w += 1) {
+          const size = measureLabel(name, bounds.textSize, widths[w] * bounds.textSize);
+          for (let r = 0; r < radials.length; r += 1) {
+            for (let a = 0; a < anchors.length; a += 1) {
+              const key = placeKey(anchors[a], widths[w], radials[r]);
+              if (ownId && cullReject[ownId] && cullReject[ownId][key]) continue;
+              const box = placedBox(anchors[a], x, y, size.w, size.h, radials[r], bounds.textSize);
+              if (box.left < 4 || box.right > bounds.width - 4 || box.top < 4) continue;
+              if (bounds.cardTop > 0 && box.bottom > bounds.cardTop - 24) continue;
+              let blocked = false;
+              for (let i = 0; i < obstacles.length; i += 1) {
+                const pin = obstacles[i];
+                const radius = pin.id === ownId ? Math.min(pin.r, 26) : pin.r;
+                if (boxHitsPin(box, pin.x, pin.y, radius)) {
+                  blocked = true;
+                  break;
+                }
+              }
+              if (blocked) continue;
+              for (let i = 0; i < taken.length; i += 1) {
+                if (boxesOverlap(box, taken[i], 6)) {
+                  blocked = true;
+                  break;
+                }
+              }
+              if (blocked) continue;
+              return { anchor: anchors[a], maxWidth: widths[w], radial: radials[r], box: box };
+            }
+          }
+        }
+        return null;
+      }
+      function stampAnchors(features, taken) {
         if (!map.project) return features;
-        const size = map.getContainer().getBoundingClientRect();
-        const pad = map.getPadding ? map.getPadding() : { left: 24 };
-        const left = Math.max(24, Number(pad.left) || 0);
-        const labelWidth = 16 * 9;
+        const canvas = map.getCanvas();
+        const size = {
+          width: canvas && canvas.clientWidth ? canvas.clientWidth : map.getContainer().getBoundingClientRect().width,
+          height: canvas && canvas.clientHeight ? canvas.clientHeight : map.getContainer().getBoundingClientRect().height
+        };
+        const scale = Math.max(1, Number(window.__chrome && window.__chrome.fontScale) || 1);
+        const textSize = 16 * scale;
+        const sheet = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
+        const bounds = {
+          width: size.width,
+          textSize: textSize,
+          cardTop: sheet > 0 ? size.height - sheet : 0
+        };
+        const offsetIds = {};
+        labeledNearby.forEach(function (feature) {
+          const id = feature.properties && feature.properties.id;
+          if (id) offsetIds[id] = true;
+        });
+        const obstacles = [];
+        data.pins.forEach(function (pin) {
+          if (offsetIds[pin.id]) return;
+          const point = map.project([pin.longitude, pin.latitude]);
+          obstacles.push({ id: pin.id, x: point.x, y: point.y, r: pin.id === selectedId ? 34 : 28 });
+        });
+        labeledNearby.forEach(function (feature) {
+          const coords = feature.geometry && feature.geometry.coordinates;
+          const id = feature.properties && feature.properties.id;
+          if (!coords || !id) return;
+          const point = map.project(coords);
+          obstacles.push({ id: id, x: point.x, y: point.y, r: 28 });
+        });
         return features.map(function (feature) {
           const coords = feature.geometry && feature.geometry.coordinates;
           if (!coords) return feature;
           const point = map.project(coords);
-          const anchor = neighborLabelAnchor(point.x, size.width, labelWidth, 24, left);
           const props = {};
           const current = feature.properties || {};
           Object.keys(current).forEach(function (key) { props[key] = current[key]; });
-          props.anchor = anchor;
+          const placed = placeLabel(props.name, point.x, point.y, props.id, obstacles, bounds, taken);
+          if (placed) {
+            props.anchor = placed.anchor;
+            props.maxWidth = placed.maxWidth;
+            props.radial = placed.radial;
+            props.hide = 0;
+            taken.push(placed.box);
+          } else {
+            props.anchor = "bottom";
+            props.maxWidth = 9;
+            props.radial = 1.35;
+            props.hide = 1;
+          }
           return { type: "Feature", geometry: feature.geometry, properties: props };
         });
       }
       function anchorKey(features) {
         return features.map(function (feature) {
           const props = feature.properties || {};
-          return String(props.id || "") + ":" + String(props.anchor || "");
+          return String(props.id || "") + ":" + String(props.anchor || "") + ":" + String(props.hide || 0) + ":" + String(props.maxWidth || "") + ":" + String(props.radial || "");
         }).join("|");
       }
       function aimNeighborLabels() {
-        const nextFar = stampAnchors(labeledFar);
-        const nextNear = stampAnchors(labeledNearby);
+        const taken = [];
+        const nextNear = stampAnchors(labeledNearby, taken);
+        const nextFar = stampAnchors(labeledFar, taken);
         const farKey = anchorKey(nextFar);
         const nearKey = anchorKey(nextNear);
         if (farKey === window.__farAnchorKey && nearKey === window.__nearAnchorKey) return;
@@ -678,6 +821,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       window.setChrome = function (chrome) {
         if (!chrome) return;
         const previousSheet = window.__chrome && window.__chrome.sheetHeight ? window.__chrome.sheetHeight : 0;
+        const nextSheet = chrome.sheetHeight || 0;
+        // React applies chrome before the selection. Save the pre-tap camera
+        // here, before fit or the gap pan can move it. Re-selection no-ops.
+        if (!cameraBeforePin && !selectedId && nextSheet > 0) rememberCamera();
         window.__chrome = chrome;
         applyFontScale();
         const ctrl = document.querySelector(".maplibregl-ctrl-top-right");
@@ -685,8 +832,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           if (chrome.zoomTop != null) ctrl.style.top = chrome.zoomTop + "px";
           if (chrome.rightInset != null) ctrl.style.right = chrome.rightInset + "px";
         }
+        if (selectedId && cameraBeforePin && previousSheet > 0 && nextSheet === 0) return;
+        if (!selectedId && nextSheet > 0) return;
+        if (restoredView && !selectedId && nextSheet === 0) {
+          restoredView = false;
+          return;
+        }
         cameraPadding();
-        const nextSheet = chrome.sheetHeight || 0;
         if (selectedId && (pinFocused || nextSheet !== previousSheet)) {
           const pin = findPin(selectedId);
           if (pin) {
@@ -914,7 +1066,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
       }
       function aimSelectedLabel() {
-        if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "visibility", "none");
+        if (!map.getLayer("selected-label")) return;
+        if (map.getLayoutProperty("selected-label", "visibility") !== "none") {
+          map.setLayoutProperty("selected-label", "visibility", "none");
+        }
         return;
         if (!selectedId || !map.getLayer("selected-label")) return;
         const pin = findPin(selectedId);
@@ -952,16 +1107,17 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       function labelLayout(overlap, sortKey) {
         const layout = {
-          "text-field": ["get", "name"],
+          "text-field": ["case", ["==", ["get", "hide"], 1], "", ["get", "name"]],
           "text-font": LABEL_FONT,
           "text-size": 16,
-          "text-max-width": 9,
+          "text-max-width": ["coalesce", ["get", "maxWidth"], 9],
           "text-line-height": 1.15,
-          "text-anchor": ["coalesce", ["get", "anchor"], "top"],
-          "text-radial-offset": 1.35,
+          "text-anchor": ["coalesce", ["get", "anchor"], "bottom"],
+          "text-radial-offset": ["coalesce", ["get", "radial"], 1.35],
           "text-justify": "auto",
           "text-allow-overlap": overlap,
-          "text-padding": 4
+          "text-ignore-placement": false,
+          "text-padding": 8
         };
         if (sortKey) layout["symbol-sort-key"] = sortKey;
         return layout;
@@ -990,13 +1146,17 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         cameraBeforePin = null;
         restoredView = true;
         if (!saved) return;
-        easeCamera({
+        if (map.stop) map.stop();
+        const zero = { top: 0, right: 0, bottom: 0, left: 0 };
+        applyPadding(zero);
+        noteCamera("restore-view", { zoom: saved.zoom });
+        map.jumpTo({
           center: [saved.lng, saved.lat],
           zoom: saved.zoom,
           bearing: saved.bearing,
           pitch: saved.pitch,
-          duration: 350
-        }, "restore-view");
+          padding: zero
+        });
       }
       function install() {
         if (installed || !map.isStyleLoaded()) return;
@@ -1073,7 +1233,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
               "icon-image": ["get", "icon"],
               "icon-size": 1,
               "icon-allow-overlap": true,
-              "icon-ignore-placement": true
+              "icon-ignore-placement": false
             }
           });
         }
@@ -1106,7 +1266,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
               "icon-image": ["get", "icon"],
               "icon-size": 1,
               "icon-allow-overlap": true,
-              "icon-ignore-placement": true
+              "icon-ignore-placement": false
             }
           });
         }
@@ -1195,7 +1355,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
               "icon-image": ["get", "icon"],
               "icon-size": 1.25,
               "icon-allow-overlap": true,
-              "icon-ignore-placement": true,
+              "icon-ignore-placement": false,
               "symbol-sort-key": 1000
             }
           });
@@ -1237,6 +1397,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       function raiseSelected() {
         ["selected-ring", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+          if (map.getLayer(layer)) map.moveLayer(layer);
+        });
+        // Place neighbor names after the icons so collision can move them off a pin.
+        ["pin-label", "nearby-label"].forEach(function (layer) {
           if (map.getLayer(layer)) map.moveLayer(layer);
         });
       }
@@ -1393,6 +1557,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
           post({ type: "cluster", ids: ids });
         } else {
+          rememberCamera();
           post({ type: "log", level: "info", message: "pin-tap " + ids[0] });
           post({ type: "select", id: ids[0] });
         }
@@ -1478,9 +1643,119 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           finishSetup();
         });
       }
+      let cullCamera = "";
+      let cullPass = 0;
+      let cullMiss = {};
+      function cameraStamp() {
+        const center = map.getCenter();
+        const chrome = window.__chrome || {};
+        return center.lng.toFixed(5) + "," + center.lat.toFixed(5) + "," + map.getZoom().toFixed(2) + "," + (chrome.sheetHeight || 0) + "," + (chrome.fontScale || 1);
+      }
+      function scanBadLabels() {
+        const bad = {};
+        const prior = JSON.parse(JSON.stringify(cullReject));
+        const size = map.getContainer().getBoundingClientRect();
+        const layers = ["pin-label", "nearby-label"].filter(function (layer) { return map.getLayer(layer); });
+        if (!layers.length || !(size.width > 0)) return bad;
+        function note(feature, reason) {
+          const id = feature.properties && feature.properties.id;
+          if (!id) return;
+          bad[id] = true;
+          const key = placeKey(feature.properties.anchor, feature.properties.maxWidth, feature.properties.radial);
+          if (!cullReject[id]) cullReject[id] = {};
+          if (prior[id] && prior[id][key]) cullReject[id].__all = true;
+          cullReject[id][key] = reason;
+        }
+        for (let y = 0; y < size.height; y += 3) {
+          [1, size.width - 2].forEach(function (x) {
+            map.queryRenderedFeatures([x, y], { layers: layers }).forEach(function (feature) { note(feature, "edge"); });
+          });
+        }
+        for (let x = 0; x < size.width; x += 3) {
+          map.queryRenderedFeatures([x, 1], { layers: layers }).forEach(function (feature) { note(feature, "edge"); });
+        }
+        const sheet = Number(window.__chrome && window.__chrome.sheetHeight) || 0;
+        const cardTop = size.height - sheet;
+        const bandTop = sheet > 0 ? cardTop - 24 : size.height;
+        for (let y = bandTop; y < size.height; y += 4) {
+          for (let x = 0; x < size.width; x += 8) {
+            map.queryRenderedFeatures([x, y], { layers: layers }).forEach(function (feature) { note(feature, "card"); });
+          }
+        }
+        ["pin-body", "nearby-body", "selected-body"].forEach(function (layer) {
+          if (!map.getLayer(layer)) return;
+          const radius = layer === "selected-body" ? 24 : 18;
+          map.queryRenderedFeatures({ layers: [layer] }).forEach(function (feature) {
+            const coords = feature.geometry && feature.geometry.coordinates;
+            const pinId = feature.properties && feature.properties.id;
+            if (!coords || !pinId) return;
+            const point = map.project(coords);
+            for (let dy = -radius; dy <= radius; dy += 4) {
+              for (let dx = -radius; dx <= radius; dx += 4) {
+                if (dx * dx + dy * dy > radius * radius) continue;
+                map.queryRenderedFeatures([point.x + dx, point.y + dy], { layers: layers }).forEach(function (hit) {
+                  const id = hit.properties && hit.properties.id;
+                  if (id && id !== pinId) note(hit, "pin:" + pinId);
+                });
+              }
+            }
+          });
+        });
+        ["plants", "nearby"].forEach(function (sourceId) {
+          const source = map.getSource(sourceId);
+          const serialized = source && source.serialize ? source.serialize() : null;
+          const features = serialized && serialized.data && serialized.data.features ? serialized.data.features : [];
+          const layer = sourceId === "plants" ? "pin-label" : "nearby-label";
+          if (!map.getLayer(layer)) return;
+          const rendered = {};
+          map.queryRenderedFeatures({ layers: [layer] }).forEach(function (feature) {
+            const id = feature.properties && feature.properties.id;
+            if (id) rendered[id] = true;
+          });
+          const missed = {};
+          Object.keys(rendered).forEach(function (id) { delete cullMiss[id]; });
+          features.forEach(function (feature) {
+            const props = feature.properties || {};
+            const coords = feature.geometry && feature.geometry.coordinates;
+            if (!props.id || props.hide || !coords || rendered[props.id]) return;
+            const point = map.project(coords);
+            if (point.x < 0 || point.y < 0 || point.x > size.width || point.y > size.height) return;
+            const key = placeKey(props.anchor, props.maxWidth, props.radial);
+            if (cullMiss[props.id] === key) note({ properties: props }, "unplaced");
+            else missed[props.id] = key;
+          });
+          Object.keys(missed).forEach(function (id) { cullMiss[id] = missed[id]; });
+        });
+        return bad;
+      }
+      function commitLabels() {
+        window.__farAnchorKey = "";
+        window.__nearAnchorKey = "";
+        aimNeighborLabels();
+      }
       map.on("moveend", function () {
         aimSelectedLabel();
-        aimNeighborLabels();
+      });
+      map.on("idle", function () {
+        aimSelectedLabel();
+        const stamp = cameraStamp();
+        if (stamp !== cullCamera) {
+          cullCamera = stamp;
+          cullReject = {};
+          cullMiss = {};
+          cullPass = 0;
+          commitLabels();
+          return;
+        }
+        const before = JSON.stringify(cullReject);
+        scanBadLabels();
+        const changed = JSON.stringify(cullReject) !== before;
+        if (!changed) return;
+        cullPass += 1;
+        if (cullPass >= 24) {
+          Object.keys(cullReject).forEach(function (id) { cullReject[id].__all = true; });
+        }
+        commitLabels();
       });
       map.on("load", function () {
         markLoaded("load");

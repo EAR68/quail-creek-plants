@@ -480,7 +480,7 @@ describe("map pins stay on the ground", () => {
       join(shots, "map-gl-proof.json"),
       JSON.stringify({ deltas, touch: { fixed, mid, end, midShift, endShift }, placed, label }, null, 2),
     );
-    expect(label.maxWidth).toBe(9);
+    expect(label.maxWidth).toEqual(["coalesce", ["get", "maxWidth"], 9]);
     expect(label.selectedWidth).toBe(9);
     expect(label.overlap).toBe(false);
     expect(label.iconOverlap).toBe(true);

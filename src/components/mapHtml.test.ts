@@ -78,7 +78,7 @@ describe("map html", () => {
     expect(html).toContain("function selectedChipAnchor(");
     expect(html).not.toContain("const cramped");
     expect(html).toContain("labeledFar = split.far.features");
-    expect(html).toContain('["coalesce", ["get", "anchor"], "top"]');
+    expect(html).toContain('["bottom-right", "bottom-left", "top-right", "top-left", "right", "left", "bottom", "top"]');
     expect(html).toContain("nextSheet !== previousSheet");
     expect(html).toContain("symbol-sort-key");
     expect(html).toContain("nearby-body");
