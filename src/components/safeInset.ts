@@ -104,6 +104,19 @@ export function mapControlRects(
   return rects;
 }
 
+export type MapControlBox = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+};
+
+/** Chrome sent into the map. controlRects are the real buttons, not the camera padding. */
+export type MapChromePayload = {
+  [key: string]: number | MapControlBox[] | undefined;
+  controlRects?: MapControlBox[];
+};
+
 export type MapPaddingChrome = {
   titleTop?: number;
   zoomTop?: number;

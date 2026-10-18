@@ -6,6 +6,7 @@ import { AppButton, AppText } from "@/components/ui";
 import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import { MAP_LOAD_TIMEOUT_MS, initialMapLoad, mapLogLine, reduceMapMessage, reduceMapTimeout, type MapBridgeMessage } from "@/components/mapStatus";
+import type { MapChromePayload } from "@/components/safeInset";
 import { colors } from "@/theme/colors";
 
 type LatLon = { latitude: number; longitude: number };
@@ -39,7 +40,7 @@ export function PlantMap({
   onRetry?: () => void;
   /** The map tab draws its own card. Other screens keep the card here. */
   fallbackMode?: "inline" | "parent";
-  chrome?: Record<string, number> | null;
+  chrome?: MapChromePayload | null;
   /** On the map tab, point screen readers at Show list. */
   announceList?: boolean;
 }) {

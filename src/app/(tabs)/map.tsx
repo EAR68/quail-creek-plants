@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, findNodeHandle, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import Constants from "expo-constants";
 import { useLocalSearchParams } from "expo-router";
@@ -26,9 +26,17 @@ import { readFontScale } from "@/components/fontScale";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { androidZoomShift, listBottomPad, mapChrome } from "@/components/safeInset";
+import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
+
+function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((rect, index) => {
+    const other = b[index];
+    return rect.left === other.left && rect.top === other.top && rect.right === other.right && rect.bottom === other.bottom;
+  });
+}
 
 export default function MapScreen() {
   const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string }>();
@@ -67,6 +75,9 @@ export default function MapScreen() {
   const [browseOpacity] = useState(() => new Animated.Value(focusPlant ? 0 : 1));
   const centerRef = useRef<View>(null);
   const closeRef = useRef<View>(null);
+  const screenRef = useRef<View>(null);
+  const controlNodes = useRef<Record<string, View | null>>({});
+  const [controlBoxes, setControlBoxes] = useState<MapControlBox[]>([]);
   const sheetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   const windowSize = useWindowDimensions();
@@ -188,8 +199,9 @@ export default function MapScreen() {
       controlsRight: selectedId ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
       browseControls: selectedId ? 0 : 1,
       zoomHeight: 96,
+      controlRects: selectedId ? [] : controlBoxes,
     };
-  }, [controlsRight, fontScale, insets.top, selectedId, sheetCover, stackBottom]);
+  }, [controlBoxes, controlsRight, fontScale, insets.top, selectedId, sheetCover, stackBottom]);
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
     fontScale,
@@ -251,7 +263,89 @@ export default function MapScreen() {
     setStackBottom((current) => (current === next ? current : next));
     const edge = Math.round(event.nativeEvent.layout.x + event.nativeEvent.layout.width);
     setControlsRight((current) => (current === edge ? current : edge));
+    syncControlBoxes();
   }
+
+  function tabBarOverlap(): MapControlBox | null {
+    if (Platform.OS !== "web" || typeof document === "undefined") return null;
+    const bar = document.querySelector('[aria-label="Sections"]');
+    const screen = screenRef.current as unknown as HTMLElement | null;
+    if (!(bar instanceof HTMLElement) || !screen || typeof screen.getBoundingClientRect !== "function") return null;
+    const origin = screen.getBoundingClientRect();
+    const box = bar.getBoundingClientRect();
+    const top = box.top - origin.top;
+    const bottom = box.bottom - origin.top;
+    if (!(top < origin.height) || !(bottom > 0)) return null;
+    return {
+      left: Math.round(box.left - origin.left),
+      top: Math.round(top),
+      right: Math.round(box.right - origin.left),
+      bottom: Math.round(bottom),
+    };
+  }
+
+  const syncControlBoxes = useCallback(() => {
+    const screen = screenRef.current;
+    if (!screen?.measureInWindow) return;
+    const entries = Object.entries(controlNodes.current).filter((entry): entry is [string, View] => Boolean(entry[1]));
+    screen.measureInWindow((sx, sy) => {
+      const next: MapControlBox[] = [];
+      let pending = entries.length;
+      const finish = () => {
+        pending -= 1;
+        if (pending > 0) return;
+        const bar = tabBarOverlap();
+        if (bar) next.push(bar);
+        next.sort((a, b) => a.top - b.top || a.left - b.left);
+        setControlBoxes((current) => (sameControlBoxes(current, next) ? current : next));
+      };
+      if (!entries.length) {
+        pending = 1;
+        finish();
+        return;
+      }
+      entries.forEach(([, node]) => {
+        node.measureInWindow((x, y, width, height) => {
+          if (width > 0 && height > 0) {
+            next.push({
+              left: Math.round(x - sx),
+              top: Math.round(y - sy),
+              right: Math.round(x - sx + width),
+              bottom: Math.round(y - sy + height),
+            });
+          }
+          finish();
+        });
+      });
+    });
+  }, []);
+
+  const bindCenter = useCallback((node: View | null) => {
+    centerRef.current = node;
+    controlNodes.current.center = node;
+  }, []);
+  const bindList = useCallback((node: View | null) => {
+    controlNodes.current.list = node;
+  }, []);
+  const bindFilters = useCallback((node: View | null) => {
+    controlNodes.current.filters = node;
+  }, []);
+  const bindFixture = useCallback((node: View | null) => {
+    controlNodes.current.fixture = node;
+  }, []);
+  const bindPanel = useCallback((node: View | null) => {
+    controlNodes.current.panel = node;
+  }, []);
+  const bindListSheet = useCallback((node: View | null) => {
+    controlNodes.current.listSheet = node;
+  }, []);
+  const bindClusterSheet = useCallback((node: View | null) => {
+    controlNodes.current.clusterSheet = node;
+  }, []);
+
+  useEffect(() => {
+    syncControlBoxes();
+  }, [areaHeight, browseHidden, clusterIds.length, fixtureOn, fontScale, selectedId, showFilters, showList, syncControlBoxes]);
 
   function onSheetLayout(event: LayoutChangeEvent) {
     const next = Math.round(event.nativeEvent.layout.height);
@@ -262,7 +356,7 @@ export default function MapScreen() {
   }
 
   return (
-    <View style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+    <View ref={screenRef} style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
       <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
         Map
       </AppText>
@@ -340,11 +434,13 @@ export default function MapScreen() {
           tone="primary"
           accessibilityLabel={FOCUS_WHEN_CONTROLS_RETURN}
           numberOfLines={centerButtonLineClamp(fontScale)}
-          buttonRef={centerRef}
+          buttonRef={bindCenter}
           style={styles.center}
         />
         <View style={styles.toolRow}>
           <Pressable
+            ref={bindList}
+            onLayout={syncControlBoxes}
             accessibilityRole="button"
             accessibilityLabel={
               showList
@@ -369,6 +465,8 @@ export default function MapScreen() {
             </AppText>
           </Pressable>
           <Pressable
+            ref={bindFilters}
+            onLayout={syncControlBoxes}
             accessibilityRole="button"
             accessibilityLabel={active ? "Filters on" : "Filters"}
             onPress={() => setShowFilters((value) => !value)}
@@ -392,6 +490,8 @@ export default function MapScreen() {
       ) : null}
       {mapAvailable && __DEV__ ? (
         <Pressable
+          ref={bindFixture}
+          onLayout={syncControlBoxes}
           accessibilityRole="button"
           accessibilityLabel={fixtureOn ? "Hide the test cluster" : "Load three plants on one spot"}
           onPress={() => setFixtureOn((value) => !value)}
@@ -403,7 +503,7 @@ export default function MapScreen() {
         </Pressable>
       ) : null}
       {mapAvailable && showFilters ? (
-        <View style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
+        <View ref={bindPanel} onLayout={syncControlBoxes} style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
             <AppButton label="Show every plant" href="/map" tone="text" />
@@ -411,7 +511,7 @@ export default function MapScreen() {
         </View>
       ) : null}
       {showList ? (
-        <View style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
+        <View ref={bindListSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <AppText kind="title3" accessibilityRole="header">
               Plants on the map
@@ -435,7 +535,7 @@ export default function MapScreen() {
         </View>
       ) : null}
       {clusterPlants.length > 0 ? (
-        <View style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
+        <View ref={bindClusterSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <View style={styles.grow}>
               <AppText kind="title3" accessibilityRole="header">
