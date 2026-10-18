@@ -2,9 +2,34 @@ import { describe, expect, it } from "vitest";
 
 import { buildMapHtml } from "@/components/mapHtml";
 
+function withoutMapLibre(html: string): string {
+  return html
+    .replace(/<style\b[^>]*data-maplibre="5\.6\.1"[^>]*>[\s\S]*?<\/style>/, "")
+    .replace(/<script\b[^>]*data-maplibre="5\.6\.1"[^>]*>[\s\S]*?<\/script>/, "");
+}
+
 describe("map html", () => {
-  it("uses OpenFreeMap and names OpenStreetMap, with no API key", () => {
+  it("does not load MapLibre from unpkg or any other CDN", () => {
     const html = buildMapHtml([
+      {
+        id: "ocotillo",
+        name: "Ocotillo",
+        number: 1,
+        latitude: 31.89,
+        longitude: -110.94,
+        color: "#23402C",
+      },
+    ]);
+    const page = withoutMapLibre(html);
+    expect(page).not.toMatch(/<script\b[^>]*\bsrc\s*=\s*["']https?:/i);
+    expect(page).not.toMatch(/<link\b[^>]*\bhref\s*=\s*["']https?:/i);
+    expect(page).not.toMatch(/importScripts\(\s*['"]https?:/i);
+    expect(page).not.toMatch(/unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/i);
+    expect(html).toContain('data-maplibre="5.6.1"');
+  });
+
+  it("uses OpenFreeMap and names OpenStreetMap, with no API key", () => {
+    const html = withoutMapLibre(buildMapHtml([
       {
         id: "ocotillo",
         name: "Ocotillo <script>",
@@ -13,7 +38,7 @@ describe("map html", () => {
         longitude: -110.94,
         color: "#23402C",
       },
-    ]);
+    ]));
     expect(html).toContain("tiles.openfreemap.org");
     expect(html).toContain("maplibre");
     expect(html).not.toContain("tile.openstreetmap.org");
@@ -21,8 +46,11 @@ describe("map html", () => {
     expect(html).not.toContain("Ocotillo <script>");
     expect(html).toContain("\\u003cscript>");
     expect(html).toContain("ocotillo");
-    expect(html).toContain("importScripts");
-    expect(html).toContain("maplibre-gl-csp-worker.js");
+    expect(html).toContain('fail("offline", true)');
+    expect(html).toContain("Failed to fetch");
+    expect(html).not.toContain("importScripts");
+    expect(html).not.toContain("maplibre-gl-csp-worker.js");
+    expect(html).not.toContain("unpkg.com");
     expect(html).toContain("preserveDrawingBuffer");
     expect(html).toContain("STREET_ZOOM = 17");
     expect(html).toContain('cluster: true');
@@ -148,9 +176,9 @@ describe("map html", () => {
     let nativeHtml = "";
     try {
       hermes("[bytecode]");
-      bytecodeHtml = buildMapHtml([pin]);
+      bytecodeHtml = withoutMapLibre(buildMapHtml([pin]));
       hermes("[native code]");
-      nativeHtml = buildMapHtml([pin]);
+      nativeHtml = withoutMapLibre(buildMapHtml([pin]));
     } finally {
       // eslint-disable-next-line no-extend-native
       Function.prototype.toString = original;

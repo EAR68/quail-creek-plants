@@ -396,7 +396,7 @@ export default function MapScreen() {
             ]}
           >
             <View style={styles.failureCard}>
-              <AppText kind="title2">{FALLBACK_COPY}</AppText>
+              <AppText kind="title2" accessibilityRole="header">{FALLBACK_COPY}</AppText>
               <AppButton
                 label="Show list"
                 onPress={() => setShowList(true)}

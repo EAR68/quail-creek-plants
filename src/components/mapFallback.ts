@@ -1,4 +1,5 @@
-export const FALLBACK_COPY = "The map couldn't load. You can still see every plant in the list.";
+export const FALLBACK_COPY =
+  "The map needs an internet connection. Check your Wi-Fi or data, and it will load automatically.";
 
 export type MapFallbackLayout = {
   showTitle: boolean;

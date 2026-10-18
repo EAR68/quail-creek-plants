@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import * as Network from "expo-network";
 import { StyleSheet, View } from "react-native";
 
 import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
 import { AppButton, AppText } from "@/components/ui";
 import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
+import { FALLBACK_COPY } from "@/components/mapFallback";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import {
+  mapRetryDelayMs,
+  networkBecameReachable,
+  planMapRecovery,
+  type NetworkSnapshot,
+} from "@/components/mapRecovery";
 import { MAP_LOAD_TIMEOUT_MS, initialMapLoad, mapLogLine, reduceMapMessage, reduceMapTimeout, type MapBridgeMessage } from "@/components/mapStatus";
 import type { MapChromePayload } from "@/components/safeInset";
 import { colors } from "@/theme/colors";
@@ -47,12 +55,21 @@ export function PlantMap({
   const mapRef = useRef<MapCanvasHandle>(null);
   const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
   const html = useMemo(() => buildMapHtml(pins, { label }), [label, pins]);
+  const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState({ token: html, ...initialMapLoad() });
   if (status.token !== html) {
     setStatus({ token: html, ...initialMapLoad() });
+    if (attempt !== 0) setAttempt(0);
   }
   const ready = status.loaded;
   const failed = status.failed;
+  const showMessage = failed || (attempt > 0 && !ready);
+
+  function retryNow() {
+    onRetry?.();
+    setAttempt(0);
+    setStatus({ token: html, ...initialMapLoad() });
+  }
 
   useEffect(() => {
     if (ready || failed) return;
@@ -61,6 +78,53 @@ export function PlantMap({
     }, MAP_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [failed, html, ready]);
+
+  useEffect(() => {
+    if (!failed) return;
+    const delay = mapRetryDelayMs(attempt);
+    const timer = setTimeout(() => {
+      const plan = planMapRecovery({ failed: true, attempt, elapsedMs: delay, becameReachable: false });
+      if (!plan.retry) return;
+      setAttempt(plan.nextAttempt);
+      setStatus({ token: html, ...initialMapLoad() });
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [attempt, failed, html]);
+
+  useEffect(() => {
+    let previous: NetworkSnapshot | null = null;
+    let cancelled = false;
+    Network.getNetworkStateAsync()
+      .then((state) => {
+        if (cancelled) return;
+        previous = state;
+        const offline = state.isConnected === false || state.isInternetReachable === false;
+        if (!offline) return;
+        setStatus((current) => {
+          if (current.loaded || current.failed) return current;
+          return { ...current, ...reduceMapMessage(current, { type: "error", reason: "offline", fatal: true }) };
+        });
+      })
+      .catch(() => {});
+    const subscription = Network.addNetworkStateListener((state) => {
+      const became = networkBecameReachable(previous, state);
+      previous = state;
+      if (!became || !failed) return;
+      const plan = planMapRecovery({
+        failed: true,
+        attempt,
+        elapsedMs: 0,
+        becameReachable: true,
+      });
+      if (!plan.retry) return;
+      setAttempt(plan.nextAttempt);
+      setStatus({ token: html, ...initialMapLoad() });
+    });
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, [attempt, failed, html]);
 
   useEffect(() => {
     if (!ready || !userLocation) return;
@@ -110,31 +174,36 @@ export function PlantMap({
     );
   }
 
-  if (failed && fallbackMode === "parent") {
-    return <View style={[styles.frame, fill ? styles.fill : { height }]} />;
-  }
-
-  if (failed) {
-    return (
-      <View style={[styles.fallback, fill ? styles.fill : { minHeight: Math.min(height, 320) }]}>
-        <AppText accessibilityRole="header" kind="title2">
-          {"The map couldn't load. You can still see every plant in the list."}
-        </AppText>
-        <AppButton label="Show list" onPress={onShowList} accessibilityLabel="Show list of plants" />
-        <AppButton label="Try again" tone="secondary" onPress={onRetry} accessibilityLabel="Try the map again" />
-      </View>
-    );
-  }
+  const canvas = (
+    <MapCanvas
+      ref={mapRef}
+      html={html}
+      label={label}
+      onMessage={onMessage}
+      onError={() => setStatus((current) => ({ ...current, ...reduceMapMessage(current, { type: "error", reason: "webview", fatal: true }) }))}
+    />
+  );
 
   return (
-    <View style={[styles.frame, fill ? styles.fill : { height }]} accessibilityLabel={label}>
-      <MapCanvas
-        ref={mapRef}
-        html={html}
-        label={label}
-        onMessage={onMessage}
-        onError={() => setStatus((current) => ({ ...current, ...reduceMapMessage(current, { type: "error", reason: "webview", fatal: true }) }))}
-      />
+    <View
+      style={[styles.frame, fill ? styles.fill : { height }]}
+      accessibilityLabel={showMessage ? undefined : label}
+    >
+      {showMessage && failed ? null : canvas}
+      {showMessage && fallbackMode !== "parent" ? (
+        <View style={styles.fallbackOverlay}>
+          <AppText accessibilityRole="header" kind="title2">
+            {FALLBACK_COPY}
+          </AppText>
+          <AppButton label="Show list" onPress={onShowList} accessibilityLabel="Show list of plants" />
+          <AppButton
+            label="Try again"
+            tone="secondary"
+            onPress={retryNow}
+            accessibilityLabel="Try the map again"
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -143,6 +212,22 @@ const styles = StyleSheet.create({
   frame: {
     overflow: "hidden",
     backgroundColor: colors.sandDeep,
+    position: "relative",
+  },
+  fallbackOverlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    zIndex: 2,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    backgroundColor: colors.card,
+    padding: 16,
+    gap: 8,
+    justifyContent: "center",
   },
   fill: {
     flex: 1,
