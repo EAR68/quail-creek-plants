@@ -3,9 +3,10 @@ import * as Network from "expo-network";
 import { StyleSheet, View } from "react-native";
 
 import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
-import { AppButton, AppText } from "@/components/ui";
+import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
+import { AppText } from "@/components/ui";
 import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
-import { FALLBACK_COPY } from "@/components/mapFallback";
+import type { TryAgainResult } from "@/components/mapRetry";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import {
   mapRetryDelayMs,
@@ -64,12 +65,12 @@ export function PlantMap({
   const ready = status.loaded;
   const failed = status.failed;
   const showMessage = failed || (attempt > 0 && !ready);
-
-  function retryNow() {
+  const retryResult: TryAgainResult = ready ? "loaded" : failed ? "failed" : "pending";
+  const manualRetry = useTryAgain(retryResult, () => {
     onRetry?.();
     setAttempt(0);
     setStatus({ token: html, ...initialMapLoad() });
-  }
+  });
 
   useEffect(() => {
     if (ready || failed) return;
@@ -192,15 +193,13 @@ export function PlantMap({
       {showMessage && failed ? null : canvas}
       {showMessage && fallbackMode !== "parent" ? (
         <View style={styles.fallbackOverlay}>
-          <AppText accessibilityRole="header" kind="title2">
-            {FALLBACK_COPY}
-          </AppText>
-          <AppButton label="Show list" onPress={onShowList} accessibilityLabel="Show list of plants" />
-          <AppButton
-            label="Try again"
-            tone="secondary"
-            onPress={retryNow}
-            accessibilityLabel="Try the map again"
+          <OfflineMapCard
+            scroll
+            tryLabel={manualRetry.label}
+            tryDisabled={manualRetry.disabled}
+            announcement={manualRetry.announcement}
+            onShowList={onShowList}
+            onTryAgain={manualRetry.press}
           />
         </View>
       ) : null}

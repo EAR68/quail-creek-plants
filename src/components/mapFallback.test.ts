@@ -1,40 +1,81 @@
 import { describe, expect, it } from "vitest";
 
-import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
+import {
+  OFFLINE_BODY,
+  OFFLINE_HEADING,
+  OFFLINE_SHOW_LIST,
+  OFFLINE_TEXT_BREAK,
+  OFFLINE_TRY_A11Y,
+  OFFLINE_TRY_AGAIN,
+  mapFallbackLayout,
+  offlineLines,
+} from "@/components/mapFallback";
 import { theme } from "@/theme/theme";
 
-const phone = { viewportHeight: 844, topInset: 12, bottomInset: 88, contentWidth: 390 };
-
-const OFFLINE_COPY =
-  "The map needs an internet connection. Check your Wi-Fi or data, and it will load automatically.";
+const VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 360, height: 780 },
+  { width: 390, height: 600 },
+] as const;
+const SCALES = [1, 1.5, 2] as const;
 
 describe("map fallback layout", () => {
-  it("shows the offline message and a Try again target of at least 48dp", () => {
-    expect(FALLBACK_COPY).toBe(OFFLINE_COPY);
+  it("uses a heading, a body, and Show plant list above Try again", () => {
+    expect(OFFLINE_HEADING).toBe("The map needs internet");
+    expect(OFFLINE_BODY).toBe(
+      "Check your Wi-Fi or data. The map will load by itself once you're connected. The plant list works without internet.",
+    );
+    expect(OFFLINE_SHOW_LIST).toBe("Show plant list");
+    expect(OFFLINE_TRY_AGAIN).toBe("Try again");
+    expect(OFFLINE_TRY_A11Y).toBe("Try the map again");
+    expect(`${OFFLINE_HEADING} ${OFFLINE_BODY}`).not.toContain("automatically");
+  });
+
+  it("keeps whole words together on Android, iOS, and web", () => {
+    expect(OFFLINE_TEXT_BREAK.textBreakStrategy).toBe("simple");
+    expect(OFFLINE_TEXT_BREAK.android_hyphenationFrequency).toBe("none");
+    expect(OFFLINE_TEXT_BREAK.lineBreakStrategyIOS).toBe("none");
+    expect(OFFLINE_TEXT_BREAK.hyphens).toBe("none");
+    expect(OFFLINE_TEXT_BREAK.wordBreak).toBe("normal");
+    for (const text of [OFFLINE_HEADING, OFFLINE_BODY, OFFLINE_SHOW_LIST]) {
+      const lines = offlineLines(text, 50, 280);
+      expect(lines.join(" ")).toBe(text);
+      for (const line of lines) {
+        expect(line.endsWith("-")).toBe(false);
+        expect(text.includes(line)).toBe(true);
+      }
+    }
+  });
+
+  it("keeps both buttons fully above the tab bar at every phone size and text size", () => {
     expect(theme.size.minTap).toBeGreaterThanOrEqual(48);
-    expect(theme.size.button).toBeGreaterThanOrEqual(48);
-  });
-
-  it("centers the card at 100% and hides the map controls", () => {
-    const layout = mapFallbackLayout({ ...phone, fontScale: 1 });
-    expect(layout.showTitle).toBe(true);
-    expect(layout.showCenter).toBe(false);
-    expect(layout.showFilters).toBe(false);
-    expect(layout.showZoom).toBe(false);
-    expect(layout.showFixture).toBe(false);
-    expect(layout.showOverlayList).toBe(false);
-    expect(layout.centered).toBe(true);
-    expect(layout.scroll).toBe(false);
-    expect(layout.card).toBeLessThan(layout.space);
-  });
-
-  it("scrolls the card at 200% when the type no longer fits", () => {
-    const layout = mapFallbackLayout({ ...phone, fontScale: 2 });
-    expect(layout.showCenter).toBe(false);
-    expect(layout.showFilters).toBe(false);
-    expect(layout.showZoom).toBe(false);
-    expect(layout.scroll).toBe(true);
-    expect(layout.centered).toBe(false);
-    expect(layout.card).toBeGreaterThan(layout.space);
+    for (const viewport of VIEWPORTS) {
+      for (const fontScale of SCALES) {
+        const layout = mapFallbackLayout({
+          fontScale,
+          viewportWidth: viewport.width,
+          viewportHeight: viewport.height,
+          topInset: 12,
+          bottomInset: 0,
+          tabBar: theme.size.tabBar,
+        });
+        expect(layout.showCenter).toBe(false);
+        expect(layout.showFilters).toBe(false);
+        expect(layout.showZoom).toBe(false);
+        expect(layout.showFixture).toBe(false);
+        expect(layout.showOverlayList).toBe(false);
+        const buttons = [layout.buttons.showList, layout.buttons.tryAgain];
+        for (const rect of buttons) {
+          expect(rect.top).toBeGreaterThanOrEqual(0);
+          expect(rect.bottom).toBeLessThanOrEqual(layout.tabBarTop);
+          expect(rect.bottom).toBeLessThanOrEqual(viewport.height);
+          expect(rect.left).toBeGreaterThanOrEqual(0);
+          expect(rect.right).toBeLessThanOrEqual(viewport.width);
+          expect(rect.bottom - rect.top).toBeGreaterThanOrEqual(48);
+        }
+        expect(layout.buttons.showList.bottom).toBeLessThanOrEqual(layout.buttons.tryAgain.top);
+        expect(layout.buttons.tryAgain.top).toBeGreaterThanOrEqual(layout.buttons.showList.bottom);
+      }
+    }
   });
 });
