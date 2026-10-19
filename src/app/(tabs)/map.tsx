@@ -21,7 +21,9 @@ import { sortByDistance } from "@/data/nearby";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
-import { FALLBACK_COPY, mapFallbackLayout } from "@/components/mapFallback";
+import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
+import { mapFallbackLayout } from "@/components/mapFallback";
+import type { TryAgainResult } from "@/components/mapRetry";
 import { readFontScale } from "@/components/fontScale";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
@@ -65,6 +67,11 @@ export default function MapScreen() {
   const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [mapAttempt, setMapAttempt] = useState(0);
   const [mapAvailable, setMapAvailable] = useState(true);
+  const [attemptPhase, setAttemptPhase] = useState<TryAgainResult>("loaded");
+  const manualRetry = useTryAgain(mapAvailable ? "loaded" : attemptPhase, () => {
+    setAttemptPhase("pending");
+    setMapAttempt((attempt) => attempt + 1);
+  });
   const [areaHeight, setAreaHeight] = useState(0);
   const [stackBottom, setStackBottom] = useState(0);
   const [controlsRight, setControlsRight] = useState(0);
@@ -205,10 +212,11 @@ export default function MapScreen() {
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
     fontScale,
-    viewportHeight: areaHeight || 844,
+    viewportWidth: windowSize.width,
+    viewportHeight: windowSize.height,
     topInset: chrome.titleTop,
-    bottomInset: listPad,
-    contentWidth: 390,
+    bottomInset: insets.bottom,
+    tabBar: theme.size.tabBar,
   });
 
   const filtered = useMemo(() => {
@@ -379,42 +387,31 @@ export default function MapScreen() {
         selectedId={selectedId}
         height={areaHeight || 480}
         fallbackMode="parent"
-        onAvailability={setMapAvailable}
-        onShowList={() => setShowList(true)}
-        onRetry={() => {
-          setMapAvailable(true);
-          setMapAttempt((attempt) => attempt + 1);
+        onAvailability={(available) => {
+          setMapAvailable(available);
+          setAttemptPhase(available ? "loaded" : "failed");
         }}
+        onShowList={() => setShowList(true)}
       />
       {mapAvailable ? null : (
-        <View style={[styles.failureWrap, { paddingTop: chrome.titleTop }]} pointerEvents="box-none">
-          <ScrollView
-            style={styles.failureScrollView}
-            contentContainerStyle={[
-              styles.failureScroll,
-              fallbackLayout.centered ? styles.failureCentered : null,
-            ]}
-          >
-            <View style={styles.failureCard}>
-              <AppText kind="title2">{FALLBACK_COPY}</AppText>
-              <AppButton
-                label="Show list"
-                onPress={() => setShowList(true)}
-                accessibilityLabel="Show list of plants"
-                style={styles.failureButton}
-              />
-              <AppButton
-                label="Try again"
-                tone="secondary"
-                onPress={() => {
-                  setMapAvailable(true);
-                  setMapAttempt((attempt) => attempt + 1);
-                }}
-                accessibilityLabel="Try the map again"
-                style={styles.failureButton}
-              />
-            </View>
-          </ScrollView>
+        <View
+          style={[
+            styles.failureWrap,
+            {
+              paddingTop: chrome.titleTop,
+              justifyContent: fallbackLayout.centered ? "center" : "flex-start",
+            },
+          ]}
+          pointerEvents="box-none"
+        >
+          <OfflineMapCard
+            scroll={fallbackLayout.scroll}
+            tryLabel={manualRetry.label}
+            tryDisabled={manualRetry.disabled}
+            announcement={manualRetry.announcement}
+            onShowList={() => setShowList(true)}
+            onTryAgain={manualRetry.press}
+          />
         </View>
       )}
       {mapAvailable ? (
@@ -744,34 +741,7 @@ const styles = StyleSheet.create({
     zIndex: 6,
     backgroundColor: theme.colors.sand,
     paddingHorizontal: theme.space.lg,
-  },
-  failureTitle: {
-    backgroundColor: theme.colors.sand,
-    alignSelf: "flex-start",
-    paddingHorizontal: theme.space.sm,
-  },
-  failureScrollView: {
-    flex: 1,
-  },
-  failureScroll: {
-    flexGrow: 1,
-    paddingVertical: theme.space.lg,
-    paddingBottom: theme.space.xxl,
-  },
-  failureCentered: {
-    justifyContent: "center",
-  },
-  failureCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.lg,
-    borderWidth: 2,
-    borderColor: theme.colors.ink,
-    padding: theme.space.lg,
-    gap: theme.space.md,
-  },
-  failureButton: {
-    minHeight: 72,
-    alignSelf: "stretch",
+    paddingBottom: 8,
   },
   fixture: {
     position: "absolute",

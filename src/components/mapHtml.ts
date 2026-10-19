@@ -1,4 +1,5 @@
 import { mapAnnouncement } from "@/components/mapAnnouncement";
+import { MAPLIBRE_CSS, MAPLIBRE_JS, MAPLIBRE_VERSION } from "@/vendor/maplibre-gl-5.6.1";
 import {
   LABEL_OVERHANG,
   MIN_MAP_VIEW,
@@ -29,7 +30,8 @@ export type MapPinInput = {
 };
 
 /**
- * MapLibre plus OpenFreeMap. No API key.
+ * MapLibre is inlined from the pinned 5.6.1 dist files. The page does not load it from a CDN.
+ * OpenFreeMap still serves the style and tiles, so those need a network connection. No API key.
  * OpenFreeMap serves OpenStreetMap data and is free for apps.
  * The official openstreetmap.org tile server is not used.
  * Pins, clusters, the selected ring, and labels are drawn in the WebGL canvas.
@@ -46,7 +48,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-  <link href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <style data-maplibre="${MAPLIBRE_VERSION}">${embedMapAsset(MAPLIBRE_CSS, "style")}</style>
   <style>
     html, body, #map { margin: 0; height: 100%; background: #E7D3B0; overflow: hidden; }
     body { position: relative; }
@@ -84,7 +86,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
     });
     window.qcPost({ type: "milestone", name: "script-start" });
   </script>
-  <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp.js"></script>
+  <script data-maplibre="${MAPLIBRE_VERSION}">${embedMapAsset(MAPLIBRE_JS, "script")}</script>
   <script>
     const data = ${payload};
     function post(message) {
@@ -144,14 +146,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
     }
     const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
-    if (!window.maplibregl) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      fail("offline", true);
+    } else if (!window.maplibregl) {
       fail("library", true);
     } else {
-      var workerBlob = new Blob(
-        ["importScripts('https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl-csp-worker.js');"],
-        { type: "text/javascript" }
-      );
-      maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
       const numericFilter = ${numericFilterSource};
       function boot(style, buffer) {
       let map;
@@ -1734,7 +1733,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const err = event && event.error;
         const text = String(err && err.message ? err.message : "map error");
         report(text);
-        if (!window.__mapLoadedPosted && /webgl|failed to initialize|Failed to load style/i.test(text)) {
+        if (!window.__mapLoadedPosted && /webgl|failed to initialize|Failed to load style|Failed to fetch|network error|offline/i.test(text)) {
           fail(text, true);
         }
       });
@@ -1934,6 +1933,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           startMap(style, true);
         }).catch(function (err) {
           report(err && err.message ? err.message : err);
+          if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            fail("offline", true);
+            return;
+          }
           startMap(STYLE_URL, true);
         });
       }
@@ -1945,4 +1948,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+/** Keep an inlined library from closing the surrounding style or script tag. */
+function embedMapAsset(source: string, closingTag: string): string {
+  return source.replace(new RegExp(`</${closingTag}`, "gi"), `<\\/${closingTag}`);
 }
