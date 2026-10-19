@@ -5,6 +5,7 @@ import {
   initialTryAgain,
   pressTryAgain,
   settleTryAgain,
+  tryAgainControl,
   tryAgainDisabled,
   tryAgainLabel,
 } from "@/components/mapRetry";
@@ -15,6 +16,10 @@ describe("try again feedback", () => {
     expect(TRY_AGAIN_HOLD_MS).toBeGreaterThanOrEqual(1000);
     expect(tryAgainLabel(pressed)).toBe("Trying…");
     expect(tryAgainDisabled(pressed)).toBe(true);
+    const control = tryAgainControl(pressed);
+    expect(control.disabled).toBe(false);
+    expect(control.busy).toBe(true);
+    expect(control.accessibilityState).toEqual({ busy: true, disabled: false });
     const early = settleTryAgain(pressed, 1_000 + TRY_AGAIN_HOLD_MS - 1, "failed");
     expect(tryAgainLabel(early)).toBe("Trying…");
     expect(tryAgainDisabled(early)).toBe(true);

@@ -48,6 +48,16 @@ describe("map html", () => {
     expect(html).toContain("ocotillo");
     expect(html).toContain('fail("offline", true)');
     expect(html).toContain("Failed to fetch");
+    expect(html).toContain("tiles-incomplete");
+    expect(html).toContain("tiles-ready");
+    expect(html).toContain("function isTileOrGlyphError");
+    expect(html).toContain("function chromeKeepsCamera");
+    expect(html).toContain("textSize * 0.48");
+    expect(html).not.toContain("textSize * 0.62");
+    expect(html).toContain("function labelAnchors");
+    const pageScripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+    expect(pageScripts.length).toBeGreaterThan(0);
+    for (const src of pageScripts) new Function(src);
     expect(html).not.toContain("importScripts");
     expect(html).not.toContain("maplibre-gl-csp-worker.js");
     expect(html).not.toContain("unpkg.com");

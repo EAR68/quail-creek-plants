@@ -15,6 +15,9 @@ import {
   numericFilterSource,
   separationSource,
 } from "@/components/mapPageScript";
+import { chromeKeepsCameraSource } from "@/components/mapCamera";
+import { labelPlaceSource } from "@/components/labelPlace";
+import { tileErrorTestSource } from "@/components/mapTiles";
 import { pinIcons } from "@/components/pinIcons";
 import { mapChrome } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
@@ -94,6 +97,29 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
     }
     function fail(reason, fatal) {
       post({ type: "error", reason: String(reason || "map"), fatal: !!fatal });
+    }
+    ${tileErrorTestSource}
+    let tilesBroken = false;
+    let tileErrors = 0;
+    function noteTileGap(text) {
+      if (!window.__mapLoadedPosted || !isTileOrGlyphError(text)) return;
+      tileErrors += 1;
+      if (tilesBroken) return;
+      tilesBroken = true;
+      post({ type: "tiles-incomplete" });
+    }
+    function noteTileGapReady() {
+      if (!tilesBroken) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const map = window.__qcMap;
+      if (!map || (map.areTilesLoaded && !map.areTilesLoaded())) return;
+      const seen = tileErrors;
+      setTimeout(function () {
+        if (!tilesBroken || tileErrors !== seen) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        tilesBroken = false;
+        post({ type: "tiles-ready" });
+      }, 800);
     }
     let lastLog = "";
     function report(message) {
@@ -234,125 +260,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let cullReject = {};
       const LABEL_ICON_RADIUS = ${PIN_RADIUS};
       const LABEL_SIDE_GAP = 8;
-      function measureLabel(name, textSize, maxPx) {
-        const words = String(name || "").split(/[^A-Za-z0-9()]+/).filter(Boolean);
-        const charPx = textSize * 0.52;
-        const lines = [];
-        let current = "";
-        for (let i = 0; i < words.length; i += 1) {
-          const word = words[i];
-          if (!current) {
-            current = word;
-            continue;
-          }
-          const together = (current.length + 1 + word.length) * charPx;
-          if (together > maxPx) {
-            lines.push(current);
-            current = word;
-          } else current = current + " " + word;
-        }
-        if (current) lines.push(current);
-        if (!lines.length) lines.push("");
-        let width = textSize;
-        for (let i = 0; i < lines.length; i += 1) width = Math.max(width, lines[i].length * charPx);
-        return { w: width + 8, h: lines.length * textSize * 1.15 + 8 };
-      }
-      // Same anchor geometry as labelScreenBox, with a per-label radial offset.
-      function placedBox(anchor, x, y, w, h, radialEm, textSize) {
-        const scale = textSize / 24;
-        const radial = radialEm * 24;
-        const baseline = 7;
-        const hyp = radial / Math.sqrt(2);
-        let ox = 0;
-        let oy = 0;
-        if (anchor === "top") oy = radial - baseline;
-        else if (anchor === "bottom") oy = -radial + baseline;
-        else if (anchor === "left") ox = radial;
-        else if (anchor === "right") ox = -radial;
-        else if (anchor === "top-left") { ox = hyp; oy = hyp - baseline; }
-        else if (anchor === "top-right") { ox = -hyp; oy = hyp - baseline; }
-        else if (anchor === "bottom-left") { ox = hyp; oy = -hyp + baseline; }
-        else if (anchor === "bottom-right") { ox = -hyp; oy = -hyp + baseline; }
-        const ax = x + ox * scale;
-        const ay = y + oy * scale;
-        let left = ax;
-        let top = ay;
-        if (anchor === "top") { left = ax - w / 2; top = ay; }
-        else if (anchor === "bottom") { left = ax - w / 2; top = ay - h; }
-        else if (anchor === "left") { left = ax; top = ay - h / 2; }
-        else if (anchor === "right") { left = ax - w; top = ay - h / 2; }
-        else if (anchor === "top-left") { left = ax; top = ay; }
-        else if (anchor === "top-right") { left = ax - w; top = ay; }
-        else if (anchor === "bottom-left") { left = ax; top = ay - h; }
-        else if (anchor === "bottom-right") { left = ax - w; top = ay - h; }
-        return { left: left, top: top, right: left + w, bottom: top + h };
-      }
-      function boxHitsPin(box, px, py, radius) {
-        const cx = Math.max(box.left, Math.min(px, box.right));
-        const cy = Math.max(box.top, Math.min(py, box.bottom));
-        const dx = px - cx;
-        const dy = py - cy;
-        return dx * dx + dy * dy < radius * radius;
-      }
-      function placeKey(anchor, maxWidth, radial) {
-        return String(anchor || "") + "|" + String(Number(maxWidth)) + "|" + Number(radial).toFixed(2);
-      }
-      function boxesOverlap(a, b, pad) {
-        return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
-      }
-      function placeLabel(name, x, y, ownId, obstacles, bounds, taken) {
-        const anchors = x > bounds.width * 0.5 ? ["right", "left"] : ["left", "right"];
-        const textSize = bounds.textSize;
-        const radialEm = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / textSize;
-        const parts = String(name || "").split(/[^A-Za-z0-9()]+/).filter(Boolean);
-        const charPx = textSize * 0.62;
-        let longest = textSize * 2;
-        for (let i = 0; i < parts.length; i += 1) longest = Math.max(longest, parts[i].length * charPx);
-        const full = Math.max(longest, String(name || "").length * charPx);
-        const widths = [Math.max(longest, full / 2), full];
-        if (ownId && cullReject[ownId] && cullReject[ownId].__all) return null;
-        for (let w = 0; w < widths.length; w += 1) {
-          const size = measureLabel(name, textSize, widths[w]);
-          const lines = Math.max(1, Math.round((size.h - 8) / (textSize * 1.15)));
-          if (lines > 2) continue;
-          const maxWidth = Math.max(2, Math.round((widths[w] / textSize) * 10) / 10);
-          for (let a = 0; a < anchors.length; a += 1) {
-            const key = placeKey(anchors[a], maxWidth, radialEm);
-            if (ownId && cullReject[ownId] && cullReject[ownId][key]) continue;
-            const box = placedBox(anchors[a], x, y, size.w, size.h, radialEm, textSize);
-            if (box.left < 4 || box.right > bounds.width - 4 || box.top < 4 || box.bottom > bounds.height - 4) continue;
-            if (bounds.cardTop > 0 && box.bottom > bounds.cardTop - 24) continue;
-            let blocked = false;
-            const rects = bounds.rects || [];
-            for (let i = 0; i < rects.length; i += 1) {
-              const rect = rects[i];
-              if (box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top) {
-                blocked = true;
-                break;
-              }
-            }
-            if (blocked) continue;
-            for (let i = 0; i < obstacles.length; i += 1) {
-              const pin = obstacles[i];
-              if (pin.id === ownId) continue;
-              if (boxHitsPin(box, pin.x, pin.y, pin.r)) {
-                blocked = true;
-                break;
-              }
-            }
-            if (blocked) continue;
-            for (let i = 0; i < taken.length; i += 1) {
-              if (boxesOverlap(box, taken[i], 4)) {
-                blocked = true;
-                break;
-              }
-            }
-            if (blocked) continue;
-            return { anchor: anchors[a], maxWidth: maxWidth, radial: radialEm, box: box };
-          }
-        }
-        return null;
-      }
+      ${labelPlaceSource}
       function stampAnchors(features, taken) {
         if (!map.project) return features;
         const canvas = map.getCanvas();
@@ -395,7 +303,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           const props = {};
           const current = feature.properties || {};
           Object.keys(current).forEach(function (key) { props[key] = current[key]; });
-          const placed = placeLabel(props.name, point.x, point.y, props.id, obstacles, bounds, taken);
+          const placed = placeLabel(props.name, point.x, point.y, props.id, obstacles, bounds, taken, props.id ? cullReject[props.id] : null);
           if (placed) {
             props.anchor = placed.anchor;
             props.maxWidth = placed.maxWidth;
@@ -875,20 +783,37 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }, "see-where");
         if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "visibility", "none");
       }
+      ${chromeKeepsCameraSource}
       function chromeCameraKey(value) {
         const chrome = value || {};
-        return [chrome.titleTop, chrome.toolsTop, chrome.zoomTop, chrome.zoomHeight, chrome.rightInset, chrome.sheetHeight, chrome.fontScale, chrome.controlsRight, chrome.browseControls].join(",");
+        return [chrome.titleTop, chrome.toolsTop, chrome.zoomTop, chrome.zoomHeight, chrome.rightInset, chrome.sheetHeight, chrome.controlsRight, chrome.browseControls].join(",");
       }
       window.setChrome = function (chrome) {
         if (!chrome) return;
-        const previousSheet = window.__chrome && window.__chrome.sheetHeight ? window.__chrome.sheetHeight : 0;
+        const previousChrome = window.__chrome;
+        const previousSheet = previousChrome && previousChrome.sheetHeight ? previousChrome.sheetHeight : 0;
         const nextSheet = chrome.sheetHeight || 0;
-        const sameCamera = chromeCameraKey(window.__chrome) === chromeCameraKey(chrome);
+        const sameCamera = chromeCameraKey(previousChrome) === chromeCameraKey(chrome);
         // React applies chrome before the selection. Save the pre-tap camera
         // here, before fit or the gap pan can move it. Re-selection no-ops.
         if (!cameraBeforePin && !selectedId && nextSheet > 0) rememberCamera();
         window.__chrome = chrome;
         applyFontScale();
+        if (chromeKeepsCamera(previousChrome, chrome, didFit, !!selectedId, window.__chromeApplied)) {
+          const zoomCtrl = document.querySelector(".maplibregl-ctrl-top-right");
+          if (zoomCtrl) {
+            if (chrome.zoomTop != null) zoomCtrl.style.top = chrome.zoomTop + "px";
+            if (chrome.rightInset != null) zoomCtrl.style.right = chrome.rightInset + "px";
+          }
+          if (!selectedId && map.getSource && map.getSource("plants")) {
+            cullReject = {};
+            cullMiss = {};
+            cullPass = 0;
+            commitLabels();
+          }
+          return;
+        }
+        window.__chromeApplied = true;
         // A later control-rect measurement must not refit the camera. That
         // measurement arrives after Close has restored the view.
         if (sameCamera) {
@@ -1735,7 +1660,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         report(text);
         if (!window.__mapLoadedPosted && /webgl|failed to initialize|Failed to load style|Failed to fetch|network error|offline/i.test(text)) {
           fail(text, true);
+          return;
         }
+        noteTileGap(text);
+      });
+      window.addEventListener("offline", function () { noteTileGap("offline"); });
+      window.addEventListener("online", function () {
+        if (map && map.triggerRepaint) map.triggerRepaint();
+        noteTileGapReady();
       });
       let announced = false;
       let didFit = false;
@@ -1869,6 +1801,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         aimSelectedLabel();
       });
       map.on("idle", function () {
+        noteTileGapReady();
         aimSelectedLabel();
         if (selectedId) {
           neighborLabelsVisible(false);

@@ -108,6 +108,7 @@ export function AppButton({
   tone = "primary",
   accessibilityLabel,
   disabled,
+  busy = false,
   style,
   numberOfLines,
   buttonRef,
@@ -118,15 +119,17 @@ export function AppButton({
   tone?: ButtonTone;
   accessibilityLabel?: string;
   disabled?: boolean;
+  /** In progress. Stays focusable; aria-busy instead of a disabled control. */
+  busy?: boolean;
   style?: StyleProp<ViewStyle>;
   numberOfLines?: number;
   buttonRef?: Ref<View>;
 }) {
   const resolved = tone === "sage" ? "primary" : tone === "quiet" ? "secondary" : tone === "terracotta" ? "primary" : tone === "danger" ? "primary" : tone;
   const textColor =
-    disabled ? colors.ink : resolved === "primary" ? colors.onColor : colors.saguaro;
+    disabled || busy ? colors.ink : resolved === "primary" ? colors.onColor : colors.saguaro;
   function press() {
-    if (disabled) return;
+    if (disabled || busy) return;
     onPress?.();
     if (href) router.push(href);
   }
@@ -135,14 +138,15 @@ export function AppButton({
       ref={buttonRef}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={{ disabled: !!disabled, busy }}
+      aria-busy={busy || undefined}
       disabled={disabled}
       onPress={press}
       style={({ pressed }) => [
         styles.button,
         resolved === "primary" ? styles.primary : resolved === "text" ? styles.textButton : styles.secondary,
-        disabled && styles.disabled,
-        pressed && styles.pressed,
+        (disabled || busy) && styles.disabled,
+        pressed && !busy && styles.pressed,
         style,
       ]}
     >
