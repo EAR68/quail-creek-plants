@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { AccessibilityInfo, ScrollView, StyleSheet, Text, View, type TextStyle } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Platform, ScrollView, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 
 import {
   OFFLINE_BODY,
@@ -13,7 +13,7 @@ import {
   initialTryAgain,
   pressTryAgain,
   settleTryAgain,
-  tryAgainDisabled,
+  tryAgainControl,
   tryAgainLabel,
   type TryAgainResult,
 } from "@/components/mapRetry";
@@ -56,35 +56,53 @@ export function useTryAgain(result: TryAgainResult, retry: () => void) {
 
   return {
     label: tryAgainLabel(state),
-    disabled: tryAgainDisabled(state),
+    ...tryAgainControl(state),
     announcement: state.announcement,
     press() {
-      setState(pressTryAgain(Date.now()));
-      retry();
+      let start = false;
+      setState((current) => {
+        if (current.phase === "trying") return current;
+        start = true;
+        return pressTryAgain(Date.now());
+      });
+      if (start) retry();
     },
   };
 }
 
 export function OfflineMapCard({
   scroll,
+  heading = OFFLINE_HEADING,
   tryLabel,
-  tryDisabled,
+  tryBusy = false,
   announcement,
   onShowList,
   onTryAgain,
 }: {
   scroll: boolean;
+  heading?: string;
   tryLabel: string;
-  tryDisabled: boolean;
+  tryBusy?: boolean;
   announcement: string;
   onShowList?: () => void;
   onTryAgain: () => void;
 }) {
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (!scroll) return;
+    scrollRef.current?.flashScrollIndicators?.();
+  }, [scroll]);
   return (
     <View style={[styles.card, scroll ? styles.cardFill : null]}>
       <ScrollView
+        ref={scrollRef}
         style={scroll ? styles.textScroll : undefined}
         scrollEnabled={scroll}
+        persistentScrollbar={scroll}
+        accessible={scroll}
+        focusable={scroll}
+        tabIndex={scroll ? 0 : undefined}
+        accessibilityLabel={scroll ? "Map connection details" : undefined}
         contentContainerStyle={styles.text}
       >
         <AppText
@@ -94,7 +112,7 @@ export function OfflineMapCard({
           style={breakStyle}
           {...breakProps}
         >
-          {OFFLINE_HEADING}
+          {heading}
         </AppText>
         <AppText kind="body" color={colors.ink} style={breakStyle} {...breakProps}>
           {OFFLINE_BODY}
@@ -111,7 +129,7 @@ export function OfflineMapCard({
           label={tryLabel}
           tone="secondary"
           onPress={onTryAgain}
-          disabled={tryDisabled}
+          busy={tryBusy}
           accessibilityLabel={OFFLINE_TRY_A11Y}
           style={styles.button}
         />
@@ -140,6 +158,9 @@ const styles = StyleSheet.create({
   textScroll: {
     flex: 1,
     minHeight: 0,
+    ...(Platform.OS === "web"
+      ? ({ scrollbarWidth: "thin", scrollbarColor: "#23402C #F6F0E4" } as ViewStyle)
+      : null),
   },
   text: {
     gap: theme.space.md,

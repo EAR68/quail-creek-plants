@@ -27,6 +27,19 @@ export function tryAgainDisabled(state: TryAgainState): boolean {
 }
 
 /**
+ * Trying… stays on screen, but the control stays focusable. A real disabled
+ * flag removes it from the tab order and the focus falls back to the page.
+ */
+export function tryAgainControl(state: TryAgainState): {
+  disabled: false;
+  busy: boolean;
+  accessibilityState: { busy: boolean; disabled: false };
+} {
+  const busy = state.phase === "trying";
+  return { disabled: false, busy, accessibilityState: { busy, disabled: false } };
+}
+
+/**
  * A tap holds Trying… for at least a second. Background failures stay quiet
  * because they never enter the trying phase.
  */

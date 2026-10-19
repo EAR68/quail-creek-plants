@@ -22,7 +22,9 @@ import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
-import { mapFallbackLayout } from "@/components/mapFallback";
+import { OFFLINE_HEADING, mapFallbackLayout } from "@/components/mapFallback";
+import { TILE_BANNER } from "@/components/mapTiles";
+import { offlineWhereState } from "@/components/offlineWhere";
 import type { TryAgainResult } from "@/components/mapRetry";
 import { readFontScale } from "@/components/fontScale";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
@@ -67,6 +69,7 @@ export default function MapScreen() {
   const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [mapAttempt, setMapAttempt] = useState(0);
   const [mapAvailable, setMapAvailable] = useState(true);
+  const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [attemptPhase, setAttemptPhase] = useState<TryAgainResult>("loaded");
   const manualRetry = useTryAgain(mapAvailable ? "loaded" : attemptPhase, () => {
     setAttemptPhase("pending");
@@ -95,7 +98,9 @@ export default function MapScreen() {
   const cardCap = plantCardMaxHeight(mapHeight);
   const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
   const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardCap) : cardCap;
-  const sheetCover = selectedId ? measuredSheet : 0;
+  const wherePlant = plants.find((plant) => plant.id === selectedId)?.commonName ?? null;
+  const whereOffline = offlineWhereState({ mapAvailable, plantName: wherePlant });
+  const sheetCover = selectedId && whereOffline.showPlantCard ? measuredSheet : 0;
   useEffect(() => {
     if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId) return;
     console.warn("[map]", "card-open " + selectedId);
@@ -137,6 +142,7 @@ export default function MapScreen() {
     if (el instanceof HTMLElement) el.focus();
   }
   useEffect(() => {
+    if (!mapAvailable) return;
     const duration = browseFadeDuration(reduceMotion);
     const timers: ReturnType<typeof setTimeout>[] = [];
     let onFocusIn: ((event: Event) => void) | undefined;
@@ -187,7 +193,7 @@ export default function MapScreen() {
       clearTimeout(show);
       timers.forEach((timer) => clearTimeout(timer));
     };
-  }, [browseOpacity, reduceMotion, selectedId]);
+  }, [browseOpacity, mapAvailable, reduceMotion, selectedId]);
   const chrome = useMemo(() => {
     const base = mapChrome(
       Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
@@ -390,7 +396,9 @@ export default function MapScreen() {
         onAvailability={(available) => {
           setMapAvailable(available);
           setAttemptPhase(available ? "loaded" : "failed");
+          if (!available) setTilesIncomplete(false);
         }}
+        onTiles={setTilesIncomplete}
         onShowList={() => setShowList(true)}
       />
       {mapAvailable ? null : (
@@ -406,8 +414,9 @@ export default function MapScreen() {
         >
           <OfflineMapCard
             scroll={fallbackLayout.scroll}
+            heading={whereOffline.heading ?? OFFLINE_HEADING}
             tryLabel={manualRetry.label}
-            tryDisabled={manualRetry.disabled}
+            tryBusy={manualRetry.busy}
             announcement={manualRetry.announcement}
             onShowList={() => setShowList(true)}
             onTryAgain={manualRetry.press}
@@ -564,7 +573,18 @@ export default function MapScreen() {
           </ScrollView>
         </View>
       ) : null}
-      {selected ? (
+      {mapAvailable && tilesIncomplete ? (
+        <View
+          pointerEvents="none"
+          accessibilityLiveRegion="polite"
+          style={[styles.tileBanner, { bottom: Math.max(12, sheetCover + 12) }]}
+        >
+          <AppText kind="body" color={theme.colors.ink}>
+            {TILE_BANNER}
+          </AppText>
+        </View>
+      ) : null}
+      {selected && whereOffline.showPlantCard ? (
         <View
           style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap) }]}
           collapsable={false}
@@ -731,6 +751,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: "100%",
     paddingHorizontal: 8,
+  },
+  tileBanner: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    zIndex: 7,
+    backgroundColor: theme.colors.card,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: theme.space.md,
+    paddingVertical: theme.space.sm,
   },
   failureWrap: {
     position: "absolute",

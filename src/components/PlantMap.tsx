@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { AppText } from "@/components/ui";
+import { TILE_BANNER } from "@/components/mapTiles";
 import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
 import type { TryAgainResult } from "@/components/mapRetry";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
@@ -29,6 +30,7 @@ export function PlantMap({
   selectedId = null,
   focusId = null,
   onAvailability,
+  onTiles,
   onShowList,
   onRetry,
   fallbackMode = "inline",
@@ -45,6 +47,7 @@ export function PlantMap({
   selectedId?: string | null;
   focusId?: string | null;
   onAvailability?: (available: boolean) => void;
+  onTiles?: (incomplete: boolean) => void;
   onShowList?: () => void;
   onRetry?: () => void;
   /** The map tab draws its own card. Other screens keep the card here. */
@@ -57,6 +60,7 @@ export function PlantMap({
   const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
   const html = useMemo(() => buildMapHtml(pins, { label }), [label, pins]);
   const [attempt, setAttempt] = useState(0);
+  const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [status, setStatus] = useState({ token: html, ...initialMapLoad() });
   if (status.token !== html) {
     setStatus({ token: html, ...initialMapLoad() });
@@ -159,6 +163,14 @@ export function PlantMap({
       if (message.type === "map-loaded" || message.type === "error") {
         setStatus((current) => ({ ...current, ...reduceMapMessage(current, message) }));
       }
+      if (message.type === "tiles-incomplete") {
+        setTilesIncomplete(true);
+        onTiles?.(true);
+      }
+      if (message.type === "tiles-ready") {
+        setTilesIncomplete(false);
+        onTiles?.(false);
+      }
       if (message.type === "ready") setStatus((current) => ({ ...current, loaded: true }));
       if (message.type === "select" && message.id) onSelect?.(message.id);
       if (message.type === "cluster" && Array.isArray(message.ids)) onCluster?.(message.ids);
@@ -191,12 +203,17 @@ export function PlantMap({
       accessibilityLabel={showMessage ? undefined : label}
     >
       {showMessage && failed ? null : canvas}
+      {fallbackMode === "inline" && tilesIncomplete && ready && !showMessage ? (
+        <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.tileBanner}>
+          <AppText>{TILE_BANNER}</AppText>
+        </View>
+      ) : null}
       {showMessage && fallbackMode !== "parent" ? (
         <View style={styles.fallbackOverlay}>
           <OfflineMapCard
             scroll
             tryLabel={manualRetry.label}
-            tryDisabled={manualRetry.disabled}
+            tryBusy={manualRetry.busy}
             announcement={manualRetry.announcement}
             onShowList={onShowList}
             onTryAgain={manualRetry.press}
@@ -212,6 +229,18 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: colors.sandDeep,
     position: "relative",
+  },
+  tileBanner: {
+    position: "absolute",
+    left: 8,
+    right: 8,
+    bottom: 8,
+    zIndex: 3,
+    backgroundColor: colors.card,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    borderRadius: 12,
+    padding: 8,
   },
   fallbackOverlay: {
     position: "absolute",

@@ -7,6 +7,7 @@ const BLOCKED = [
   "android.permission.SYSTEM_ALERT_WINDOW",
   "android.permission.READ_EXTERNAL_STORAGE",
   "android.permission.WRITE_EXTERNAL_STORAGE",
+  "android.permission.ACCESS_WIFI_STATE",
 ] as const;
 
 const USED = [
@@ -39,7 +40,7 @@ describe("app config", () => {
     };
     const android = app.expo.android;
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(2);
+    expect(android?.versionCode).toBe(3);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);
