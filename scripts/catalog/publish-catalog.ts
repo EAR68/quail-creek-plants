@@ -23,7 +23,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const outFlag = process.argv.find((arg) => arg.startsWith("--out="));
 const photoFlag = process.argv.find((arg) => arg.startsWith("--photos="));
 const outDir = outFlag ? outFlag.slice("--out=".length) : path.join(root, "catalog", "releases");
-const photoRoot = photoFlag ? photoFlag.slice("--photos=".length) : path.join(root, "assets", "photos");
+const photoRoot = photoFlag ? photoFlag.slice("--photos=".length) : path.join(root, "assets/plants");
 
 const client = new pg.Client({ connectionString: databaseUrl });
 await client.connect();

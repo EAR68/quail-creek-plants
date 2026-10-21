@@ -14,6 +14,8 @@ const migrationPath = path.resolve(
   here,
   "../../supabase/migrations/20261021140000_catalog_phase1.sql",
 );
+// Local Postgres only. The OS user needs a role that can createdb.
+// Peer auth through this socket. See supabase/README.md, "Checking this on a computer".
 const socket = "/var/run/postgresql";
 const bundledPlants = bundled as Array<Record<string, unknown>>;
 
@@ -115,7 +117,7 @@ describe("catalog database", () => {
     );
   });
 
-  it("stores one blurred point about 100 meters away and never replaces it", async () => {
+  it("stores one blurred point and keeps it when only the note changes", async () => {
     await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
     const inserted = await client.query<{
       blurred_lat: string;
@@ -129,14 +131,15 @@ describe("catalog database", () => {
     );
     const blurredLat = Number(inserted.rows[0].blurred_lat);
     const blurredLon = Number(inserted.rows[0].blurred_lon);
-    expect(inserted.rows[0].blur_radius_m).toBe("100");
+    expect(Number(inserted.rows[0].blur_radius_m)).toBeGreaterThanOrEqual(50);
+    expect(Number(inserted.rows[0].blur_radius_m)).toBeLessThanOrEqual(100);
     expect(blurredLat).not.toBe(31.2);
-    expect(metersBetween(31.2, -110.2, blurredLat, blurredLon)).toBeGreaterThan(97);
-    expect(metersBetween(31.2, -110.2, blurredLat, blurredLon)).toBeLessThan(103);
+    expect(metersBetween(31.2, -110.2, blurredLat, blurredLon)).toBeGreaterThanOrEqual(49);
+    expect(metersBetween(31.2, -110.2, blurredLat, blurredLon)).toBeLessThanOrEqual(101);
 
     await client.query(
       `update plant_locations
-       set lat = 31.250000, note = 'moved the private record'
+       set note = 'moved the private record'
        where plant_id = 'yard'`,
     );
     const after = await client.query<{ blurred_lat: string; blurred_lon: string }>(
@@ -259,8 +262,14 @@ describe("catalog database", () => {
        set status = 'pending'
        where plant_id = 'slipper-plant'`,
     );
-    const privateSpot = await client.query<{ lat: string; lon: string; blurred_lat: string; blurred_lon: string }>(
-      `select lat::text, lon::text, blurred_lat::text, blurred_lon::text
+    const privateSpot = await client.query<{
+      lat: string;
+      lon: string;
+      blurred_lat: string;
+      blurred_lon: string;
+      blur_radius_m: string;
+    }>(
+      `select lat::text, lon::text, blurred_lat::text, blurred_lon::text, blur_radius_m::text
        from plant_locations where plant_id = 'sacred-datura'`,
     );
     const slipper = bundledPlants.find((plant) => plant.id === "slipper-plant");
@@ -305,7 +314,7 @@ describe("catalog database", () => {
           lat: Number(privateSpot.rows[0].blurred_lat),
           lon: Number(privateSpot.rows[0].blurred_lon),
           approximate: true,
-          accuracy: "Approximate, about 100 meters",
+          accuracy: `Approximate, about ${Number(privateSpot.rows[0].blur_radius_m)} meters`,
         },
       ]);
       expect(again.locations).toEqual(datura.locations);
@@ -328,6 +337,180 @@ describe("catalog database", () => {
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }
+  });
+
+  it("BE1-01 denies anon truncate when Supabase default grants are present", async () => {
+    const name = `qc_be1_priv_${process.pid}`;
+    execFileSync("dropdb", ["--if-exists", name], { stdio: "pipe" });
+    execFileSync("createdb", [name], { stdio: "pipe" });
+    const probe = new pg.Client({ host: socket, database: name });
+    await probe.connect();
+    try {
+      await probe.query(`
+        do $$
+        begin
+          if not exists (select 1 from pg_roles where rolname = 'anon') then
+            create role anon nologin;
+          end if;
+          if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+            create role authenticated nologin;
+          end if;
+          if not exists (select 1 from pg_roles where rolname = 'service_role') then
+            create role service_role nologin bypassrls;
+          end if;
+        end
+        $$;
+        alter default privileges in schema public
+          grant all on tables to anon, authenticated, service_role;
+        alter default privileges in schema public
+          grant all on functions to anon, authenticated, service_role;
+      `);
+      await probe.query(readFileSync(migrationPath, "utf8"));
+      await probe.query(
+        `insert into plants (id, common_name) values ('ocotillo', 'Ocotillo')`,
+      );
+      await probe.query(
+        `insert into plant_locations (plant_id, lat, lon, status, private_yard)
+         values ('ocotillo', 31.893680, -110.943424, 'approved', false)`,
+      );
+
+      const asAnon = async (sql: string) => {
+        await probe.query("set role anon");
+        try {
+          return await probe.query(sql);
+        } finally {
+          await probe.query("reset role");
+        }
+      };
+      for (const sql of [
+        "truncate plant_locations",
+        "truncate photos",
+        "truncate catalog_releases",
+        "truncate plants cascade",
+      ]) {
+        await expect(asAnon(sql), sql).rejects.toThrow(/permission denied/i);
+      }
+
+      const visible = await probe.query("set role anon").then(() =>
+        probe.query<{ lat: string }>(
+          "select lat::text from plant_locations",
+        ),
+      );
+      expect(visible.rows).toEqual([{ lat: "31.893680" }]);
+      await probe.query("reset role");
+
+      const execute = await probe.query<{ can: boolean }>(
+        `select has_function_privilege('anon', 'catalog_blur_radius_m()', 'execute') as can`,
+      );
+      expect(execute.rows[0].can).toBe(false);
+    } finally {
+      await probe.end();
+      execFileSync("dropdb", ["--if-exists", name], { stdio: "pipe" });
+    }
+  });
+
+  it("BE1-04 keeps the first blurred point when the spot is hidden and shown again", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
+    const first = await client.query<{ blurred_lat: string; blurred_lon: string }>(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, private_display)
+       values ('yard', 31.920000, -110.970000, 'approved', true, 'blur')
+       returning blurred_lat::text, blurred_lon::text`,
+    );
+    for (let toggle = 0; toggle < 5; toggle += 1) {
+      await client.query(
+        `update plant_locations set private_display = 'hide' where lat = 31.920000`,
+      );
+      await client.query(
+        `update plant_locations set private_display = 'blur' where lat = 31.920000`,
+      );
+    }
+    const after = await client.query<{ blurred_lat: string; blurred_lon: string }>(
+      `select blurred_lat::text, blurred_lon::text
+       from plant_locations where lat = 31.920000`,
+    );
+    expect(after.rows[0]).toEqual(first.rows[0]);
+  });
+
+  it("BE1-04 places blurred points somewhere from 50 to 100 meters, not on a fixed ring", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
+    const radii: number[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const lat = 31.2 + index * 0.01;
+      const row = await client.query<{
+        blur_radius_m: string;
+        blurred_lat: string;
+        blurred_lon: string;
+      }>(
+        `insert into plant_locations
+           (plant_id, lat, lon, status, private_yard, private_display)
+         values ('yard', $1, -110.200000, 'approved', true, 'blur')
+         returning blur_radius_m::text, blurred_lat::text, blurred_lon::text`,
+        [lat],
+      );
+      const distance = metersBetween(
+        lat,
+        -110.2,
+        Number(row.rows[0].blurred_lat),
+        Number(row.rows[0].blurred_lon),
+      );
+      radii.push(Number(row.rows[0].blur_radius_m));
+      expect(distance).toBeGreaterThanOrEqual(49);
+      expect(distance).toBeLessThanOrEqual(101);
+    }
+    expect(Math.min(...radii)).toBeLessThan(90);
+    expect(Math.max(...radii)).toBeLessThanOrEqual(100);
+  });
+
+  it("BE1-05 recomputes the blur when the exact spot moves", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
+    const first = await client.query<{ blurred_lat: string; blurred_lon: string }>(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, private_display)
+       values ('yard', 31.900004, -110.980000, 'approved', true, 'blur')
+       returning blurred_lat::text, blurred_lon::text`,
+    );
+    await client.query(
+      `update plant_locations set note = 'same place' where lat = 31.900004`,
+    );
+    const noted = await client.query<{ blurred_lat: string; blurred_lon: string }>(
+      `select blurred_lat::text, blurred_lon::text from plant_locations where lat = 31.900004`,
+    );
+    expect(noted.rows[0]).toEqual(first.rows[0]);
+
+    await client.query(`update plant_locations set lat = 31.950004 where lat = 31.900004`);
+    const moved = await client.query<{ lat: string; blurred_lat: string; blurred_lon: string }>(
+      `select lat::text, blurred_lat::text, blurred_lon::text
+       from plant_locations where plant_id = 'yard'`,
+    );
+    expect(moved.rows[0].lat).toBe("31.950004");
+    expect(moved.rows[0].blurred_lat).not.toBe(first.rows[0].blurred_lat);
+    const distance = metersBetween(
+      31.950004,
+      -110.98,
+      Number(moved.rows[0].blurred_lat),
+      Number(moved.rows[0].blurred_lon),
+    );
+    expect(distance).toBeGreaterThanOrEqual(49);
+    expect(distance).toBeLessThanOrEqual(101);
+  });
+
+  it("BE1-06 rejects a blurred point closer than 50 meters", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
+    await expect(
+      client.query(
+        `insert into plant_locations
+           (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
+         values ('yard', 31.910000, -110.990000, 'approved', true, 'blur', 31.910000, -110.990000)`,
+      ),
+    ).rejects.toThrow(/50 meters/);
+    await expect(
+      client.query(
+        `insert into plant_locations
+           (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
+         values ('yard', 31.910000, -110.990000, 'approved', true, 'blur', 31.910090, -110.990000)`,
+      ),
+    ).rejects.toThrow(/50 meters/);
   });
 
   it("lets the service role read pending spots that the public role cannot", async () => {

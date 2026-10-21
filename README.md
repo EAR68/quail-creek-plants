@@ -77,4 +77,4 @@ npm run typecheck
 npm run lint
 ```
 
-`npm test` checks that the plant list is read correctly, that search can handle a typo, and that pending spots and exact private-yard locations stay out of a public catalog copy. That last check uses a database on the same computer. It does not contact the internet.
+`npm test` checks that the plant list is read correctly, that search can handle a typo, and that pending spots and exact private-yard locations stay out of a public catalog copy. That last check uses PostgreSQL on the same computer. The setup is in `supabase/README.md`. It does not contact the internet.

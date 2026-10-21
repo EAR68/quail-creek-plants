@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { describe, expect, it } from "vitest";
 import { planCatalogImport } from "./importCatalog";
 import bundled from "../../catalog/plants.json";
 
@@ -155,12 +156,38 @@ describe("planCatalogImport", () => {
 
 describe("import script", () => {
   it("stops when there is no database", () => {
-    const result = spawnSync(process.execPath, ["scripts/catalog/import-catalog.ts"], {
+    const result = spawnSync("npm", ["run", "import-catalog"], {
       cwd: path.resolve(process.cwd()),
       env: { ...process.env, DATABASE_URL: "" },
       encoding: "utf8",
     });
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}\n${result.stderr}`).toMatch(/no database/i);
+  });
+
+  it("BE1-02 launches catalog scripts with tsx so Node 20 can run them", () => {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    for (const name of ["import-catalog", "publish-catalog"]) {
+      expect(pkg.scripts[name], name).toMatch(/\btsx\b/);
+      expect(pkg.scripts[name], name).not.toMatch(/^node\s+\S+\.ts\b/);
+    }
+  });
+
+  it("BE1-03 reads publish photos from assets/plants", () => {
+    const source = readFileSync("scripts/catalog/publish-catalog.ts", "utf8");
+    expect(source).not.toMatch(/assets\/photos/);
+    expect(source).toMatch(/assets\/plants/);
+    expect(existsSync("assets/plants/ocotillo_1_habit.jpg")).toBe(true);
+  });
+
+  it("BE1-08 documents how to run the local Postgres tests", () => {
+    const readme = readFileSync("supabase/README.md", "utf8");
+    expect(readme).toMatch(/createdb/);
+    expect(readme).toMatch(/createuser/);
+    expect(readme).toMatch(/\/var\/run\/postgresql/);
+    expect(readme).toMatch(/Phase 2/);
+    expect(readme).toMatch(/approximate/i);
   });
 });

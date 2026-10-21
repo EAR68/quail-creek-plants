@@ -42,6 +42,7 @@
     "pg": "^8.23.1",
     "playwright-core": "^1.64.1",
     "sharp": "^0.35.5",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"
   },
@@ -54,8 +55,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "import-photos": "node scripts/import-photos.mjs",
-    "import-catalog": "node scripts/catalog/import-catalog.ts",
-    "publish-catalog": "node scripts/catalog/publish-catalog.ts"
+    "import-catalog": "tsx scripts/catalog/import-catalog.ts",
+    "publish-catalog": "tsx scripts/catalog/publish-catalog.ts"
   },
   "private": true
 }

@@ -24,7 +24,7 @@ Two kinds of spots stay off the public copy:
 - **Pending.** A spot that still needs your check. It is not published. A brand-new spot added in the database starts as pending.
 - **A private yard.** You mark the spot as a yard, then choose **blur** or **hide**. Blur replaces the exact point with a nearby approximate point. Hide leaves the spot out completely. If you mark a yard and do not choose, it is hidden. That is the safer choice.
 
-The approximate point is picked **once** and saved. The next publish uses that same point. It does not jump to a new place. The stand-in distance is **100 meters**, until you choose a different one. The exact yard point is never written into the public file.
+The approximate point is picked **once** and saved. Hiding the spot and showing it again uses that same point. It does not jump to a new place. The point sits somewhere from **50 to 100 meters** away from the real plant. 100 meters is the farthest it goes, until you choose a different farthest distance. A point closer than 50 meters is refused. If you move the exact spot, a new approximate point is picked for the new place. The exact yard point is never written into the public file.
 
 The public role in the database cannot read pending spots, and it cannot read a private-yard row at all. The phone app does not read these lists. Later it would read only the published copy.
 
@@ -44,16 +44,31 @@ Publish reads the private lists and writes a numbered folder:
 
 Path and common-area spots stay exact. Pending spots are left out. A blurred yard shows the saved approximate point and says it is approximate. A hidden yard is left out.
 
+The phone app does not show that a pin is approximate yet. That is Phase 2. Until then, a blurred yard would look like an exact pin on the map, so do not publish yard spots for people to use in the app.
+
 There is no Publish button in the app. Nothing is uploaded.
 
 ## What you do not need to do now
 
 You do not create an account. You do not install a database. You do not run a command. When you want this for real, you create the account yourself, in your own name, and a helper connects it. The powerful password stays off the phone. The app would only ever get a public key, and the locks above limit what that key can see.
 
-A helper can check this work on a computer that already has the project:
+## Checking this on a computer
+
+`npm test` needs PostgreSQL on the same computer. It does not need a Supabase account, a password, or an internet connection.
+
+The tests connect through the local socket `/var/run/postgresql` as the person who is logged in. That login needs a database role that can create databases. The tests run `createdb` and `dropdb` themselves, make a temporary database, and delete it when they finish.
+
+On Ubuntu, a helper can set that up once:
+
+```bash
+sudo apt install postgresql
+sudo pg_ctlcluster 16 main start
+sudo -u postgres createuser -s "$USER"
+sudo -u postgres createdb "$USER"
+```
+
+Then, in this project:
 
 ```bash
 npm test
 ```
-
-That check uses a database on that computer only. It does not call Supabase, and it does not need a key.

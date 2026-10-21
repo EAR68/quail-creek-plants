@@ -5,7 +5,10 @@
 -- photos, and approved path or common-area spots.
 -- They cannot see pending spots, and they cannot see any private-yard row,
 -- so exact yard coordinates never leave through the public role.
--- A blurred yard point is calculated once, stored, and not replaced.
+-- A blurred yard point is stored and reused when a spot is hidden and shown again.
+-- Moving the exact latitude or longitude picks a new point.
+-- The point is a random distance from 50 meters to the maximum, which is 100 meters
+-- until the owner chooses another maximum. It is never the exact spot.
 
 do $$
 begin
@@ -21,8 +24,9 @@ begin
 end
 $$;
 
--- Stand-in until the owner chooses a distance. Changing this later
--- does not move points that are already stored.
+-- Maximum blur distance in meters. The stored point is somewhere from half of
+-- this value up to this value. 100 is a stand-in until the owner chooses.
+-- Changing it later does not move points that are already stored.
 create or replace function catalog_blur_radius_m()
 returns numeric
 language sql
@@ -31,17 +35,37 @@ as $$
   select 100::numeric;
 $$;
 
+create or replace function catalog_meters_between(
+  lat1 numeric, lon1 numeric, lat2 numeric, lon2 numeric
+) returns numeric
+language sql
+immutable
+as $$
+  select (
+    2 * 6371000 * asin(least(1::double precision, sqrt(
+      power(sin(radians((lat2 - lat1)::double precision) / 2), 2)
+      + cos(radians(lat1::double precision)) * cos(radians(lat2::double precision))
+        * power(sin(radians((lon2 - lon1)::double precision) / 2), 2)
+    )))
+  )::numeric;
+$$;
+
 create or replace function plant_locations_before_write()
 returns trigger
 language plpgsql
 as $$
 declare
-  radius_m numeric := catalog_blur_radius_m();
+  max_m numeric := catalog_blur_radius_m();
+  min_m numeric := max_m / 2;
+  distance_m numeric;
   bearing double precision;
-  lat_rad double precision;
-  meters_per_degree constant numeric := 111320;
-  dlat numeric;
-  dlon numeric;
+  delta double precision;
+  lat1 double precision;
+  lon1 double precision;
+  lat2 double precision;
+  lon2 double precision;
+  placed_m numeric;
+  attempt integer;
 begin
   if new.private_yard is true and new.private_display is null then
     new.private_display := 'hide';
@@ -56,27 +80,48 @@ begin
     return new;
   end if;
 
-  if new.private_display = 'hide' then
+  -- A new exact spot needs a new approximate point. Hiding the spot does not.
+  if tg_op = 'UPDATE' and (new.lat is distinct from old.lat or new.lon is distinct from old.lon) then
     new.blurred_lat := null;
     new.blurred_lon := null;
     new.blur_radius_m := null;
+  end if;
+
+  if new.private_display = 'hide' then
     return new;
   end if;
 
-  if new.private_display = 'blur'
-     and (new.blurred_lat is null or new.blurred_lon is null) then
-    if new.blurred_lat is not null or new.blurred_lon is not null then
-      raise exception 'A blurred spot needs both blurred_lat and blurred_lon';
+  if new.private_display = 'blur' and (new.blurred_lat is null) <> (new.blurred_lon is null) then
+    raise exception 'A blurred spot needs both blurred_lat and blurred_lon';
+  end if;
+
+  if new.private_display = 'blur' and new.blurred_lat is not null then
+    if catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon) < min_m then
+      raise exception 'The blurred point must be at least % meters from the exact spot', to_char(min_m, 'FM999990');
     end if;
-    bearing := random() * 2 * pi();
-    lat_rad := radians(new.lat::double precision);
-    dlat := (radius_m * cos(bearing)::numeric) / meters_per_degree;
-    dlon := (radius_m * sin(bearing)::numeric) / (meters_per_degree * cos(lat_rad)::numeric);
-    new.blurred_lat := round(new.lat + dlat, 6);
-    new.blurred_lon := round(new.lon + dlon, 6);
-    new.blur_radius_m := radius_m;
-    if new.blurred_lat = new.lat and new.blurred_lon = new.lon then
-      new.blurred_lat := round(new.lat + (1::numeric / meters_per_degree), 6);
+    return new;
+  end if;
+
+  if new.private_display = 'blur' then
+    for attempt in 1..8 loop
+      distance_m := min_m + floor(random() * (max_m - min_m + 1));
+      bearing := random() * 2 * pi();
+      delta := distance_m::double precision / 6371000;
+      lat1 := radians(new.lat::double precision);
+      lon1 := radians(new.lon::double precision);
+      lat2 := asin(sin(lat1) * cos(delta) + cos(lat1) * sin(delta) * cos(bearing));
+      lon2 := lon1 + atan2(
+        sin(bearing) * sin(delta) * cos(lat1),
+        cos(delta) - sin(lat1) * sin(lat2)
+      );
+      new.blurred_lat := round(degrees(lat2)::numeric, 6);
+      new.blurred_lon := round(degrees(lon2)::numeric, 6);
+      new.blur_radius_m := distance_m;
+      placed_m := catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon);
+      exit when placed_m >= min_m and placed_m <= max_m;
+    end loop;
+    if catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon) < min_m then
+      raise exception 'The blurred point must be at least % meters from the exact spot', to_char(min_m, 'FM999990');
     end if;
   end if;
 
@@ -196,9 +241,9 @@ comment on column plant_locations.lon is 'Exact longitude. Do not put this in a 
 comment on column plant_locations.status is 'pending stays private until it is approved. Only approved spots can be published.';
 comment on column plant_locations.private_yard is 'True for a resident yard. False for a path or common area, which is published exactly.';
 comment on column plant_locations.private_display is 'blur or hide for a private yard. If a yard has no choice, it is hidden.';
-comment on column plant_locations.blurred_lat is 'Approximate latitude, chosen once and stored. Publishing does not pick a new point.';
-comment on column plant_locations.blurred_lon is 'Approximate longitude, chosen once and stored.';
-comment on column plant_locations.blur_radius_m is 'Meters used when the approximate point was chosen. 100 is a stand-in until the owner picks a distance.';
+comment on column plant_locations.blurred_lat is 'Approximate latitude. Kept while the spot is hidden. Recomputed only when the exact spot moves.';
+comment on column plant_locations.blurred_lon is 'Approximate longitude. Kept while the spot is hidden. Recomputed only when the exact spot moves.';
+comment on column plant_locations.blur_radius_m is 'Meters from the exact spot to the stored approximate point, between half the maximum and the maximum.';
 
 alter table plants enable row level security;
 alter table photos enable row level security;
@@ -217,7 +262,15 @@ create policy locations_public_exact on plant_locations
   for select to anon, authenticated
   using (status = 'approved' and private_yard = false);
 
-revoke all on table plants, photos, plant_locations, catalog_releases from public;
 grant usage on schema public to anon, authenticated, service_role;
+revoke all on table plants, photos, plant_locations, catalog_releases from public;
+revoke all on plants, photos, plant_locations, catalog_releases from anon, authenticated;
 grant select on plants, photos, plant_locations to anon, authenticated;
 grant select, insert, update, delete on plants, photos, plant_locations, catalog_releases to service_role;
+
+revoke all on function catalog_blur_radius_m() from public, anon, authenticated;
+revoke all on function catalog_meters_between(numeric, numeric, numeric, numeric) from public, anon, authenticated;
+revoke all on function plant_locations_before_write() from public, anon, authenticated;
+grant execute on function catalog_blur_radius_m() to service_role;
+grant execute on function catalog_meters_between(numeric, numeric, numeric, numeric) to service_role;
+grant execute on function plant_locations_before_write() to service_role;
