@@ -120,6 +120,15 @@ describe("catalog adapter", () => {
     expect(life?.body).toMatch(/succulent/i);
   });
 
+  it("P2-06 keeps coral-red on one line with a non-breaking hyphen", () => {
+    const yucca = plants.find((plant) => plant.id === "red-yucca");
+    const season = yucca?.sections.find((section) => section.id === "season");
+    const shown = [yucca?.summary, season?.body, ...(yucca?.lookCloser.map((item) => item.prompt) ?? [])].join("\n");
+    expect(shown).toContain("coral\u2011red");
+    expect(shown).not.toContain("coral-red");
+    expect(shown).toMatch(/March to July/);
+  });
+
   it("reads category, life cycle, and native status from catalog fields", () => {
     expect(deriveNative("Native. Common across the Sonoran Desert.")).toBe(true);
     expect(deriveNative("Native to Arizona and the Sonoran Desert.")).toBe(true);

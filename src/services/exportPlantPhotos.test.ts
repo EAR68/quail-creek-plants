@@ -6,7 +6,12 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
 import { plantPhotoBucketPath } from "@/services/stagingCatalog";
-import { PHOTO_LONG_EDGE, exportPublicPhotos, plantPhotoBucketPath as exportedPath } from "@/services/exportPlantPhotos";
+import {
+  PHOTO_LONG_EDGE,
+  exportPublicPhotos,
+  isPublicApprovedSpot,
+  plantPhotoBucketPath as exportedPath,
+} from "@/services/exportPlantPhotos.mjs";
 
 async function taggedJpeg(): Promise<Buffer> {
   const plain = await sharp({
@@ -31,6 +36,50 @@ async function taggedJpeg(): Promise<Buffer> {
 }
 
 describe("export public plant photos", () => {
+  it("P2-04 treats a missing spot status as not approved", async () => {
+    expect(isPublicApprovedSpot({}, false)).toBe(false);
+    expect(isPublicApprovedSpot({ private_yard: false }, false)).toBe(false);
+    expect(isPublicApprovedSpot({ status: "", private_yard: false }, false)).toBe(false);
+    expect(isPublicApprovedSpot({ status: "approved", private_yard: false }, false)).toBe(true);
+    expect(isPublicApprovedSpot({ status: "approved", private_yard: true }, false)).toBe(false);
+    expect(isPublicApprovedSpot({ status: "approved", private_yard: true }, true)).toBe(true);
+
+    const source = await taggedJpeg();
+    const root = mkdtempSync(path.join(tmpdir(), "qc-photos-"));
+    const photos = path.join(root, "photos");
+    const out = path.join(root, "out");
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    mkdirSync(photos, { recursive: true });
+    writeFileSync(path.join(photos, "public.jpg"), source);
+    try {
+      const written = await exportPublicPhotos({
+        plants: [
+          {
+            id: "unstated",
+            photos: [{ file: "public.jpg" }],
+            locations: [{ private_yard: false }],
+          },
+        ],
+        photosDir: photos,
+        outDir: out,
+        yardSpotsPublishable: false,
+      });
+      expect(written).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("P2-03 runs the photo export with Node 20, without type stripping", () => {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
+    expect(pkg.scripts["export-photos"]).toBe("node scripts/export-photos.mjs");
+    const cli = readFileSync("scripts/export-photos.mjs", "utf8");
+    expect(cli).not.toMatch(/strip-types|\.ts/);
+    expect(cli).toContain("../src/services/exportPlantPhotos.mjs");
+    const runtime = readFileSync("src/services/exportPlantPhotos.mjs", "utf8");
+    expect(runtime).not.toMatch(/status \?\? ["']approved["']/);
+  });
+
   it("writes stripped 1600px JPEGs only for public approved spots", async () => {
     const source = await taggedJpeg();
     const before = await sharp(source).metadata();

@@ -21,7 +21,8 @@ export function cleanText(value: unknown): string | undefined {
   }
 
   if (!text || /^unknown\.?$/i.test(text)) return undefined;
-  return text;
+  // U+2011 does not wrap, so "coral-red" stays together at large text on WebKit.
+  return text.replace(/\bcoral-red\b/gi, (word) => word.replace("-", "\u2011"));
 }
 
 export function cleanList(value: unknown): string[] {

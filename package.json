@@ -1,6 +1,6 @@
 {
   "name": "quail-creek-plants",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~57.0.25",
@@ -52,7 +52,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "import-photos": "node scripts/import-photos.mjs",
-    "export-photos": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/export-photos.mjs"
+    "export-photos": "node scripts/export-photos.mjs"
   },
-  "private": true
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
 }

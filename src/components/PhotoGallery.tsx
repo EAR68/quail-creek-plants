@@ -221,17 +221,6 @@ export function PhotoGallery({
           }}
           scrollEventThrottle={32}
           accessible={false}
-          focusable
-          accessibilityRole="adjustable"
-          accessibilityLabel={`${plantName} photos`}
-          accessibilityHint="Swipe sideways for another photo, or use Previous and Next."
-          accessibilityValue={{
-            min: 1,
-            max: photos.length,
-            now: index + 1,
-            text: `Photo ${index + 1} of ${photos.length}`,
-          }}
-          {...galleryValue(index, photos.length)}
         >
           {photos.map((item, itemIndex) => (
             <Pressable
@@ -268,6 +257,7 @@ export function PhotoGallery({
         />
       </View>
       <FullSizeViewer
+        plantName={plantName}
         visible={viewerOpen}
         photos={photos}
         index={index}
@@ -283,15 +273,6 @@ export function PhotoGallery({
       />
     </View>
   );
-}
-
-function galleryValue(index: number, count: number) {
-  return {
-    "aria-valuemin": 1,
-    "aria-valuemax": count,
-    "aria-valuenow": index + 1,
-    "aria-valuetext": `Photo ${index + 1} of ${count}`,
-  } as object;
 }
 
 function photoAccessLabel(photo: PlantPhoto) {
@@ -326,6 +307,7 @@ function PagerButton({
 }
 
 function FullSizeViewer({
+  plantName,
   visible,
   photos,
   index,
@@ -333,6 +315,7 @@ function FullSizeViewer({
   onIndexChange,
   onClose,
 }: {
+  plantName: string;
   visible: boolean;
   photos: PlantPhoto[];
   index: number;
@@ -456,6 +439,7 @@ function FullSizeViewer({
               }}
               scrollEventThrottle={32}
             style={styles.viewerPager}
+            tabIndex={paging ? 0 : undefined}
           >
             {photos.map((item) => (
               <View key={item.file} style={{ width: frame.width, height: frame.height, overflow: "hidden" }}>
@@ -468,7 +452,12 @@ function FullSizeViewer({
                     width={frame.width}
                   />
                 ) : (
-                  <ScrollView contentContainerStyle={styles.zoomContent} scrollEnabled maximumZoomScale={1}>
+                  <ScrollView
+                    contentContainerStyle={styles.zoomContent}
+                    scrollEnabled
+                    maximumZoomScale={1}
+                    tabIndex={0}
+                  >
                     <View style={{ width: frame.width * scale, height: frame.height * scale }}>
                       <PlantImage
                         file={item.file}
@@ -486,7 +475,12 @@ function FullSizeViewer({
   );
 
   return (
-    <Modal visible={visible} animationType={reduceMotion ? "none" : "slide"} onRequestClose={close}>
+    <Modal
+      visible={visible}
+      animationType={reduceMotion ? "none" : "slide"}
+      onRequestClose={close}
+      accessibilityLabel={`Full size photo of ${plantName}`}
+    >
       <GestureHandlerRootView style={styles.viewer}>
         <View
           style={[
