@@ -126,6 +126,8 @@ describe("catalog adapter", () => {
     const shown = [yucca?.summary, season?.body, ...(yucca?.lookCloser.map((item) => item.prompt) ?? [])].join("\n");
     expect(shown).toContain("coral\u2011red");
     expect(shown).not.toContain("coral-red");
+    expect(shown).toContain("long\u2011lived");
+    expect(shown).not.toContain("long-lived");
     expect(shown).toMatch(/March to July/);
   });
 
