@@ -132,7 +132,7 @@ function publish() {
 }
 
 describe("buildPublicCatalog", () => {
-  it("keeps path spots exact and drops pending and hidden spots", () => {
+  it("publishes approved yards at the exact spot and drops pending spots", () => {
     const release = publish();
     const published = JSON.parse(release.plantsJson) as Array<Record<string, unknown>>;
     const ocotillo = published.find((plant) => plant.id === "ocotillo");
