@@ -221,17 +221,6 @@ export function PhotoGallery({
           }}
           scrollEventThrottle={32}
           accessible={false}
-          focusable
-          accessibilityRole="adjustable"
-          accessibilityLabel={`${plantName} photos`}
-          accessibilityHint="Swipe sideways for another photo, or use Previous and Next."
-          accessibilityValue={{
-            min: 1,
-            max: photos.length,
-            now: index + 1,
-            text: `Photo ${index + 1} of ${photos.length}`,
-          }}
-          {...galleryValue(index, photos.length)}
         >
           {photos.map((item, itemIndex) => (
             <Pressable
@@ -242,7 +231,7 @@ export function PhotoGallery({
               onPress={() => openAt(itemIndex)}
               style={{ width, height: PHOTO_HEIGHT }}
             >
-              <PlantImage file={item.file} label={item.caption} height={PHOTO_HEIGHT} decorative />
+              <PlantImage file={item.file} remoteUri={item.remoteUri} label={item.caption} height={PHOTO_HEIGHT} decorative />
             </Pressable>
           ))}
         </ScrollView>
@@ -268,6 +257,7 @@ export function PhotoGallery({
         />
       </View>
       <FullSizeViewer
+        plantName={plantName}
         visible={viewerOpen}
         photos={photos}
         index={index}
@@ -283,15 +273,6 @@ export function PhotoGallery({
       />
     </View>
   );
-}
-
-function galleryValue(index: number, count: number) {
-  return {
-    "aria-valuemin": 1,
-    "aria-valuemax": count,
-    "aria-valuenow": index + 1,
-    "aria-valuetext": `Photo ${index + 1} of ${count}`,
-  } as object;
 }
 
 function photoAccessLabel(photo: PlantPhoto) {
@@ -326,6 +307,7 @@ function PagerButton({
 }
 
 function FullSizeViewer({
+  plantName,
   visible,
   photos,
   index,
@@ -333,6 +315,7 @@ function FullSizeViewer({
   onIndexChange,
   onClose,
 }: {
+  plantName: string;
   visible: boolean;
   photos: PlantPhoto[];
   index: number;
@@ -350,7 +333,9 @@ function FullSizeViewer({
   const [frame, setFrame] = useState({ width: 320, height: 420 });
   const frameWidth = useRef(320);
   const indexRef = useRef(index);
-  indexRef.current = index;
+  useEffect(() => {
+    indexRef.current = index;
+  }, [index]);
 
   function applyScale(next: number) {
     const clamped = Math.min(4, Math.max(1, next));
@@ -386,6 +371,7 @@ function FullSizeViewer({
     .onBegin(() => {
       pinchStart.value = scaleShared.value;
     })
+    // eslint-disable-next-line react-hooks/refs -- gesture callback runs after render
     .onUpdate((event) => {
       const next = Math.min(4, Math.max(1, pinchStart.value * event.scale));
       scaleShared.value = next;
@@ -453,21 +439,29 @@ function FullSizeViewer({
               }}
               scrollEventThrottle={32}
             style={styles.viewerPager}
+            tabIndex={paging ? 0 : undefined}
           >
             {photos.map((item) => (
               <View key={item.file} style={{ width: frame.width, height: frame.height, overflow: "hidden" }}>
                 {paging ? (
                   <PlantImage
                     file={item.file}
+                    remoteUri={item.remoteUri}
                     label={photoAccessLabel(item)}
                     height={frame.height}
                     width={frame.width}
                   />
                 ) : (
-                  <ScrollView contentContainerStyle={styles.zoomContent} scrollEnabled maximumZoomScale={1}>
+                  <ScrollView
+                    contentContainerStyle={styles.zoomContent}
+                    scrollEnabled
+                    maximumZoomScale={1}
+                    tabIndex={0}
+                  >
                     <View style={{ width: frame.width * scale, height: frame.height * scale }}>
                       <PlantImage
                         file={item.file}
+                        remoteUri={item.remoteUri}
                         label={photoAccessLabel(item)}
                         height={frame.height * scale}
                       />
@@ -481,7 +475,12 @@ function FullSizeViewer({
   );
 
   return (
-    <Modal visible={visible} animationType={reduceMotion ? "none" : "slide"} onRequestClose={close}>
+    <Modal
+      visible={visible}
+      animationType={reduceMotion ? "none" : "slide"}
+      onRequestClose={close}
+      accessibilityLabel={`Full size photo of ${plantName}`}
+    >
       <GestureHandlerRootView style={styles.viewer}>
         <View
           style={[

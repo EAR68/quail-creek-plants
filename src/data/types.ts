@@ -33,6 +33,8 @@ export type PlantLocation = {
 export type PlantPhoto = {
   file: string;
   caption: string;
+  /** Staging photo in the public plant-photos bucket. Absent on the bundled catalog. */
+  remoteUri?: string;
 };
 
 export type LookCloser = {

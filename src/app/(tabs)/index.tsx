@@ -5,17 +5,18 @@ import { FactOfTheDay } from "@/components/FactOfTheDay";
 import { LocationStrip } from "@/components/LocationStrip";
 import { PlantFilters } from "@/components/PlantFilters";
 import { PlantRow } from "@/components/PlantRow";
+import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText } from "@/components/ui";
 import { dailyFactEntries, factOfTheDay, nextFactOffset } from "@/data/dailyFact";
 import { applyFilters } from "@/data/filters";
 import { sortByDistance } from "@/data/nearby";
-import { bundledCatalog } from "@/services/catalogSource";
-import { usePlantFilters, useUserLocation } from "@/state/AppState";
+import { useCatalog, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { theme } from "@/theme/theme";
 
 export default function NearMeScreen() {
-  const plants = bundledCatalog.listPlants();
+  const catalog = useCatalog();
+  const plants = catalog.plants;
   const { filters, active } = usePlantFilters();
   const { location, phase, showMe } = useUserLocation();
   const [showFilters, setShowFilters] = useState(false);
@@ -30,7 +31,12 @@ export default function NearMeScreen() {
   const rows = useMemo(() => sortByDistance(filtered, location), [filtered, location]);
 
   return (
-    <Screen landmark="Plants Near Me">
+    <Screen
+      landmark="Plants Near Me"
+      refreshing={catalog.refreshing}
+      onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
+    >
+      <SavedPlantsNote />
       <AppText kind="title1" accessibilityRole="header">
         Plants Near Me
       </AppText>

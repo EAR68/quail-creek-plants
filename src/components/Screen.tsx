@@ -1,5 +1,5 @@
 import { ReactNode, useState } from "react";
-import { Platform, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { theme } from "@/theme/theme";
@@ -15,12 +15,16 @@ export function Screen({
   scroll = true,
   topInset = true,
   landmark = "Main",
+  refreshing = false,
+  onRefresh,
 }: {
   children: ReactNode;
   header?: ReactNode;
   scroll?: boolean;
   topInset?: boolean;
   landmark?: string;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const topPad = (topInset ? topInsetPx(insets.top) : 0) + theme.space.md;
@@ -51,6 +55,11 @@ export function Screen({
             },
           ]}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.saguaro} colors={[theme.colors.saguaro]} />
+            ) : undefined
+          }
         >
           <View style={styles.column}>{children}</View>
         </ScrollView>

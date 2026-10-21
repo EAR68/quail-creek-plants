@@ -3,15 +3,16 @@ import { StyleSheet, View } from "react-native";
 
 import { LookCloserCard } from "@/components/LookCloserCard";
 import { LocationDistanceBanner, PlantRow } from "@/components/PlantRow";
+import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText } from "@/components/ui";
 import { closestMeters } from "@/data/distance";
 import { firstLookCloser } from "@/data/lookCloser";
-import { bundledCatalog } from "@/services/catalogSource";
-import { useFavorites, useUserLocation } from "@/state/AppState";
+import { useCatalog, useFavorites, useUserLocation } from "@/state/AppState";
 import { theme } from "@/theme/theme";
 
 export default function FavoritesScreen() {
+  const catalog = useCatalog();
   const { ids } = useFavorites();
   const { location } = useUserLocation();
   const month = new Date().getMonth() + 1;
@@ -19,14 +20,19 @@ export default function FavoritesScreen() {
   const saved = useMemo(
     () =>
       ids
-        .map((id) => bundledCatalog.getPlant(id))
+        .map((id) => catalog.getPlant(id))
         .filter((plant): plant is NonNullable<typeof plant> => Boolean(plant)),
-    [ids],
+    [catalog, ids],
   );
   const closer = firstLookCloser(saved, month);
 
   return (
-    <Screen landmark="My Favorites">
+    <Screen
+      landmark="My Favorites"
+      refreshing={catalog.refreshing}
+      onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
+    >
+      <SavedPlantsNote />
       <AppText kind="title1" accessibilityRole="header">
         My Favorites
       </AppText>

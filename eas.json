@@ -1,0 +1,25 @@
+{
+  "cli": {
+    "version": ">= 16.0.0"
+  },
+  "build": {
+    "staging": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CATALOG_SOURCE": "staging"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "production": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CATALOG_SOURCE": "bundled"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    }
+  }
+}

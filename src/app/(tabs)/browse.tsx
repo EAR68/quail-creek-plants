@@ -3,17 +3,18 @@ import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { PlantFilters } from "@/components/PlantFilters";
 import { PlantRow } from "@/components/PlantRow";
+import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppText } from "@/components/ui";
 import { applyFilters } from "@/data/filters";
 import { closestMeters } from "@/data/distance";
 import { searchPlants } from "@/data/searchPlants";
-import { bundledCatalog } from "@/services/catalogSource";
-import { usePlantFilters, useUserLocation } from "@/state/AppState";
+import { useCatalog, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { theme } from "@/theme/theme";
 
 export default function BrowseScreen() {
-  const plants = bundledCatalog.listPlants();
+  const catalog = useCatalog();
+  const plants = catalog.plants;
   const { filters, active, clear } = usePlantFilters();
   const { location } = useUserLocation();
   const [query, setQuery] = useState("");
@@ -26,7 +27,12 @@ export default function BrowseScreen() {
   }, [filtered, query]);
 
   return (
-    <Screen landmark="Browse Plants">
+    <Screen
+      landmark="Browse Plants"
+      refreshing={catalog.refreshing}
+      onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
+    >
+      <SavedPlantsNote />
       <AppText kind="title1" accessibilityRole="header">
         Browse Plants
       </AppText>

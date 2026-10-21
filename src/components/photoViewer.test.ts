@@ -42,6 +42,15 @@ describe("inline photo tap", () => {
     expect(gallery).toMatch(/accessibilityRole="button"[\s\S]{0,180}photoOpenLabel/);
     expect(gallery).toContain('label="View full size"');
   });
+
+  it("P2-02 keeps photo buttons out of a nested widget and names the full-size dialog", () => {
+    expect(gallery).not.toContain('accessibilityRole="adjustable"');
+    expect(gallery).not.toContain("aria-valuemin");
+    expect(gallery).not.toContain("focusable");
+    expect(gallery).toContain("accessibilityLabel={`Full size photo of ${plantName}`}");
+    expect(gallery).toContain("tabIndex={paging ? 0 : undefined}");
+    expect(gallery).toContain("tabIndex={0}");
+  });
 });
 
 describe("full-size photo paging", () => {

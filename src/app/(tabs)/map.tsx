@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, findNodeHandle, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import { AccessibilityInfo, Animated, findNodeHandle, Platform, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import Constants from "expo-constants";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,6 +8,7 @@ import { PrivateYardChip } from "@/components/PrivateYardChip";
 import { PlantDetailsButton } from "@/components/PlantDetailsButton";
 import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
+import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { PlantMap } from "@/components/PlantMap";
 import { PlantRow } from "@/components/PlantRow";
 import { calloutBody } from "@/components/calloutText";
@@ -19,8 +20,7 @@ import { applyFilters, categoryChipLabel } from "@/data/filters";
 import { closestMeters, distanceLabel } from "@/data/distance";
 import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
-import { bundledCatalog } from "@/services/catalogSource";
-import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
+import { useCatalog, useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { OFFLINE_HEADING, mapFallbackLayout } from "@/components/mapFallback";
@@ -64,8 +64,9 @@ export default function MapScreen() {
     setFixtureOn(true);
   }
   const yardPreview = __DEV__ && params.yard === "1" && Boolean(focusPlant);
+  const catalog = useCatalog();
   const plants = useMemo(() => {
-    const list = bundledCatalog.listPlants();
+    const list = catalog.plants;
     if (!yardPreview || !focusPlant) return list;
     return list.map((plant) =>
       plant.id === focusPlant
@@ -75,7 +76,15 @@ export default function MapScreen() {
           }
         : plant,
     );
-  }, [focusPlant, yardPreview]);
+  }, [catalog.plants, focusPlant, yardPreview]);
+  const catalogRefresh = catalog.staging ? (
+    <RefreshControl
+      refreshing={catalog.refreshing}
+      onRefresh={() => void catalog.refresh()}
+      tintColor={theme.colors.saguaro}
+      colors={[theme.colors.saguaro]}
+    />
+  ) : undefined;
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
   const { location, busy, showMe } = useUserLocation();
@@ -273,6 +282,8 @@ export default function MapScreen() {
       zoomHeight: 96,
       controlRects: selectedId ? [] : controlBoxes,
     };
+    // fontScale is a number. The compiler treats it as a dependency that changes later.
+    // eslint-disable-next-line react-hooks/preserve-manual-memoization
   }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, selectedId, sheetCover, stackBottom, tilesIncomplete, windowSize.width]);
   const bannerFrame = tileBannerLayout({
     safeTop,
@@ -616,7 +627,11 @@ export default function MapScreen() {
               <AppText kind="button">Close</AppText>
             </Pressable>
           </View>
-          <ScrollView style={styles.listScroll} contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}>
+          <ScrollView
+            refreshControl={catalogRefresh}
+            style={styles.listScroll}
+            contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}
+          >
             {rows.length === 0 ? (
               <AppText>No plants match.</AppText>
             ) : (
@@ -642,7 +657,11 @@ export default function MapScreen() {
               <AppText kind="button">Close</AppText>
             </Pressable>
           </View>
-          <ScrollView style={styles.listScroll} contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}>
+          <ScrollView
+            refreshControl={catalogRefresh}
+            style={styles.listScroll}
+            contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}
+          >
             {clusterPlants.map((plant) => (
               <PlantRow
                 key={plant.id}
@@ -721,6 +740,7 @@ export default function MapScreen() {
                   {selected.photos[0] ? (
                     <PlantImage
                       file={selected.photos[0].file}
+                      remoteUri={selected.photos[0].remoteUri}
                       thumb
                       width={72}
                       height={72}
@@ -800,13 +820,14 @@ export default function MapScreen() {
                       ]}
                     >
                       {selected.photos[0] ? (
-                        <PlantImage
-                          file={selected.photos[0].file}
-                          thumb
-                          width={72}
-                          height={72}
-                          label={selected.photos[0].caption}
-                        />
+                    <PlantImage
+                      file={selected.photos[0].file}
+                      remoteUri={selected.photos[0].remoteUri}
+                      thumb
+                      width={72}
+                      height={72}
+                      label={selected.photos[0].caption}
+                    />
                       ) : null}
                     </View>
                     <View style={styles.yardCopy}>
@@ -835,6 +856,7 @@ export default function MapScreen() {
                   {selected.photos[0] ? (
                     <PlantImage
                       file={selected.photos[0].file}
+                      remoteUri={selected.photos[0].remoteUri}
                       thumb
                       width={72}
                       height={72}
@@ -876,6 +898,7 @@ export default function MapScreen() {
                   {selected.photos[0] ? (
                     <PlantImage
                       file={selected.photos[0].file}
+                      remoteUri={selected.photos[0].remoteUri}
                       thumb
                       width={72}
                       height={72}
@@ -943,6 +966,17 @@ export default function MapScreen() {
           ) : null}
         </View>
       ) : null}
+      {catalog.savedNote ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.savedNote,
+            { bottom: (selectedId ? sheetHeight : 0) + 52 + Math.max(insets.bottom, 0) },
+          ]}
+        >
+          <SavedPlantsNote />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -951,6 +985,12 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: theme.colors.sand,
+  },
+  savedNote: {
+    position: "absolute",
+    left: 16,
+    zIndex: 5,
+    maxWidth: "80%",
   },
   controls: {
     position: "absolute",

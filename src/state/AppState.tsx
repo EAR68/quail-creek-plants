@@ -10,6 +10,9 @@ import {
 } from "@/data/filters";
 import { useOptionalLocation } from "@/hooks/useOptionalLocation";
 import { deviceFavorites } from "@/services/deviceFavorites";
+import { CatalogProvider } from "@/state/CatalogProvider";
+
+export { useCatalog } from "@/state/CatalogProvider";
 
 type LocationValue = ReturnType<typeof useOptionalLocation>;
 
@@ -33,11 +36,13 @@ const FavoritesContext = createContext<{
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   return (
-    <LocationProvider>
-      <FilterProvider>
-        <FavoritesProvider>{children}</FavoritesProvider>
-      </FilterProvider>
-    </LocationProvider>
+    <CatalogProvider>
+      <LocationProvider>
+        <FilterProvider>
+          <FavoritesProvider>{children}</FavoritesProvider>
+        </FilterProvider>
+      </LocationProvider>
+    </CatalogProvider>
   );
 }
 
