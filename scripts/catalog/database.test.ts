@@ -1,13 +1,44 @@
 import { execFileSync } from "node:child_process";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import bundled from "../../catalog/plants.json";
+import {
+  YARD_EXACT_SPOT_BODY,
+  YARD_EXACT_SPOT_HEADING,
+  YARD_EXACT_SPOT_PARAGRAPHS,
+} from "../../src/data/yardExactSpotCopy";
 import { importCatalog } from "./importCatalog";
 import { publishCatalog } from "./publishCatalog";
+
+/** Same shape as the Curator's file: 11 plants, 13 spots, no location ids. */
+function curatorElevenPlants() {
+  const counts: Array<[string, number]> = [
+    ["tecoma-orange-jubilee", 1],
+    ["slipper-plant", 1],
+    ["lantana", 2],
+    ["red-bird-of-paradise", 1],
+    ["red-yucca", 1],
+    ["ocotillo", 2],
+    ["sacred-datura", 1],
+    ["brittlebush", 1],
+    ["desert-willow", 1],
+    ["fairy-duster", 1],
+    ["prickly-pear", 1],
+  ];
+  return counts.map(([id, spots], plantIndex) => ({
+    id,
+    common_name: id,
+    locations: Array.from({ length: spots }, (_, spotIndex) => ({
+      lat: 31 + plantIndex / 100,
+      lon: -110 - spotIndex / 100,
+      note: `Quail Creek, Sahuarita AZ; average of ${spotIndex + 2} photos`,
+    })),
+  }));
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationPath = path.resolve(
@@ -47,6 +78,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await client.query("reset role");
   await client.query("truncate plant_locations, photos, plants, catalog_releases");
+  await client.query("update catalog_settings set yard_spots_publishable = false");
 });
 
 describe("catalog database", () => {
@@ -77,7 +109,7 @@ describe("catalog database", () => {
     );
     await client.query(
       `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by, note)
+         (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by, public_note)
        values (
          'yard', 31.500000, -110.500000, 'approved', true,
          '2026-10-21T15:00:00Z', 'Casey Owner', 'By the private patio'
@@ -101,7 +133,7 @@ describe("catalog database", () => {
       asRole("anon", () => client.query("select owner_ok_at from plant_locations")),
     ).rejects.toThrow(/permission denied/i);
     await expect(
-      asRole("anon", () => client.query("select note from plant_locations")),
+      asRole("anon", () => client.query("select private_note from plant_locations")),
     ).rejects.toThrow(/permission denied/i);
 
     const readablePlants = await asRole("anon", () =>
@@ -265,12 +297,17 @@ describe("catalog database", () => {
       },
     ];
     await importCatalog(client, catalog, { statusWhenMissing: "pending", approveIds: ["spot-keep"] });
-    const first = await client.query<{ id: string; status: string; note: string | null }>(
-      `select id, status, note from plant_locations order by lat`,
+    const first = await client.query<{
+      id: string;
+      status: string;
+      public_note: string | null;
+      species_unconfirmed: boolean;
+    }>(
+      `select id, status, public_note, species_unconfirmed from plant_locations order by lat`,
     );
     expect(first.rows).toEqual([
-      { id: "spot-keep", status: "approved", note: "Path Species unconfirmed." },
-      { id: "spot-wait", status: "pending", note: "Species unconfirmed." },
+      { id: "spot-keep", status: "approved", public_note: "Path", species_unconfirmed: true },
+      { id: "spot-wait", status: "pending", public_note: null, species_unconfirmed: true },
     ]);
 
     const pendingFile = [
@@ -302,7 +339,7 @@ describe("catalog database", () => {
            status = 'approved',
            owner_ok_at = '2026-10-21T15:00:00Z',
            owner_ok_by = 'Casey Owner',
-           note = 'By the private patio'
+           private_note = 'By the private patio'
        where plant_id = 'sacred-datura'`,
     );
     await client.query(
@@ -322,6 +359,7 @@ describe("catalog database", () => {
 
     const outDir = mkdtempSync(path.join(tmpdir(), "qc-release-"));
     try {
+      await client.query("update catalog_settings set yard_spots_publishable = true");
       const first = await publishCatalog(client, {
         outDir,
         publishedBy: "Eric Rosenberg",
@@ -361,10 +399,10 @@ describe("catalog database", () => {
       expect(datura.locations[0]).toMatchObject({
         lat: Number(privateSpot.rows[0].lat),
         lon: Number(privateSpot.rows[0].lon),
-        approximate: false,
         private_yard: true,
+        note: "West of Quail Creek, Sahuarita AZ",
       });
-      expect(datura.locations[0].note).toBeUndefined();
+      expect(datura.locations[0]).not.toHaveProperty("approximate");
       expect(again.locations).toEqual(datura.locations);
       expect(
         readFileSync(path.join(outDir, "v1", "photos", "ocotillo_1_habit.jpg"), "utf8"),
@@ -459,6 +497,326 @@ describe("catalog database", () => {
       await probe.end();
       execFileSync("dropdb", ["--if-exists", name], { stdio: "pipe" });
     }
+  });
+
+  it("BE1-14 keeps derived spot ids stable and publishes the curator's 13 spots", async () => {
+    const curator = curatorElevenPlants();
+    const options = { statusWhenMissing: "pending" as const, approveAllNonYard: true };
+    await importCatalog(client, curator, options);
+    const first = await client.query<{ id: string }>(
+      "select id from plant_locations order by id",
+    );
+    expect(first.rows.map((row) => row.id)).toEqual([
+      "brittlebush-1",
+      "desert-willow-1",
+      "fairy-duster-1",
+      "lantana-1",
+      "lantana-2",
+      "ocotillo-1",
+      "ocotillo-2",
+      "prickly-pear-1",
+      "red-bird-of-paradise-1",
+      "red-yucca-1",
+      "sacred-datura-1",
+      "slipper-plant-1",
+      "tecoma-orange-jubilee-1",
+    ]);
+
+    await importCatalog(client, curator, options);
+    const second = await client.query<{ id: string }>(
+      "select id from plant_locations order by id",
+    );
+    expect(second.rows).toEqual(first.rows);
+
+    const outDir = mkdtempSync(path.join(tmpdir(), "qc-curator-"));
+    try {
+      await publishCatalog(client, {
+        outDir,
+        publishedBy: "Eric Rosenberg",
+        publishedAt: "2026-10-21T12:00:00.000Z",
+        readPhoto: () => Buffer.from(""),
+      });
+      const plants = JSON.parse(readFileSync(path.join(outDir, "v1", "plants.json"), "utf8")) as Array<{
+        locations: Array<Record<string, unknown>>;
+      }>;
+      const spots = plants.flatMap((plant) => plant.locations);
+      expect(spots).toHaveLength(13);
+      expect(spots.every((spot) => typeof spot.lat === "number" && typeof spot.lon === "number")).toBe(true);
+      expect(spots.every((spot) => String(spot.note).startsWith("Quail Creek, Sahuarita AZ; average of"))).toBe(
+        true,
+      );
+      expect(JSON.stringify(spots)).not.toContain("approximate");
+      expect(JSON.stringify(spots)).not.toContain("created_at");
+      expect(JSON.stringify(spots)).not.toContain("updated_at");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it("BE1-15 stores species_unconfirmed and does not overwrite a hand-edited note", async () => {
+    const catalog = [
+      {
+        id: "ocotillo",
+        common_name: "Ocotillo",
+        species_unconfirmed: true,
+        locations: [
+          {
+            lat: 31.1,
+            lon: -110.1,
+            note: "Quail Creek, Sahuarita AZ; average of 3 photos",
+            private_note: "First private",
+          },
+        ],
+      },
+    ];
+    await importCatalog(client, catalog, { statusWhenMissing: "pending", approveIds: ["ocotillo-1"] });
+    const stored = await client.query<{
+      species_unconfirmed: boolean;
+      public_note: string | null;
+      private_note: string | null;
+    }>(
+      `select species_unconfirmed, public_note, private_note
+       from plant_locations where id = 'ocotillo-1'`,
+    );
+    expect(stored.rows[0]).toEqual({
+      species_unconfirmed: true,
+      public_note: "Quail Creek, Sahuarita AZ; average of 3 photos",
+      private_note: "First private",
+    });
+
+    await client.query(
+      `update plant_locations
+       set public_note = 'Hand edited public', private_note = 'Hand edited private'
+       where id = 'ocotillo-1'`,
+    );
+    await importCatalog(
+      client,
+      [
+        {
+          id: "ocotillo",
+          common_name: "Ocotillo",
+          species_unconfirmed: true,
+          locations: [
+            {
+              lat: 31.1,
+              lon: -110.1,
+              note: "Quail Creek, Sahuarita AZ; average of 9 photos",
+              private_note: "Replacement private",
+            },
+          ],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+    const kept = await client.query<{ public_note: string; private_note: string }>(
+      "select public_note, private_note from plant_locations where id = 'ocotillo-1'",
+    );
+    expect(kept.rows[0]).toEqual({
+      public_note: "Hand edited public",
+      private_note: "Hand edited private",
+    });
+
+    await client.query(
+      `update plant_locations set public_note = '   ', private_note = null where id = 'ocotillo-1'`,
+    );
+    await importCatalog(client, catalog, { statusWhenMissing: "pending" });
+    const filled = await client.query<{ public_note: string; private_note: string }>(
+      "select public_note, private_note from plant_locations where id = 'ocotillo-1'",
+    );
+    expect(filled.rows[0]).toEqual({
+      public_note: "Quail Creek, Sahuarita AZ; average of 3 photos",
+      private_note: "First private",
+    });
+
+    const outDir = mkdtempSync(path.join(tmpdir(), "qc-species-"));
+    try {
+      await client.query(
+        `update plant_locations
+         set status = 'approved', public_note = 'Quail Creek, Sahuarita AZ; average of 3 photos'
+         where id = 'ocotillo-1'`,
+      );
+      await publishCatalog(client, {
+        outDir,
+        publishedBy: "Eric Rosenberg",
+        publishedAt: "2026-10-21T12:00:00.000Z",
+        readPhoto: () => Buffer.from(""),
+      });
+      const plants = JSON.parse(readFileSync(path.join(outDir, "v1", "plants.json"), "utf8")) as Array<{
+        id: string;
+        locations: Array<Record<string, unknown>>;
+      }>;
+      const spot = plants.find((plant) => plant.id === "ocotillo")?.locations[0];
+      expect(spot).toMatchObject({
+        species_unconfirmed: true,
+        note: "Quail Creek, Sahuarita AZ; average of 3 photos",
+      });
+      expect(JSON.stringify(plants)).not.toContain("First private");
+      expect(JSON.stringify(plants)).not.toContain("Species unconfirmed.");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it("BE1-16 warns on a yard import and hides yard spots until the publish flag is on", async () => {
+    const comments = await client.query<{ private_yard: string | null; owner_ok_at: string | null }>(
+      `select
+         col_description('public.plant_locations'::regclass, (
+           select attnum from pg_attribute
+           where attrelid = 'public.plant_locations'::regclass and attname = 'private_yard'
+         )) as private_yard,
+         col_description('public.plant_locations'::regclass, (
+           select attnum from pg_attribute
+           where attrelid = 'public.plant_locations'::regclass and attname = 'owner_ok_at'
+         )) as owner_ok_at`,
+    );
+    for (const column of [comments.rows[0]?.private_yard, comments.rows[0]?.owner_ok_at]) {
+      expect(column).toContain(YARD_EXACT_SPOT_HEADING);
+      expect(column).toContain(YARD_EXACT_SPOT_BODY);
+      for (const paragraph of YARD_EXACT_SPOT_PARAGRAPHS) {
+        expect(column).toContain(paragraph);
+      }
+    }
+
+    const flag = await client.query<{ yard_spots_publishable: boolean }>(
+      "select yard_spots_publishable from catalog_settings",
+    );
+    expect(flag.rows[0]?.yard_spots_publishable).toBe(false);
+
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    });
+    try {
+      await importCatalog(
+        client,
+        [
+          {
+            id: "yard",
+            common_name: "Yard",
+            locations: [{ lat: 31.2, lon: -110.2, private_yard: true, note: "By the patio" }],
+          },
+        ],
+        { statusWhenMissing: "pending" },
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const printed = logs.join("\n");
+    expect(printed).toContain(YARD_EXACT_SPOT_HEADING);
+    expect(printed).toContain(YARD_EXACT_SPOT_BODY);
+
+    await client.query(
+      `update plant_locations
+       set status = 'approved', owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where plant_id = 'yard'`,
+    );
+    const outDir = mkdtempSync(path.join(tmpdir(), "qc-yard-flag-"));
+    try {
+      await publishCatalog(client, {
+        outDir,
+        publishedBy: "Eric Rosenberg",
+        publishedAt: "2026-10-21T12:00:00.000Z",
+        readPhoto: () => Buffer.from(""),
+      });
+      const hidden = readFileSync(path.join(outDir, "v1", "plants.json"), "utf8");
+      expect(hidden).not.toContain("31.2");
+      expect(hidden).not.toContain("-110.2");
+
+      await client.query("update catalog_settings set yard_spots_publishable = true");
+      await publishCatalog(client, {
+        outDir,
+        publishedBy: "Eric Rosenberg",
+        publishedAt: "2026-10-21T13:00:00.000Z",
+        readPhoto: () => Buffer.from(""),
+      });
+      const shown = JSON.parse(readFileSync(path.join(outDir, "v2", "plants.json"), "utf8")) as Array<{
+        locations: Array<Record<string, unknown>>;
+      }>;
+      expect(shown.flatMap((plant) => plant.locations)).toEqual([
+        expect.objectContaining({ lat: 31.2, lon: -110.2, private_yard: true }),
+      ]);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it("BE1-18 rejects a future or unnamed owner OK and clears it when an approved spot moves", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard'), ('path', 'Path')`);
+    await expect(
+      client.query(
+        `insert into plant_locations
+           (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by)
+         values ('yard', 31.2, -110.2, 'approved', true, '2999-01-01T00:00:00Z', 'Casey Owner')`,
+      ),
+    ).rejects.toThrow(/future/i);
+    await expect(
+      client.query(
+        `insert into plant_locations
+           (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by)
+         values ('yard', 31.2, -110.2, 'approved', true, '2020-01-01T00:00:00Z', '   ')`,
+      ),
+    ).rejects.toThrow(/owner_ok_by/i);
+
+    await client.query(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by)
+       values ('yard', 31.2, -110.2, 'approved', true, '2020-01-01T00:00:00Z', 'Casey Owner')`,
+    );
+    const moved = await client.query<{ status: string; owner_ok_at: string | null; owner_ok_by: string | null }>(
+      `update plant_locations
+       set lat = 31.21, status = 'approved', owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where plant_id = 'yard'
+       returning status, owner_ok_at::text, owner_ok_by`,
+    );
+    expect(moved.rows[0]).toEqual({ status: "pending", owner_ok_at: null, owner_ok_by: null });
+
+    await client.query(
+      `insert into plant_locations (plant_id, lat, lon, status)
+       values ('path', 31.4, -110.4, 'approved')`,
+    );
+    const pathMoved = await client.query<{ status: string }>(
+      `update plant_locations set lon = -110.41 where plant_id = 'path' returning status`,
+    );
+    expect(pathMoved.rows[0]?.status).toBe("pending");
+
+    await client.query(
+      `update plant_locations
+       set status = 'approved', owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where plant_id = 'yard'`,
+    );
+    const still = await client.query<{ status: string; owner_ok_by: string | null }>(
+      `update plant_locations set accuracy = 'photo GPS' where plant_id = 'yard'
+       returning status, owner_ok_by`,
+    );
+    expect(still.rows[0]).toEqual({ status: "approved", owner_ok_by: "Casey Owner" });
+  });
+
+  it("keeps private notes and spot dates off the public role", async () => {
+    await client.query(`insert into plants (id, common_name) values ('ocotillo', 'Ocotillo')`);
+    await client.query(
+      `insert into plant_locations (id, plant_id, lat, lon, status, public_note, species_unconfirmed)
+       values ('ocotillo-1', 'ocotillo', 31.1, -110.1, 'approved', 'Quail Creek, Sahuarita AZ; average of 3 photos', true)`,
+    );
+    const visible = await asRole("anon", () =>
+      client.query<{ public_note: string; species_unconfirmed: boolean }>(
+        "select public_note, species_unconfirmed from plant_locations",
+      ),
+    );
+    expect(visible.rows).toEqual([
+      {
+        public_note: "Quail Creek, Sahuarita AZ; average of 3 photos",
+        species_unconfirmed: true,
+      },
+    ]);
+    await expect(asRole("anon", () => client.query("select private_note from plant_locations"))).rejects.toThrow(
+      /permission denied/i,
+    );
+    await expect(asRole("anon", () => client.query("select created_at from plant_locations"))).rejects.toThrow(
+      /permission denied/i,
+    );
+    await expect(asRole("anon", () => client.query("select updated_at from plant_locations"))).rejects.toThrow(
+      /permission denied/i,
+    );
   });
 
   it("lets the service role read pending spots that the public role cannot", async () => {

@@ -21,17 +21,19 @@ Some spots are fine to show exactly. A plant on a path or in a common area keeps
 
 A **pending** spot still needs your check. It is not published. A brand-new spot added in the database starts as pending. The public role in the database cannot read a pending spot.
 
-A **private yard** is a label on the spot. It does not move the map point. Once you approve it, the public copy uses the exact latitude and longitude, the same as a path or a common area. The public file also says the spot is a private yard, so the app can later show: 🏡 Private yard · Please view from the path
+A **private yard** is a label on the spot. It does not move the map point. You cannot approve a private yard until `owner_ok_at` is set. That is the record that someone agreed. `owner_ok_by` is the name of who agreed. That name stays in the private list. It is not written into the public file, and the public role cannot read it.
 
-You cannot approve a private yard, and it cannot be published, until `owner_ok_at` is set. That is the record that someone agreed. `owner_ok_by` is the name of who agreed. That name stays in the private list. It is not written into the public file, and the public role cannot read it.
+The public copy leaves private-yard spots out until `yard_spots_publishable` is turned on. That switch starts off, and it stays off until the app shows the yard chip. When the switch is on, an approved private yard uses the exact latitude and longitude, the same as a path or a common area. The public file also says the spot is a private yard, so the app can show: 🏡 Private yard · Please view from the path
 
-The spot note stays private in the same way. It is not written into the public file, and the public role cannot read it. The plant's own description, care notes, and the other words already in the app are still part of the public copy.
+A spot has two notes. `public_note` is the location line from the catalog, such as "Quail Creek, Sahuarita AZ; average of 3 photos". The public file publishes that line as `note`, so the plant page keeps it. `private_note` stays private. It is not written into the public file, and the public role cannot read it. Import fills a note only when that note is empty, so a line someone edited by hand is kept. The plant's own description, care notes, and the other words already in the app are still part of the public copy.
+
+`species_unconfirmed` is its own true or false column. The public file includes it, so the app can show it later. The created and updated times of a spot stay out of the public file, and the public role cannot read them.
 
 The phone app does not read these lists. Later it would read only the published copy.
 
 ## The warning before a yard is added
 
-There is no add-plant screen yet. You and the Curator add plants in the table editor. Before a yard plant is approved, the person adding it must see this warning. The same words live in one place in the app code, so a later screen can show them without rewriting them.
+There is no add-plant screen yet. You and the Curator add plants in the table editor. Before a yard plant is approved, the person adding it must see this warning. The same words live in one place in the app code, so a later screen can show them without rewriting them. Import prints the warning when a file contains a yard spot. The same warning is the column comment on `private_yard` and on `owner_ok_at`, so the table editor shows it too.
 
 **This shares the exact spot**
 
@@ -45,13 +47,17 @@ When that person continues, set `owner_ok_at` to the current time and `owner_ok_
 
 The plants already in the app are paths and common areas that people can already see. Importing a catalog leaves every spot **pending**. A spot is not approved just because the file says so.
 
-Approve spots by their location ids. This example approves two spots from the Curator's file:
+When a spot in the file has no id, import gives it a stable id: the plant id, a hyphen, and the spot's order starting at 1. The first lantana spot is `lantana-1`. Running the import again keeps that same id.
 
-`npm run import-catalog -- --source /workspace/plants/plants.json --approve spot-a,spot-b`
+Approve spots by those ids, or approve every spot that is not a private yard:
 
-`--source` is the catalog file. Leave it off to use the bundled `catalog/plants.json`. If a plant is marked species-unconfirmed, that flag is saved in the private spot note. There is no column for it, and it is not part of the public copy.
+`npm run import-catalog -- --source /workspace/plants/plants.json --approve lantana-1,ocotillo-1`
 
-Running the import again will not take an approval away. It also will not undo a later choice to mark a spot pending or as a yard. It will update the words, such as a description. It will not delete a spot you added by hand. Changing the map numbers adds a new spot and leaves the old row in place.
+`npm run import-catalog -- --source /workspace/plants/plants.json --approve-all-non-yard`
+
+`--source` is the catalog file. Leave it off to use the bundled `catalog/plants.json`. A species-unconfirmed flag is saved in the `species_unconfirmed` column. The catalog's location text is saved as `public_note`. A `private_note` in the file is saved only when that private note is still empty.
+
+Running the import again will not take an approval away. It also will not undo a later choice to mark a spot pending or as a yard. It will update the words, such as a description. It will not replace a `public_note` or `private_note` that already has text. It will not delete a spot you added by hand. Changing the map numbers adds a new spot and leaves the old row in place. If an approved spot's latitude or longitude is edited in the table, it goes back to pending and the owner OK is cleared. `owner_ok_at` cannot be a future time, and `owner_ok_by` cannot be blank when `owner_ok_at` is set.
 
 ## Making a public copy
 
@@ -61,7 +67,7 @@ Publish reads the private lists and writes a numbered folder:
 - `manifest.json` is a short table of contents: the version, the date, who published, and a fingerprint for the list and each photo.
 - `photos/` holds the pictures for that version.
 
-Path and common-area spots stay exact. An approved private yard stays exact too, and the public file marks it with `private_yard`. Pending spots are left out. A private yard without `owner_ok_at` cannot be approved or published. The public file does not include the spot note or the name of who agreed.
+Path and common-area spots stay exact. Pending spots are left out. A private yard without `owner_ok_at` cannot be approved. Approved private yards are left out of `plants.json` while `yard_spots_publishable` is false. When that flag is true, an approved private yard stays exact and the public file marks it with `private_yard`. The public file includes `public_note` as `note` and includes `species_unconfirmed`. It does not include `private_note`, the name of who agreed, or the created and updated times.
 
 There is no Publish button in the app. Nothing is uploaded.
 

@@ -13,6 +13,8 @@ export type StoredLocation = {
   accuracy: string | null;
   recordedOn: string | null;
   note: string | null;
+  publicNote?: string | null;
+  speciesUnconfirmed?: boolean;
   pathName: string | null;
   pathNameNote: string | null;
 };
@@ -63,8 +65,9 @@ function textOrNull(value: unknown): string | null {
   return trimmed ? value : null;
 }
 
-function publicSpot(location: StoredLocation): Record<string, unknown> {
+function publicSpot(location: StoredLocation, yardSpotsPublishable: boolean): Record<string, unknown> {
   if (location.status !== "approved") return {};
+  if (location.privateYard && !yardSpotsPublishable) return {};
   if (location.privateYard && !location.ownerOkAt?.trim()) {
     throw new Error(
       `Plant ${location.plantId} is a private yard and cannot be published until the owner has agreed.`,
@@ -74,11 +77,13 @@ function publicSpot(location: StoredLocation): Record<string, unknown> {
   const spot: Record<string, unknown> = {
     lat: coordinate(location.lat),
     lon: coordinate(location.lon),
-    approximate: false,
     private_yard: location.privateYard,
+    species_unconfirmed: location.speciesUnconfirmed === true,
   };
   if (location.accuracy) spot.accuracy = location.accuracy;
   if (location.recordedOn) spot.date = location.recordedOn;
+  const publicNote = textOrNull(location.publicNote);
+  if (publicNote) spot.note = publicNote;
   if (location.pathName) spot.pathName = location.pathName;
   if (location.pathNameNote) spot.pathName_note = location.pathNameNote;
   return spot;
@@ -134,6 +139,8 @@ export function buildPublicCatalog(input: {
   version: number;
   publishedAt: string;
   publishedBy: string;
+  /** Private-yard spots stay out of plants.json until this is true. */
+  yardSpotsPublishable?: boolean;
 }): PublicRelease {
   const publishedBy = input.publishedBy.trim();
   if (!publishedBy) throw new Error("A published catalog needs the name of who published it.");
@@ -151,9 +158,10 @@ export function buildPublicCatalog(input: {
     list.sort((a, b) => a.sortOrder - b.sortOrder || a.file.localeCompare(b.file));
   }
 
+  const publishYards = input.yardSpotsPublishable === true;
   const spotsByPlant = new Map<string, Array<Record<string, unknown>>>();
   for (const location of input.locations) {
-    const spot = publicSpot(location);
+    const spot = publicSpot(location, publishYards);
     if (!("lat" in spot)) continue;
     const list = spotsByPlant.get(location.plantId) ?? [];
     list.push(spot);
@@ -241,8 +249,12 @@ export async function publishCatalog(
     );
     const locationRows = await client.query(
       `select plant_id, lat::text, lon::text, status, private_yard, owner_ok_at::text,
-              accuracy, recorded_on::text, path_name, path_name_note
+              accuracy, recorded_on::text, path_name, path_name_note,
+              public_note, species_unconfirmed
        from plant_locations`,
+    );
+    const settingRows = await client.query(
+      "select yard_spots_publishable from catalog_settings limit 1",
     );
     const versionRows = await client.query(
       "select coalesce(max(version), 0) + 1 as version from catalog_releases",
@@ -274,6 +286,8 @@ export async function publishCatalog(
         accuracy: text(row.accuracy),
         recordedOn: text(row.recorded_on),
         note: null,
+        publicNote: text(row.public_note),
+        speciesUnconfirmed: row.species_unconfirmed === true,
         pathName: text(row.path_name),
         pathNameNote: text(row.path_name_note),
       })),
@@ -281,6 +295,7 @@ export async function publishCatalog(
       version,
       publishedAt,
       publishedBy: options.publishedBy,
+      yardSpotsPublishable: settingRows.rows[0]?.yard_spots_publishable === true,
     });
 
     const versionDir = path.join(options.outDir, `v${version}`);

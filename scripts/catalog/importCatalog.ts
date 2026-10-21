@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { YARD_EXACT_SPOT_BODY, YARD_EXACT_SPOT_HEADING } from "../../src/data/yardExactSpotCopy";
 
 const PLANT_KEYS = new Set([
   "id",
@@ -49,6 +50,7 @@ const LOCATION_KEYS = new Set([
   "status",
   "private_yard",
   "id",
+  "private_note",
   "species_unconfirmed",
   "speciesUnconfirmed",
   "species-unconfirmed",
@@ -97,19 +99,21 @@ export type PhotoPlan = {
 };
 
 export type LocationPlan = {
-  id: string | null;
+  id: string;
   plantId: string;
   lat: number;
   lon: number;
   accuracy: string | null;
   recordedOn: string | null;
-  note: string | null;
+  publicNote: string | null;
+  privateNote: string | null;
   pathName: string | null;
   pathNameNote: string | null;
   status: "pending" | "approved";
   statusSpecified: boolean;
   privateYard: boolean;
   privateYardSpecified: boolean;
+  speciesUnconfirmed: boolean;
 };
 
 export type ImportPlan = {
@@ -122,22 +126,29 @@ export type ImportOptions = {
   statusWhenMissing: "pending" | "approved";
   /** Location ids to approve. Every other spot stays pending unless it was already approved. */
   approveIds?: readonly string[];
+  /** Approve every spot that is not a private yard. Yard spots stay pending. */
+  approveAllNonYard?: boolean;
 };
 
 const SPECIES_FLAG_KEYS = ["species_unconfirmed", "speciesUnconfirmed", "species-unconfirmed"] as const;
-const SPECIES_NOTE = "Species unconfirmed.";
 
 export type ImportArgs = {
   source: string;
   approve: string[];
+  approveAllNonYard: boolean;
 };
 
 /** `--source` defaults to the bundled catalog. `--approve` is a list of location ids. */
 export function parseImportArgs(argv: readonly string[], defaultSource: string): ImportArgs {
   const approve: string[] = [];
   let source = defaultSource;
+  let approveAllNonYard = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+    if (arg === "--approve-all-non-yard") {
+      approveAllNonYard = true;
+      continue;
+    }
     if (arg === "--source" || arg.startsWith("--source=")) {
       const value = arg === "--source" ? argv[++index] : arg.slice("--source=".length);
       if (!value) throw new Error("--source needs a catalog file.");
@@ -159,7 +170,7 @@ export function parseImportArgs(argv: readonly string[], defaultSource: string):
     }
     throw new Error(`Unknown argument "${arg}".`);
   }
-  return { source, approve };
+  return { source, approve, approveAllNonYard };
 }
 
 function asRecord(value: unknown, label: string): Record<string, unknown> {
@@ -205,13 +216,6 @@ function speciesFlag(record: Record<string, unknown>): boolean | null {
     found = record[key];
   }
   return found;
-}
-
-function privateSpeciesNote(note: string | null, flagged: boolean): string | null {
-  if (!flagged) return note;
-  if (!note) return SPECIES_NOTE;
-  if (note.includes(SPECIES_NOTE)) return note;
-  return `${note} ${SPECIES_NOTE}`;
 }
 
 function coordinate(value: unknown, label: string): number {
@@ -282,12 +286,13 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
 
     const plantUnconfirmed = speciesFlag(record) === true;
     const spotList = jsonList(record.locations, "locations");
-    for (const spot of spotList) {
+    spotList.forEach((spot, index) => {
       const item = asRecord(spot, "Location");
       rejectUnknown(item, LOCATION_KEYS, "Location");
       const hasStatus = Object.prototype.hasOwnProperty.call(item, "status");
       const privateYardSpecified = Object.prototype.hasOwnProperty.call(item, "private_yard");
-      const locationId = optionalText(item.id, "Location id");
+      const explicitId = optionalText(item.id, "Location id");
+      const locationId = explicitId ?? `${id}-${index + 1}`;
 
       let status: "pending" | "approved" = options.statusWhenMissing;
       let statusSpecified = false;
@@ -300,7 +305,7 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
           statusSpecified = true;
         }
       }
-      if (locationId && options.approveIds?.includes(locationId)) {
+      if (options.approveIds?.includes(locationId)) {
         status = "approved";
         statusSpecified = true;
       }
@@ -312,7 +317,12 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         }
         privateYard = item.private_yard;
       }
+      if (options.approveAllNonYard && !privateYard) {
+        status = "approved";
+        statusSpecified = true;
+      }
 
+      const locationFlag = speciesFlag(item);
       locations.push({
         id: locationId,
         plantId: id,
@@ -320,18 +330,17 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         lon: coordinate(item.lon, "lon"),
         accuracy: optionalText(item.accuracy, "accuracy"),
         recordedOn: optionalText(item.date, "date"),
-        note: privateSpeciesNote(
-          optionalText(item.note, "note"),
-          plantUnconfirmed || speciesFlag(item) === true,
-        ),
+        publicNote: optionalText(item.note, "note"),
+        privateNote: optionalText(item.private_note, "private_note"),
         pathName: optionalText(item.pathName, "pathName"),
         pathNameNote: optionalText(item.pathName_note, "pathName_note"),
         status,
         statusSpecified,
         privateYard,
         privateYardSpecified,
+        speciesUnconfirmed: locationFlag === null ? plantUnconfirmed : locationFlag,
       });
-    }
+    });
   }
 
   const knownIds = new Set(locations.map((location) => location.id).filter((id): id is string => Boolean(id)));
@@ -352,6 +361,10 @@ export async function importCatalog(
   options: ImportOptions,
 ): Promise<{ plants: number; photos: number; locations: number }> {
   const plan = planCatalogImport(catalog, options);
+  if (plan.locations.some((spot) => spot.privateYard)) {
+    console.log(YARD_EXACT_SPOT_HEADING);
+    console.log(YARD_EXACT_SPOT_BODY);
+  }
   await client.query("begin");
   try {
     for (const plant of plan.plants) {
@@ -451,24 +464,34 @@ export async function importCatalog(
     for (const spot of plan.locations) {
       await client.query(
         `insert into plant_locations (
-           id, plant_id, lat, lon, accuracy, recorded_on, note, path_name, path_name_note,
-           status, private_yard
+           id, plant_id, lat, lon, accuracy, recorded_on, public_note, private_note,
+           path_name, path_name_note, status, private_yard, species_unconfirmed
          ) values (
-           coalesce($1, gen_random_uuid()::text), $2, $3::numeric(10, 6), $4::numeric(10, 6), $5, $6, $7, $8, $9,
-           $10, $11
+           $1, $2, $3::numeric(10, 6), $4::numeric(10, 6), $5, $6, $7, $8,
+           $9, $10, $11, $12, $13
          )
          on conflict (plant_id, lat, lon) do update set
            accuracy = excluded.accuracy,
            recorded_on = excluded.recorded_on,
-           note = excluded.note,
+           public_note = case
+             when plant_locations.public_note is null or btrim(plant_locations.public_note) = ''
+               then excluded.public_note
+             else plant_locations.public_note
+           end,
+           private_note = case
+             when plant_locations.private_note is null or btrim(plant_locations.private_note) = ''
+               then excluded.private_note
+             else plant_locations.private_note
+           end,
            path_name = excluded.path_name,
            path_name_note = excluded.path_name_note,
+           species_unconfirmed = excluded.species_unconfirmed,
            status = case
              when plant_locations.status = 'approved' then plant_locations.status
-             when $12::boolean then excluded.status
+             when $14::boolean then excluded.status
              else plant_locations.status
            end,
-           private_yard = case when $13::boolean then excluded.private_yard else plant_locations.private_yard end,
+           private_yard = case when $15::boolean then excluded.private_yard else plant_locations.private_yard end,
            updated_at = now()`,
         [
           spot.id,
@@ -477,11 +500,13 @@ export async function importCatalog(
           decimal(spot.lon),
           spot.accuracy,
           spot.recordedOn,
-          spot.note,
+          spot.publicNote,
+          spot.privateNote,
           spot.pathName,
           spot.pathNameNote,
           spot.status,
           spot.privateYard,
+          spot.speciesUnconfirmed,
           spot.statusSpecified,
           spot.privateYardSpecified,
         ],

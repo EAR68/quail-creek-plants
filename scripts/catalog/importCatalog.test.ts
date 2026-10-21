@@ -2,8 +2,39 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  YARD_EXACT_SPOT_BODY,
+  YARD_EXACT_SPOT_HEADING,
+  YARD_EXACT_SPOT_PARAGRAPHS,
+} from "../../src/data/yardExactSpotCopy";
 import { parseImportArgs, planCatalogImport } from "./importCatalog";
 import bundled from "../../catalog/plants.json";
+
+/** The Curator's file is 11 plants and 13 spots, with no location ids. */
+function curatorElevenPlants() {
+  const counts: Array<[string, number]> = [
+    ["tecoma-orange-jubilee", 1],
+    ["slipper-plant", 1],
+    ["lantana", 2],
+    ["red-bird-of-paradise", 1],
+    ["red-yucca", 1],
+    ["ocotillo", 2],
+    ["sacred-datura", 1],
+    ["brittlebush", 1],
+    ["desert-willow", 1],
+    ["fairy-duster", 1],
+    ["prickly-pear", 1],
+  ];
+  return counts.map(([id, spots], plantIndex) => ({
+    id,
+    common_name: id,
+    locations: Array.from({ length: spots }, (_, spotIndex) => ({
+      lat: 31 + plantIndex / 100,
+      lon: -110 - spotIndex / 100,
+      note: `Quail Creek, Sahuarita AZ; average of ${spotIndex + 2} photos`,
+    })),
+  }));
+}
 
 const bundledPlants = bundled as Array<Record<string, unknown>>;
 
@@ -69,7 +100,7 @@ describe("planCatalogImport", () => {
       statusSpecified: true,
       privateYard: true,
       privateYardSpecified: true,
-      note: "By the patio",
+      publicNote: "By the patio",
     });
     expect(plan.locations[0]).not.toHaveProperty("privateDisplay");
     expect(plan.locations[0]).not.toHaveProperty("blurredLat");
@@ -162,17 +193,114 @@ describe("planCatalogImport", () => {
     expect(plan.locations[0]).toMatchObject({
       id: "spot-a",
       status: "approved",
-      note: "By the path Species unconfirmed.",
+      publicNote: "By the path",
+      speciesUnconfirmed: true,
     });
-    expect(plan.locations[1].note).toBe("Species unconfirmed.");
-    expect(plan.locations[2].note).toBeNull();
+    expect(plan.locations[1]).toMatchObject({
+      id: "spot-b",
+      publicNote: null,
+      speciesUnconfirmed: true,
+    });
+    expect(plan.locations[2]).toMatchObject({
+      id: "spot-c",
+      publicNote: null,
+      speciesUnconfirmed: false,
+    });
     expect(plan.plants.find((plant) => plant.id === "ocotillo")?.idNotes).toBeNull();
+  });
+
+  it("BE1-14 derives a stable spot id from the plant id and 1-based order", () => {
+    const plan = planCatalogImport(
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [
+            { lat: 31.1, lon: -110.1, note: "Quail Creek, Sahuarita AZ; average of 3 photos" },
+            { id: "kept-id", lat: 31.2, lon: -110.2 },
+          ],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+    const spots = plan.locations as Array<Record<string, unknown>>;
+
+    expect(spots.map((spot) => spot.id)).toEqual(["lantana-1", "kept-id"]);
+    expect(spots[0]?.publicNote).toBe("Quail Creek, Sahuarita AZ; average of 3 photos");
+    expect(spots[0]?.privateNote ?? null).toBeNull();
+  });
+
+  it("BE1-14 approves every non-yard spot and leaves yard spots pending", () => {
+    const options = { statusWhenMissing: "pending" as const, approveAllNonYard: true };
+    const curator = planCatalogImport(curatorElevenPlants(), options);
+    expect(curator.plants).toHaveLength(11);
+    expect(curator.locations).toHaveLength(13);
+    expect(curator.locations.every((spot) => spot.status === "approved")).toBe(true);
+    expect((curator.locations as Array<Record<string, unknown>>).map((spot) => spot.id)).toEqual([
+      "tecoma-orange-jubilee-1",
+      "slipper-plant-1",
+      "lantana-1",
+      "lantana-2",
+      "red-bird-of-paradise-1",
+      "red-yucca-1",
+      "ocotillo-1",
+      "ocotillo-2",
+      "sacred-datura-1",
+      "brittlebush-1",
+      "desert-willow-1",
+      "fairy-duster-1",
+      "prickly-pear-1",
+    ]);
+
+    const mixed = planCatalogImport(
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [
+            { lat: 31.1, lon: -110.1 },
+            { lat: 31.2, lon: -110.2, private_yard: true },
+          ],
+        },
+      ],
+      options,
+    );
+    expect(mixed.locations.map((spot) => spot.status)).toEqual(["approved", "pending"]);
+    expect(mixed.locations[1]?.privateYard).toBe(true);
+  });
+
+  it("BE1-15 keeps species_unconfirmed as a boolean and leaves the spot note unchanged", () => {
+    const plan = planCatalogImport(
+      [
+        {
+          id: "ocotillo",
+          common_name: "Ocotillo",
+          species_unconfirmed: true,
+          locations: [
+            { lat: 31.1, lon: -110.1, note: "By the path" },
+            { lat: 31.2, lon: -110.2, species_unconfirmed: false, note: "Second spot" },
+          ],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+    const spots = plan.locations as Array<Record<string, unknown>>;
+    expect(spots[0]).toMatchObject({
+      speciesUnconfirmed: true,
+      publicNote: "By the path",
+    });
+    expect(spots[1]).toMatchObject({
+      speciesUnconfirmed: false,
+      publicNote: "Second spot",
+    });
+    expect(JSON.stringify(spots)).not.toContain("Species unconfirmed.");
   });
 
   it("reads --source and --approve, and the command leaves spots pending", () => {
     expect(parseImportArgs([], "/repo/catalog/plants.json")).toEqual({
       source: "/repo/catalog/plants.json",
       approve: [],
+      approveAllNonYard: false,
     });
     expect(
       parseImportArgs(
@@ -182,20 +310,49 @@ describe("planCatalogImport", () => {
     ).toEqual({
       source: "/workspace/plants/plants.json",
       approve: ["spot-a", "spot-b"],
+      approveAllNonYard: false,
     });
     expect(parseImportArgs(["--approve", "spot-a", "spot-b", "--source=curator.json"], "default.json")).toEqual({
       source: "curator.json",
       approve: ["spot-a", "spot-b"],
+      approveAllNonYard: false,
+    });
+    expect(parseImportArgs(["--approve-all-non-yard", "--source=curator.json"], "default.json")).toEqual({
+      source: "curator.json",
+      approve: [],
+      approveAllNonYard: true,
     });
 
     const source = readFileSync("scripts/catalog/import-catalog.ts", "utf8");
     expect(source).toContain("parseImportArgs");
     expect(source).toContain('statusWhenMissing: "pending"');
     expect(source).not.toContain('statusWhenMissing: "approved"');
+    expect(source).toContain("approveAllNonYard");
     const readme = readFileSync("supabase/README.md", "utf8");
     expect(readme).toMatch(/--approve/);
+    expect(readme).toMatch(/--approve-all-non-yard/);
     expect(readme).toMatch(/--source/);
+    expect(readme).toMatch(/public_note/);
+    expect(readme).toMatch(/private_note/);
+    expect(readme).toMatch(/species_unconfirmed/);
+    expect(readme).toMatch(/yard_spots_publishable/);
+    expect(readme).not.toMatch(/there is no column/i);
     expect(readme).not.toMatch(/copies them in as \*\*approved\*\*/);
+  });
+
+  it("BE1-16 prints Eric's yard warning from the shared copy when a yard spot is imported", () => {
+    const importer = readFileSync("scripts/catalog/importCatalog.ts", "utf8");
+    expect(importer).toContain("YARD_EXACT_SPOT_HEADING");
+    expect(importer).toContain("YARD_EXACT_SPOT_BODY");
+    const sql = readFileSync("supabase/migrations/20261021140000_catalog_phase1.sql", "utf8");
+    expect(sql).toContain(YARD_EXACT_SPOT_HEADING);
+    expect(sql).toContain(YARD_EXACT_SPOT_BODY);
+    for (const paragraph of YARD_EXACT_SPOT_PARAGRAPHS) {
+      expect(sql).toContain(paragraph);
+    }
+    expect(sql).toMatch(/comment on column plant_locations\.private_yard/i);
+    expect(sql).toMatch(/comment on column plant_locations\.owner_ok_at/i);
+    expect(sql).toMatch(/yard_spots_publishable/);
   });
 
   it("rejects a plant field the tables do not store", () => {

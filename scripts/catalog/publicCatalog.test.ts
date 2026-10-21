@@ -128,6 +128,7 @@ function publish() {
     version: 3,
     publishedAt: "2026-10-21T12:00:00.000Z",
     publishedBy: "Eric Rosenberg",
+    yardSpotsPublishable: true,
   });
 }
 
@@ -144,7 +145,7 @@ describe("buildPublicCatalog", () => {
       {
         lat: 31.89368,
         lon: -110.943424,
-        approximate: false,
+        species_unconfirmed: false,
         accuracy: "photo GPS",
         date: "2026-10-10",
         pathName: "North Oak Hill Lane",
@@ -156,7 +157,7 @@ describe("buildPublicCatalog", () => {
       {
         lat: 31.5,
         lon: -110.5,
-        approximate: false,
+        species_unconfirmed: false,
         accuracy: "photo GPS",
         date: "2026-10-10",
         pathName: "North Yard Lane",
@@ -173,6 +174,110 @@ describe("buildPublicCatalog", () => {
     expect(release.plantsJson).not.toContain("Pending Lane");
     expect(release.plantsJson).not.toContain("Waiting for Eric");
     expect(release.plantsJson).not.toMatch(/Approximate/);
+  });
+
+  it("BE1-16 leaves private-yard spots out of plants.json unless yard_spots_publishable is true", () => {
+    const hidden = buildPublicCatalog({
+      plants,
+      photos: [],
+      locations,
+      photoBytes,
+      version: 1,
+      publishedAt: "2026-10-21T12:00:00.000Z",
+      publishedBy: "Eric Rosenberg",
+      yardSpotsPublishable: false,
+    } as Parameters<typeof buildPublicCatalog>[0]);
+    expect(hidden.plantsJson).not.toContain("31.5");
+    expect(hidden.plantsJson).not.toContain("-110.5");
+    expect(hidden.plantsJson).toContain("31.89368");
+    expect(hidden.locationCount).toBe(1);
+
+    const shown = buildPublicCatalog({
+      plants,
+      photos: [],
+      locations,
+      photoBytes,
+      version: 1,
+      publishedAt: "2026-10-21T12:00:00.000Z",
+      publishedBy: "Eric Rosenberg",
+      yardSpotsPublishable: true,
+    } as Parameters<typeof buildPublicCatalog>[0]);
+    const yard = (JSON.parse(shown.plantsJson) as Array<{ id: string; locations: Array<Record<string, unknown>> }>).find(
+      (plant) => plant.id === "yard-plant",
+    );
+    expect(yard?.locations).toEqual([
+      expect.objectContaining({
+        lat: 31.5,
+        lon: -110.5,
+        private_yard: true,
+      }),
+    ]);
+    expect(shown.locationCount).toBe(2);
+  });
+
+  it("BE1-17 omits the leftover approximate field", () => {
+    const release = buildPublicCatalog({
+      plants,
+      photos: [],
+      locations,
+      photoBytes,
+      version: 1,
+      publishedAt: "2026-10-21T12:00:00.000Z",
+      publishedBy: "Eric Rosenberg",
+      yardSpotsPublishable: true,
+    } as Parameters<typeof buildPublicCatalog>[0]);
+    expect(release.plantsJson).not.toContain("approximate");
+    const published = JSON.parse(release.plantsJson) as Array<{ locations: Array<Record<string, unknown>> }>;
+    for (const plant of published) {
+      for (const spot of plant.locations) {
+        expect(spot).not.toHaveProperty("approximate");
+      }
+    }
+  });
+
+  it("publishes the curator location line as note and keeps private notes and dates out", () => {
+    const release = buildPublicCatalog({
+      plants,
+      photos: [],
+      locations: [
+        location({
+          publicNote: "Quail Creek, Sahuarita AZ; average of 3 photos",
+          privateNote: "Gate code 1234",
+          speciesUnconfirmed: true,
+        }),
+        location({
+          plantId: "yard-plant",
+          lat: "31.500000",
+          lon: "-110.500000",
+          privateYard: true,
+          ownerOkAt: "2026-10-21T15:00:00.000Z",
+          ownerOkBy: "Casey Owner",
+          publicNote: "Quail Creek, Sahuarita AZ; average of 2 photos",
+          privateNote: "By the private patio",
+          speciesUnconfirmed: false,
+        }),
+      ],
+      photoBytes,
+      version: 1,
+      publishedAt: "2026-10-21T12:00:00.000Z",
+      publishedBy: "Eric Rosenberg",
+      yardSpotsPublishable: true,
+    } as Parameters<typeof buildPublicCatalog>[0]);
+    const published = JSON.parse(release.plantsJson) as Array<{
+      id: string;
+      locations: Array<Record<string, unknown>>;
+    }>;
+    const ocotillo = published.find((plant) => plant.id === "ocotillo");
+    expect(ocotillo?.locations[0]).toMatchObject({
+      note: "Quail Creek, Sahuarita AZ; average of 3 photos",
+      species_unconfirmed: true,
+    });
+    expect(release.plantsJson).not.toContain("Gate code 1234");
+    expect(release.plantsJson).not.toContain("private patio");
+    expect(release.plantsJson).not.toContain("created_at");
+    expect(release.plantsJson).not.toContain("updated_at");
+    expect(release.plantsJson).not.toContain("owner_ok");
+    expect(release.plantsJson).not.toContain("private_note");
   });
 
   it("refuses to publish a private yard until the owner has agreed", () => {
@@ -195,6 +300,7 @@ describe("buildPublicCatalog", () => {
         version: 1,
         publishedAt: "2026-10-21T12:00:00.000Z",
         publishedBy: "Eric Rosenberg",
+        yardSpotsPublishable: true,
       }),
     ).toThrow(/owner/i);
   });
