@@ -985,6 +985,155 @@ describe("catalog database", () => {
     expect(cleared.rows[0]).toEqual({ status: "pending", private_yard: false });
   });
 
+  it("BE1-27 leaves a cleared yard pending when approve-all runs in the same import", async () => {
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [
+            { id: "lantana-1", lat: 31.893794, lon: -110.942873, private_yard: true },
+          ],
+        },
+        {
+          id: "path",
+          common_name: "Path",
+          locations: [{ id: "path-1", lat: 31.4, lon: -110.4 }],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+    await client.query(
+      `update plant_locations
+       set status = 'approved', owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where id = 'lantana-1'`,
+    );
+
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [{ id: "lantana-1", lat: 31.893794, lon: -110.942873 }],
+        },
+        {
+          id: "path",
+          common_name: "Path",
+          locations: [{ id: "path-1", lat: 31.4, lon: -110.4 }],
+        },
+      ],
+      { statusWhenMissing: "pending", approveAllNonYard: true, clearYardIds: ["lantana-1"] },
+    );
+
+    const rows = await client.query<{
+      id: string;
+      status: string;
+      private_yard: boolean;
+      owner_ok_at: string | null;
+      owner_ok_by: string | null;
+    }>(
+      `select id, status, private_yard, owner_ok_at::text, owner_ok_by
+       from plant_locations order by id`,
+    );
+    expect(rows.rows).toEqual([
+      {
+        id: "lantana-1",
+        status: "pending",
+        private_yard: false,
+        owner_ok_at: null,
+        owner_ok_by: null,
+      },
+      {
+        id: "path-1",
+        status: "approved",
+        private_yard: false,
+        owner_ok_at: null,
+        owner_ok_by: null,
+      },
+    ]);
+  });
+
+  it("BE1-28 rejects a duplicate spot id and an id that already belongs to another plant", async () => {
+    await importCatalog(
+      client,
+      [
+        {
+          id: "keep",
+          common_name: "Keep",
+          summary: "Stay",
+          locations: [{ id: "keep-1", lat: 31.1, lon: -110.1 }],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+
+    await expect(
+      importCatalog(
+        client,
+        [
+          {
+            id: "keep",
+            common_name: "Keep",
+            summary: "Changed",
+            locations: [{ id: "keep-1", lat: 31.1, lon: -110.1 }],
+          },
+          {
+            id: "dup",
+            common_name: "Dup",
+            locations: [
+              { id: "shared-1", lat: 31.3, lon: -110.3 },
+              { id: "shared-1", lat: 31.4, lon: -110.4 },
+            ],
+          },
+        ],
+        { statusWhenMissing: "pending" },
+      ),
+    ).rejects.toThrow(/shared-1/);
+
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [{ id: "lantana-1", lat: 31.2, lon: -110.2 }],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+    await expect(
+      importCatalog(
+        client,
+        [
+          {
+            id: "ocotillo",
+            common_name: "Ocotillo",
+            summary: "Should roll back",
+            locations: [{ id: "lantana-1", lat: 31.9, lon: -110.9 }],
+          },
+        ],
+        { statusWhenMissing: "pending" },
+      ),
+    ).rejects.toThrow(/lantana-1/);
+
+    const plants = await client.query<{ id: string; summary: string | null }>(
+      "select id, summary from plants order by id",
+    );
+    expect(plants.rows).toEqual([
+      { id: "keep", summary: "Stay" },
+      { id: "lantana", summary: null },
+    ]);
+    const spots = await client.query<{ id: string; plant_id: string; lat: string }>(
+      "select id, plant_id, lat::text from plant_locations order by id",
+    );
+    expect(spots.rows).toEqual([
+      { id: "keep-1", plant_id: "keep", lat: "31.100000" },
+      { id: "lantana-1", plant_id: "lantana", lat: "31.200000" },
+    ]);
+  });
+
   it("BE1-25 updates a moved spot by id and sends it back to pending", async () => {
     await importCatalog(
       client,

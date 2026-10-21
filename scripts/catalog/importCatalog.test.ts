@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -249,6 +249,24 @@ describe("planCatalogImport", () => {
     expect(plan.locations.map((spot) => spot.id).sort()).toEqual([...fileIds].sort());
   });
 
+  it("BE1-28 rejects a spot id that is used more than once", () => {
+    expect(() =>
+      planCatalogImport(
+        [
+          {
+            id: "lantana",
+            common_name: "Lantana",
+            locations: [
+              { id: "lantana-1", lat: 31.2, lon: -110.2 },
+              { id: "lantana-1", lat: 31.3, lon: -110.3 },
+            ],
+          },
+        ],
+        { statusWhenMissing: "pending" },
+      ),
+    ).toThrow(/lantana-1/);
+  });
+
   it("BE1-21 rejects a spot with no id and names the plant and its position", () => {
     expect(() =>
       planCatalogImport(
@@ -399,7 +417,7 @@ describe("planCatalogImport", () => {
       clearYard: [],
     });
 
-    const source = readFileSync("scripts/catalog/import-catalog.ts", "utf8");
+    const source = readFileSync("scripts/catalog/import-catalog.mts", "utf8");
     expect(source).toContain("parseImportArgs");
     expect(source).toContain('statusWhenMissing: "pending"');
     expect(source).not.toContain('statusWhenMissing: "approved"');
@@ -442,6 +460,34 @@ describe("planCatalogImport", () => {
 });
 
 describe("import script", () => {
+  it("BE1-26 runs import-photos and the catalog scripts without a top-level await crash", () => {
+    const manifestPath = path.resolve("src/data/photoManifest.ts");
+    const before = readFileSync(manifestPath, "utf8");
+    try {
+      const photos = spawnSync("npm", ["run", "import-photos"], {
+        cwd: path.resolve(process.cwd()),
+        encoding: "utf8",
+      });
+      const photoOutput = `${photos.stdout}\n${photos.stderr}`;
+      expect(photos.status, photoOutput).toBe(0);
+      expect(photoOutput).not.toMatch(/top-level await/i);
+      expect(photos.stdout).toMatch(/Wrote \d+ photo requires/);
+
+      for (const name of ["import-catalog", "publish-catalog"]) {
+        const result = spawnSync("npm", ["run", name], {
+          cwd: path.resolve(process.cwd()),
+          encoding: "utf8",
+          env: { ...process.env, DATABASE_URL: "" },
+        });
+        const output = `${result.stdout}\n${result.stderr}`;
+        expect(output, name).not.toMatch(/top-level await/i);
+        expect(output, name).toMatch(/no database/i);
+      }
+    } finally {
+      writeFileSync(manifestPath, before);
+    }
+  });
+
   it("stops when there is no database", () => {
     const result = spawnSync("npm", ["run", "import-catalog"], {
       cwd: path.resolve(process.cwd()),
@@ -463,7 +509,7 @@ describe("import script", () => {
   });
 
   it("BE1-03 reads publish photos from assets/plants", () => {
-    const source = readFileSync("scripts/catalog/publish-catalog.ts", "utf8");
+    const source = readFileSync("scripts/catalog/publish-catalog.mts", "utf8");
     expect(source).not.toMatch(/assets\/photos/);
     expect(source).toMatch(/assets\/plants/);
     expect(existsSync("assets/plants/ocotillo_1_habit.jpg")).toBe(true);

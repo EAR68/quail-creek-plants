@@ -59,6 +59,8 @@ Approve spots by those ids, or approve every spot that is not a private yard:
 
 `npm run import-catalog -- --source /workspace/plants/plants.json --clear-yard lantana-1`
 
+`--clear-yard` clears the yard flag and `owner_ok_at` and `owner_ok_by`. The spot stays pending, including when the same command also has `--approve-all-non-yard`. Approve it in a later run. Import also stops when a spot id is listed more than once, or when that id already belongs to a different plant. Nothing from that import is kept.
+
 `--source` is the catalog file. Leave it off to use the bundled `catalog/plants.json`. A species-unconfirmed flag is saved in the `species_unconfirmed` column. The catalog's location text is saved as `public_note`. A `private_note` in the file is saved only when that private note is still empty.
 
 Running the import again will not take an approval away. It also will not undo a later choice to mark a spot pending or as a yard. It will update the words, such as a description. It will not replace a `public_note` or `private_note` that already has text. It will not delete a spot you added by hand. A spot is matched by its id. Changing its latitude or longitude updates that same row, clears `owner_ok_at` and `owner_ok_by`, and sends it back to pending, including while it was still pending. `owner_ok_at` cannot be a future time, and `owner_ok_by` cannot be blank when `owner_ok_at` is set.

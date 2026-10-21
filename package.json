@@ -54,9 +54,9 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "import-photos": "tsx scripts/import-photos.ts",
-    "import-catalog": "tsx scripts/catalog/import-catalog.ts",
-    "publish-catalog": "tsx scripts/catalog/publish-catalog.ts"
+    "import-photos": "tsx scripts/import-photos.mts",
+    "import-catalog": "tsx scripts/catalog/import-catalog.mts",
+    "publish-catalog": "tsx scripts/catalog/publish-catalog.mts"
   },
   "private": true
 }

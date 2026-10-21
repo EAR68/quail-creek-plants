@@ -341,7 +341,10 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
       }
       const clearYard = (options.clearYardIds ?? []).includes(locationId);
       if (clearYard) privateYard = false;
-      if (options.approveAllNonYard && !privateYard) {
+      if (clearYard) {
+        status = "pending";
+        statusSpecified = true;
+      } else if (options.approveAllNonYard && !privateYard) {
         status = "approved";
         statusSpecified = true;
       }
@@ -366,6 +369,17 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         speciesUnconfirmed: locationFlag === null ? plantUnconfirmed : locationFlag,
       });
     });
+  }
+
+  const seenSpotIds = new Map<string, string>();
+  for (const spot of locations) {
+    const previousPlant = seenSpotIds.get(spot.id);
+    if (previousPlant) {
+      throw new Error(
+        `Spot ${spot.id} is listed more than once, on ${previousPlant} and ${spot.plantId}.`,
+      );
+    }
+    seenSpotIds.set(spot.id, spot.plantId);
   }
 
   const knownIds = new Set(locations.map((location) => location.id).filter((id): id is string => Boolean(id)));
@@ -395,6 +409,19 @@ export async function importCatalog(
   }
   await client.query("begin");
   try {
+    if (plan.locations.length > 0) {
+      const existing = await client.query<{ id: string; plant_id: string }>(
+        "select id, plant_id from plant_locations where id = any($1::text[])",
+        [plan.locations.map((spot) => spot.id)],
+      );
+      for (const row of existing.rows) {
+        const spot = plan.locations.find((item) => item.id === row.id);
+        if (spot && spot.plantId !== row.plant_id) {
+          throw new Error(`Spot ${row.id} already belongs to ${row.plant_id}.`);
+        }
+      }
+    }
+
     for (const plant of plan.plants) {
       await client.query(
         `insert into plants (
@@ -517,9 +544,10 @@ export async function importCatalog(
            path_name_note = excluded.path_name_note,
            species_unconfirmed = excluded.species_unconfirmed,
            status = case
+             when $16::boolean then 'pending'
              when plant_locations.lat is distinct from excluded.lat
                or plant_locations.lon is distinct from excluded.lon then 'pending'
-             when plant_locations.private_yard = true and $16::boolean = false then plant_locations.status
+             when plant_locations.private_yard = true then plant_locations.status
              when plant_locations.status = 'approved' then plant_locations.status
              when $14::boolean then excluded.status
              else plant_locations.status
@@ -529,6 +557,8 @@ export async function importCatalog(
              when $15::boolean and excluded.private_yard then true
              else plant_locations.private_yard
            end,
+           owner_ok_at = case when $16::boolean then null else plant_locations.owner_ok_at end,
+           owner_ok_by = case when $16::boolean then null else plant_locations.owner_ok_by end,
            updated_at = now()`,
         [
           spot.id,

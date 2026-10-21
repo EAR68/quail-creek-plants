@@ -53,9 +53,14 @@ describe("bundled plant photos", () => {
   });
 
   it("BE1-23 strips metadata when the bundled photos are prepared", () => {
-    const script = existsSync(path.join(root, "scripts/import-photos.ts"))
-      ? readFileSync(path.join(root, "scripts/import-photos.ts"), "utf8")
-      : readFileSync(path.join(root, "scripts/import-photos.mjs"), "utf8");
+    const scriptPath = [
+      "scripts/import-photos.mts",
+      "scripts/import-photos.ts",
+      "scripts/import-photos.mjs",
+    ]
+      .map((name) => path.join(root, name))
+      .find((name) => existsSync(name));
+    const script = readFileSync(scriptPath ?? "", "utf8");
     expect(script).toContain("stripPhotoMetadata(");
   });
 });
