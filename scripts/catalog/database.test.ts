@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,10 +42,16 @@ function curatorElevenPlants() {
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const migrationPath = path.resolve(
-  here,
-  "../../supabase/migrations/20261021140000_catalog_phase1.sql",
-);
+const migrationsDir = path.resolve(here, "../../supabase/migrations");
+
+async function applyMigrations(db: { query: (sql: string) => Promise<unknown> }) {
+  const files = readdirSync(migrationsDir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  for (const file of files) {
+    await db.query(readFileSync(path.join(migrationsDir, file), "utf8"));
+  }
+}
 // Local Postgres only. The OS user needs a role that can createdb.
 // Peer auth through this socket. See supabase/README.md, "Checking this on a computer".
 const socket = "/var/run/postgresql";
@@ -72,7 +78,7 @@ beforeAll(async () => {
   execFileSync("createdb", [databaseName], { stdio: "pipe" });
   client = new pg.Client({ host: socket, database: databaseName });
   await client.connect();
-  await client.query(readFileSync(migrationPath, "utf8"));
+  await applyMigrations(client);
 }, 20000);
 
 afterAll(async () => {
@@ -453,7 +459,7 @@ describe("catalog database", () => {
         alter default privileges in schema public
           grant all on functions to anon, authenticated, service_role;
       `);
-      await probe.query(readFileSync(migrationPath, "utf8"));
+      await applyMigrations(probe);
       await probe.query(
         `insert into plants (id, common_name) values ('ocotillo', 'Ocotillo')`,
       );
@@ -498,6 +504,87 @@ describe("catalog database", () => {
     } finally {
       await probe.end();
       execFileSync("dropdb", ["--if-exists", name], { stdio: "pipe" });
+    }
+  });
+
+  it("STG-01 keeps plant timestamps and rls_auto_enable off the public roles", async () => {
+    const stagingSql = readdirSync(migrationsDir)
+      .filter((name) => name.endsWith(".sql") && name !== "20261021140000_catalog_phase1.sql")
+      .sort()
+      .map((name) => readFileSync(path.join(migrationsDir, name), "utf8"))
+      .join("\n");
+    expect(stagingSql).toMatch(
+      /revoke execute on function public\.rls_auto_enable\(\) from anon, authenticated, public/i,
+    );
+
+    const openName = `qc_stg01_open_${process.pid}`;
+    const closedName = `qc_stg01_fn_${process.pid}`;
+    for (const name of [openName, closedName]) {
+      execFileSync("dropdb", ["--if-exists", name], { stdio: "pipe" });
+      execFileSync("createdb", [name], { stdio: "pipe" });
+    }
+    const open = new pg.Client({ host: socket, database: openName });
+    const closed = new pg.Client({ host: socket, database: closedName });
+    await open.connect();
+    await closed.connect();
+    try {
+      await applyMigrations(open);
+      await open.query(`insert into plants (id, common_name) values ('ocotillo', 'Ocotillo')`);
+      const readable = await open.query("set role anon").then(() =>
+        open.query<{ id: string }>("select id from plants"),
+      );
+      expect(readable.rows).toEqual([{ id: "ocotillo" }]);
+      await open.query("reset role");
+      for (const role of ["anon", "authenticated"]) {
+        await expect(
+          open.query("set role " + role).then(() => open.query("select created_at from plants")),
+          role,
+        ).rejects.toThrow(/permission denied/i);
+        await open.query("reset role");
+        await expect(
+          open.query("set role " + role).then(() => open.query("select updated_at from plants")),
+          role,
+        ).rejects.toThrow(/permission denied/i);
+        await open.query("reset role");
+      }
+
+      await closed.query(`
+        do $$
+        begin
+          if not exists (select 1 from pg_roles where rolname = 'anon') then
+            create role anon nologin;
+          end if;
+          if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+            create role authenticated nologin;
+          end if;
+          if not exists (select 1 from pg_roles where rolname = 'service_role') then
+            create role service_role nologin bypassrls;
+          end if;
+        end
+        $$;
+        create function public.rls_auto_enable()
+        returns void
+        language sql
+        as 'select 1';
+        grant execute on function public.rls_auto_enable() to anon, authenticated, public;
+      `);
+      await applyMigrations(closed);
+      const privileges = await closed.query<{
+        anon: boolean;
+        authenticated: boolean;
+        public: boolean;
+      }>(`
+        select
+          has_function_privilege('anon', 'public.rls_auto_enable()', 'execute') as anon,
+          has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute') as authenticated,
+          has_function_privilege('public', 'public.rls_auto_enable()', 'execute') as public
+      `);
+      expect(privileges.rows[0]).toEqual({ anon: false, authenticated: false, public: false });
+    } finally {
+      await open.end();
+      await closed.end();
+      execFileSync("dropdb", ["--if-exists", openName], { stdio: "pipe" });
+      execFileSync("dropdb", ["--if-exists", closedName], { stdio: "pipe" });
     }
   });
 

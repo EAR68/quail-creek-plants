@@ -27,7 +27,9 @@ The public role cannot read a private-yard spot, and the public copy leaves thos
 
 A spot has two notes. `public_note` is the location line from the catalog, such as "Quail Creek, Sahuarita AZ; average of 3 photos". The public file publishes that line as `note`, so the plant page keeps it. `private_note` stays private. It is not written into the public file, and the public role cannot read it. Import fills a note only when that note is empty, so a line someone edited by hand is kept. The plant's own description, care notes, and the other words already in the app are still part of the public copy.
 
-`species_unconfirmed` is its own true or false column. The public file includes it, so the app can show it later. The created and updated times of a spot stay out of the public file, and the public role cannot read them.
+`species_unconfirmed` is its own true or false column. The public file includes it, so the app can show it later. The created and updated times of a spot stay out of the public file, and the public role cannot read them. The created and updated times of a plant are the same: the public role cannot read them.
+
+Supabase sometimes creates `public.rls_auto_enable()`. The later migration takes execute away from the public roles when that function is already there, and skips the revoke when it is not.
 
 The phone app does not read these lists. Later it would read only the published copy.
 
