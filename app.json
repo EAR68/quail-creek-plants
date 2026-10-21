@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quail Creek Wonder",
     "slug": "quail-creek-plants",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "quailcreekplants",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 3,
+      "versionCode": 4,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",

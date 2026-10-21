@@ -29,6 +29,7 @@ describe("app config", () => {
   it("blocks backup and the permissions the release APK does not use", () => {
     const app = JSON.parse(readFileSync(join(process.cwd(), "app.json"), "utf8")) as {
       expo: {
+        version?: string;
         android?: {
           package?: string;
           versionCode?: number;
@@ -39,8 +40,9 @@ describe("app config", () => {
       };
     };
     const android = app.expo.android;
+    expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(3);
+    expect(android?.versionCode).toBe(4);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);

@@ -16,6 +16,7 @@ import {
   separationSource,
 } from "@/components/mapPageScript";
 import { chromeKeepsCameraSource } from "@/components/mapCamera";
+import { placeAttributionSource } from "@/components/mapAttribution";
 import { labelPlaceSource } from "@/components/labelPlace";
 import { tileErrorTestSource } from "@/components/mapTiles";
 import { pinIcons } from "@/components/pinIcons";
@@ -784,6 +785,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "visibility", "none");
       }
       ${chromeKeepsCameraSource}
+      ${placeAttributionSource}
       function chromeCameraKey(value) {
         const chrome = value || {};
         return [chrome.titleTop, chrome.toolsTop, chrome.zoomTop, chrome.zoomHeight, chrome.rightInset, chrome.sheetHeight, chrome.controlsRight, chrome.browseControls].join(",");
@@ -799,12 +801,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (!cameraBeforePin && !selectedId && nextSheet > 0) rememberCamera();
         window.__chrome = chrome;
         applyFontScale();
+        placeAttribution(chrome);
         if (chromeKeepsCamera(previousChrome, chrome, didFit, !!selectedId, window.__chromeApplied)) {
           const zoomCtrl = document.querySelector(".maplibregl-ctrl-top-right");
           if (zoomCtrl) {
             if (chrome.zoomTop != null) zoomCtrl.style.top = chrome.zoomTop + "px";
             if (chrome.rightInset != null) zoomCtrl.style.right = chrome.rightInset + "px";
           }
+          cameraPadding();
           if (!selectedId && map.getSource && map.getSource("plants")) {
             cullReject = {};
             cullMiss = {};

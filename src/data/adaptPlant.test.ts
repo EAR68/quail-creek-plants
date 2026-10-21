@@ -209,6 +209,7 @@ describe("catalog adapter", () => {
       {
         latitude: 31.89,
         longitude: -110.94,
+        privateYard: false,
         note: "By the gate",
         recordedOn: "October 10, 2026",
         pathName: "Oak Hill Lane",

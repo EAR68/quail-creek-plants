@@ -204,7 +204,7 @@ export function PlantMap({
     >
       {showMessage && failed ? null : canvas}
       {fallbackMode === "inline" && tilesIncomplete && ready && !showMessage ? (
-        <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.tileBanner}>
+        <View pointerEvents="none" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.tileBanner}>
           <AppText>{TILE_BANNER}</AppText>
         </View>
       ) : null}
@@ -232,9 +232,9 @@ const styles = StyleSheet.create({
   },
   tileBanner: {
     position: "absolute",
-    left: 8,
-    right: 8,
-    bottom: 8,
+    top: 0,
+    left: 16,
+    right: 16,
     zIndex: 3,
     backgroundColor: colors.card,
     borderWidth: 2,

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, ScrollView, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import { AccessibilityInfo, ScrollView, StyleSheet, Text, View, type TextStyle } from "react-native";
+
+import { installPersistentScroll, markPersistentScroll, persistentScrollStyle } from "@/components/persistentScroll";
 
 import {
   OFFLINE_BODY,
@@ -89,6 +91,8 @@ export function OfflineMapCard({
 }) {
   const scrollRef = useRef<ScrollView>(null);
   useEffect(() => {
+    installPersistentScroll();
+    markPersistentScroll(scrollRef.current, scroll);
     if (!scroll) return;
     scrollRef.current?.flashScrollIndicators?.();
   }, [scroll]);
@@ -158,9 +162,7 @@ const styles = StyleSheet.create({
   textScroll: {
     flex: 1,
     minHeight: 0,
-    ...(Platform.OS === "web"
-      ? ({ scrollbarWidth: "thin", scrollbarColor: "#23402C #F6F0E4" } as ViewStyle)
-      : null),
+    ...(persistentScrollStyle ?? {}),
   },
   text: {
     gap: theme.space.md,

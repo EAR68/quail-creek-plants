@@ -26,6 +26,8 @@ export type PlantLocation = {
   recordedOn?: string;
   pathName?: string;
   pathNameNote?: string;
+  /** True when this spot is in a private yard. Missing means false. */
+  privateYard?: boolean;
 };
 
 export type PlantPhoto = {

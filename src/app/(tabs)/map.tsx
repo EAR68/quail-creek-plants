@@ -4,6 +4,7 @@ import Constants from "expo-constants";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { PrivateYardChip } from "@/components/PrivateYardChip";
 import { PlantDetailsButton } from "@/components/PlantDetailsButton";
 import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
@@ -23,16 +24,25 @@ import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { OFFLINE_HEADING, mapFallbackLayout } from "@/components/mapFallback";
-import { TILE_BANNER } from "@/components/mapTiles";
+import { TILE_BANNER, tileBannerLayout } from "@/components/mapTiles";
 import { offlineWhereState } from "@/components/offlineWhere";
 import type { TryAgainResult } from "@/components/mapRetry";
 import { readFontScale } from "@/components/fontScale";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
-import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
+import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
+import {
+  installPersistentScroll,
+  markPersistentScroll,
+  PERSISTENT_SCROLL_THUMB,
+  PERSISTENT_SCROLL_TRACK,
+  persistentScrollStyle,
+} from "@/components/persistentScroll";
+import { privateYardCardChip, yardNameClearance } from "@/components/privateYardChip";
+import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
 
 function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
   if (a.length !== b.length) return false;
@@ -43,7 +53,7 @@ function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
 }
 
 export default function MapScreen() {
-  const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string }>();
+  const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string; yard?: string }>();
   const savedOnly = params.saved === "1";
   const focusPlant = typeof params.plant === "string" ? params.plant : undefined;
   const fixtureParam = __DEV__ && params.fixture === "colocated";
@@ -53,7 +63,19 @@ export default function MapScreen() {
     setSawFixtureParam(true);
     setFixtureOn(true);
   }
-  const plants = bundledCatalog.listPlants();
+  const yardPreview = __DEV__ && params.yard === "1" && Boolean(focusPlant);
+  const plants = useMemo(() => {
+    const list = bundledCatalog.listPlants();
+    if (!yardPreview || !focusPlant) return list;
+    return list.map((plant) =>
+      plant.id === focusPlant
+        ? {
+            ...plant,
+            locations: plant.locations.map((spot) => ({ ...spot, privateYard: true })),
+          }
+        : plant,
+    );
+  }, [focusPlant, yardPreview]);
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
   const { location, busy, showMe } = useUserLocation();
@@ -70,6 +92,7 @@ export default function MapScreen() {
   const [mapAttempt, setMapAttempt] = useState(0);
   const [mapAvailable, setMapAvailable] = useState(true);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
+  const [bannerHeight, setBannerHeight] = useState(0);
   const [attemptPhase, setAttemptPhase] = useState<TryAgainResult>("loaded");
   const manualRetry = useTryAgain(mapAvailable ? "loaded" : attemptPhase, () => {
     setAttemptPhase("pending");
@@ -80,6 +103,12 @@ export default function MapScreen() {
   const [controlsRight, setControlsRight] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
+  const [actionsHeight, setActionsHeight] = useState<number>(theme.size.button);
+  const [scrollViewport, setScrollViewport] = useState(0);
+  const [scrollContent, setScrollContent] = useState(0);
+  const [scrollOffset, setScrollOffset] = useState(0);
+  const cardScrolls = scrollViewport > 0 && scrollContent > scrollViewport;
+  const cardScrollRef = useRef<ScrollView>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [browseHidden, setBrowseHidden] = useState(Boolean(focusPlant));
   const [browseOpacity] = useState(() => new Animated.Value(focusPlant ? 0 : 1));
@@ -96,8 +125,27 @@ export default function MapScreen() {
   const header = cardHeaderLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
   const cardCap = plantCardMaxHeight(mapHeight);
-  const scrollMax = cardCap > 0 ? plantCardScrollMax(cardCap, barHeight, theme.space.md, theme.space.sm) : 0;
-  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardCap) : cardCap;
+  const openedPlant = plants.find((plant) => plant.id === selectedId) ?? null;
+  const showYard = Boolean(openedPlant && plantShowsPrivateYard(openedPlant.locations));
+  const yardChip = showYard
+    ? privateYardCardChip({
+        fontScale,
+        viewportWidth: windowSize.width,
+        mapHeight,
+        plantName: openedPlant?.commonName ?? "",
+      })
+    : "full";
+  const nameClearance =
+    showYard && yardChip === "short"
+      ? yardNameClearance({
+          fontScale,
+          viewportWidth: windowSize.width,
+          mapHeight,
+          plantName: openedPlant?.commonName ?? "",
+        })
+      : null;
+  const cardLimit = cardCap + (nameClearance?.extra ?? 0);
+  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardLimit) : cardLimit;
   const wherePlant = plants.find((plant) => plant.id === selectedId)?.commonName ?? null;
   const whereOffline = offlineWhereState({ mapAvailable, plantName: wherePlant });
   const sheetCover = selectedId && whereOffline.showPlantCard ? measuredSheet : 0;
@@ -194,18 +242,29 @@ export default function MapScreen() {
       timers.forEach((timer) => clearTimeout(timer));
     };
   }, [browseOpacity, mapAvailable, reduceMotion, selectedId]);
+  const safeTop = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0);
   const chrome = useMemo(() => {
     const base = mapChrome(
-      Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
+      safeTop,
       androidZoomShift({
         platform: Platform.OS,
         dev: typeof __DEV__ !== "undefined" && __DEV__,
         executionEnvironment: Constants.executionEnvironment,
       }),
     );
-    const toolsTop = stackBottom > base.titleTop ? stackBottom + 8 : base.toolsTop;
+    const banner = tileBannerLayout({
+      safeTop,
+      viewportWidth: windowSize.width,
+      bannerHeight: tilesIncomplete ? bannerHeight : 0,
+      controlsTop: base.titleTop,
+      zoomTop: base.zoomTop,
+      sheetHeight: sheetCover,
+    });
+    const toolsTop = stackBottom > banner.controlsTop ? stackBottom + 8 : base.toolsTop;
     return {
       ...base,
+      titleTop: banner.controlsTop,
+      zoomTop: banner.zoomTop,
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
@@ -214,7 +273,15 @@ export default function MapScreen() {
       zoomHeight: 96,
       controlRects: selectedId ? [] : controlBoxes,
     };
-  }, [controlBoxes, controlsRight, fontScale, insets.top, selectedId, sheetCover, stackBottom]);
+  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, selectedId, sheetCover, stackBottom, tilesIncomplete, windowSize.width]);
+  const bannerFrame = tileBannerLayout({
+    safeTop,
+    viewportWidth: windowSize.width,
+    bannerHeight: tilesIncomplete ? bannerHeight : 0,
+    controlsTop: chrome.titleTop,
+    zoomTop: chrome.zoomTop,
+    sheetHeight: sheetCover,
+  });
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
     fontScale,
@@ -236,7 +303,7 @@ export default function MapScreen() {
     const drawn = filtered.flatMap((plant) =>
       plant.locations.map((spot, index) => ({
         id: plant.id,
-        name: plant.commonName,
+        name: privateYardPinName(plant.commonName, spot.privateYard),
         number: index + 1,
         latitude: spot.latitude,
         longitude: spot.longitude,
@@ -248,7 +315,7 @@ export default function MapScreen() {
       const source = drawn.length >= 3 ? drawn : plants.flatMap((plant) =>
         plant.locations.slice(0, 1).map((spot, index) => ({
           id: plant.id,
-          name: plant.commonName,
+          name: privateYardPinName(plant.commonName, spot.privateYard),
           number: index + 1,
           latitude: spot.latitude,
           longitude: spot.longitude,
@@ -263,9 +330,27 @@ export default function MapScreen() {
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
-  const selected = plants.find((plant) => plant.id === selectedId) ?? null;
+  const selected = openedPlant;
   const selectedMeters =
     selected && location ? closestMeters(location, selected.locations) : undefined;
+  const bodyScrollMax =
+    cardLimit > 0
+      ? plantCardScrollMax(
+          cardLimit,
+          showYard ? barHeight + actionsHeight : barHeight,
+          theme.space.md,
+          yardChip === "short" ? theme.space.sm * 2 : theme.space.sm,
+        )
+      : 0;
+  const thumbHeight = Math.max(24, Math.round((scrollViewport / Math.max(scrollContent, 1)) * scrollViewport));
+  const thumbRoom = Math.max(0, scrollViewport - thumbHeight);
+  const thumbTop = Math.round((scrollOffset / Math.max(1, scrollContent - scrollViewport)) * thumbRoom);
+  useEffect(() => {
+    installPersistentScroll();
+    markPersistentScroll(cardScrollRef.current, cardScrolls);
+    if (!cardScrolls) return;
+    cardScrollRef.current?.flashScrollIndicators?.();
+  }, [cardScrolls, selectedId]);
 
   function onAreaLayout(event: LayoutChangeEvent) {
     const next = Math.round(event.nativeEvent.layout.height);
@@ -576,8 +661,13 @@ export default function MapScreen() {
       {mapAvailable && tilesIncomplete ? (
         <View
           pointerEvents="none"
+          accessibilityRole="alert"
           accessibilityLiveRegion="polite"
-          style={[styles.tileBanner, { bottom: Math.max(12, sheetCover + 12) }]}
+          onLayout={(event) => {
+            const next = Math.round(event.nativeEvent.layout.height);
+            setBannerHeight((current) => (current === next ? current : next));
+          }}
+          style={[styles.tileBanner, { top: bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
         >
           <AppText kind="body" color={theme.colors.ink}>
             {TILE_BANNER}
@@ -586,75 +676,190 @@ export default function MapScreen() {
       ) : null}
       {selected && whereOffline.showPlantCard ? (
         <View
-          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap) }]}
+          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardLimit) }]}
           collapsable={false}
           needsOffscreenAlphaCompositing
           onLayout={onSheetLayout}
         >
-          <View
-            style={header.stacked ? styles.stackedName : styles.identityRow}
-            onLayout={(event) => {
-              if (header.stacked) return;
-              const next = Math.round(event.nativeEvent.layout.height);
-              setBarHeight((current) => (current === next ? current : next));
-            }}
-          >
-            {header.stacked ? null : (
-              <View
-                style={[
-                  styles.sheetThumb,
-                  { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
-                ]}
-              >
-                {selected.photos[0] ? (
-                  <PlantImage
-                    file={selected.photos[0].file}
-                    thumb
-                    width={72}
-                    height={72}
-                    label={selected.photos[0].caption}
-                  />
-                ) : null}
-              </View>
-            )}
-            {header.stacked ? null : (
-              <View style={styles.sheetCopy}>
-                <AppText kind="title3">{selected.commonName}</AppText>
-                {selected.scientificName ? (
-                  <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
-                    {shortScientificName(selected.scientificName)}
-                  </AppText>
-                ) : null}
-                <AppText kind="caption" color={theme.colors.sky}>
-                  {selectedMeters === undefined
-                    ? "📍 Turn on location to see distance"
-                    : `📍 ${distanceLabel(selectedMeters)}`}
-                  {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
-                </AppText>
-              </View>
-            )}
-            <Pressable
-              ref={closeRef}
-              accessibilityRole="button"
-              accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
-              onPress={() => setSelectedId(null)}
+          {showYard ? (
+            <View
+              style={styles.yardCloseRow}
               onLayout={(event) => {
-                if (!header.stacked) return;
                 const next = Math.round(event.nativeEvent.layout.height);
                 setBarHeight((current) => (current === next ? current : next));
               }}
-              style={[styles.cardClose, header.stacked ? styles.cardCloseFull : null]}
             >
-              <AppText kind="button" color={theme.colors.ink}>
-                ✕ Close
-              </AppText>
-            </Pressable>
-          </View>
+              {yardChip === "short" ? <PrivateYardChip text="short" compact /> : null}
+              <Pressable
+                ref={closeRef}
+                accessibilityRole="button"
+                accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
+                onPress={() => setSelectedId(null)}
+                style={[styles.cardClose, styles.yardCloseButton]}
+              >
+                <AppText kind="button" color={theme.colors.ink}>
+                  ✕ Close
+                </AppText>
+              </Pressable>
+            </View>
+          ) : (
+            <View
+              style={header.stacked ? styles.stackedName : styles.identityRow}
+              onLayout={(event) => {
+                if (header.stacked) return;
+                const next = Math.round(event.nativeEvent.layout.height);
+                setBarHeight((current) => (current === next ? current : next));
+              }}
+            >
+              {header.stacked ? null : (
+                <View
+                  style={[
+                    styles.sheetThumb,
+                    { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
+                  ]}
+                >
+                  {selected.photos[0] ? (
+                    <PlantImage
+                      file={selected.photos[0].file}
+                      thumb
+                      width={72}
+                      height={72}
+                      label={selected.photos[0].caption}
+                    />
+                  ) : null}
+                </View>
+              )}
+              {header.stacked ? null : (
+                <View style={styles.sheetCopy}>
+                  <AppText kind="title3">{selected.commonName}</AppText>
+                  {selected.scientificName ? (
+                    <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+                      {shortScientificName(selected.scientificName)}
+                    </AppText>
+                  ) : null}
+                  <AppText kind="caption" color={theme.colors.sky}>
+                    {selectedMeters === undefined
+                      ? "📍 Turn on location to see distance"
+                      : `📍 ${distanceLabel(selectedMeters)}`}
+                    {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
+                  </AppText>
+                </View>
+              )}
+              <Pressable
+                ref={closeRef}
+                accessibilityRole="button"
+                accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
+                onPress={() => setSelectedId(null)}
+                onLayout={(event) => {
+                  if (!header.stacked) return;
+                  const next = Math.round(event.nativeEvent.layout.height);
+                  setBarHeight((current) => (current === next ? current : next));
+                }}
+                style={[styles.cardClose, header.stacked ? styles.cardCloseFull : null]}
+              >
+                <AppText kind="button" color={theme.colors.ink}>
+                  ✕ Close
+                </AppText>
+              </Pressable>
+            </View>
+          )}
+          <View style={styles.cardScrollWrap}>
           <ScrollView
-            style={[styles.sheetScroll, scrollMax > 0 ? { maxHeight: scrollMax } : null]}
-            contentContainerStyle={styles.sheetScrollContent}
+            ref={cardScrollRef}
+            persistentScrollbar={cardScrolls}
+            scrollEventThrottle={16}
+            onScroll={(event) => {
+              const next = Math.round(event.nativeEvent.contentOffset.y);
+              setScrollOffset((current) => (current === next ? current : next));
+            }}
+            onLayout={(event) => {
+              const next = Math.round(event.nativeEvent.layout.height);
+              setScrollViewport((current) => (current === next ? current : next));
+            }}
+            onContentSizeChange={(_width, height) => {
+              const next = Math.round(height);
+              setScrollContent((current) => (current === next ? current : next));
+            }}
+            style={[
+              styles.sheetScroll,
+              bodyScrollMax > 0 ? { maxHeight: bodyScrollMax } : null,
+              cardScrolls ? persistentScrollStyle : null,
+            ]}
+            contentContainerStyle={[styles.sheetScrollContent, { paddingRight: CARD_SCROLL_GUTTER }]}
           >
-            {header.stacked ? (
+            {showYard ? (
+              header.stacked ? (
+                <View style={styles.stackedName}>
+                  <AppText kind="title3">{selected.commonName}</AppText>
+                  {yardChip === "full" ? <PrivateYardChip /> : null}
+                  <View style={styles.yardIdentity}>
+                    <View
+                      style={[
+                        styles.sheetThumb,
+                        { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
+                      ]}
+                    >
+                      {selected.photos[0] ? (
+                        <PlantImage
+                          file={selected.photos[0].file}
+                          thumb
+                          width={72}
+                          height={72}
+                          label={selected.photos[0].caption}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={styles.yardCopy}>
+                      {selected.scientificName ? (
+                        <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+                          {shortScientificName(selected.scientificName)}
+                        </AppText>
+                      ) : null}
+                      <AppText kind="caption" color={theme.colors.sky}>
+                        {selectedMeters === undefined
+                          ? "📍 Turn on location to see distance"
+                          : `📍 ${distanceLabel(selectedMeters)}`}
+                        {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
+                      </AppText>
+                    </View>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.yardIdentity}>
+                <View
+                  style={[
+                    styles.sheetThumb,
+                    { backgroundColor: categoryThumb[selected.category ?? ""] ?? theme.colors.sandDeep },
+                  ]}
+                >
+                  {selected.photos[0] ? (
+                    <PlantImage
+                      file={selected.photos[0].file}
+                      thumb
+                      width={72}
+                      height={72}
+                      label={selected.photos[0].caption}
+                    />
+                  ) : null}
+                </View>
+                <View style={styles.yardCopy}>
+                  <AppText kind="title3">{selected.commonName}</AppText>
+                  {yardChip === "full" ? <PrivateYardChip /> : null}
+                  {selected.scientificName ? (
+                    <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
+                      {shortScientificName(selected.scientificName)}
+                    </AppText>
+                  ) : null}
+                  <AppText kind="caption" color={theme.colors.sky}>
+                    {selectedMeters === undefined
+                      ? "📍 Turn on location to see distance"
+                      : `📍 ${distanceLabel(selectedMeters)}`}
+                    {selected.category ? ` · ${categoryChipLabel(selected.category)}` : ""}
+                  </AppText>
+                </View>
+              </View>
+              )
+            ) : header.stacked ? (
               <View style={styles.stackedName}>
                 <AppText kind="title3">{selected.commonName}</AppText>
                 {selected.scientificName ? (
@@ -699,7 +904,33 @@ export default function MapScreen() {
                 <AppText>{calloutBody(selected.caution.summary)}</AppText>
               </View>
             ) : null}
-            <View style={styles.sheetButtons}>
+            {showYard ? null : (
+              <View style={styles.sheetButtons}>
+                <View style={styles.grow}>
+                  <PlantDetailsButton id={selected.id} name={selected.commonName} />
+                </View>
+                <FavoriteButton
+                  saved={favorites.isSaved(selected.id)}
+                  plantName={selected.commonName}
+                  onPress={() => favorites.toggle(selected.id)}
+                />
+              </View>
+            )}
+          </ScrollView>
+          {cardScrolls ? (
+            <View pointerEvents="none" style={styles.cardScrollTrack}>
+              <View style={[styles.cardScrollThumb, { height: thumbHeight, top: thumbTop }]} />
+            </View>
+          ) : null}
+          </View>
+          {showYard ? (
+            <View
+              style={styles.sheetButtons}
+              onLayout={(event) => {
+                const next = Math.round(event.nativeEvent.layout.height);
+                setActionsHeight((current) => (current === next ? current : next));
+              }}
+            >
               <View style={styles.grow}>
                 <PlantDetailsButton id={selected.id} name={selected.commonName} />
               </View>
@@ -709,7 +940,7 @@ export default function MapScreen() {
                 onPress={() => favorites.toggle(selected.id)}
               />
             </View>
-          </ScrollView>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -856,6 +1087,27 @@ const styles = StyleSheet.create({
     flexGrow: 0,
     flexShrink: 1,
   },
+  cardScrollWrap: {
+    position: "relative",
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  cardScrollTrack: {
+    position: "absolute",
+    top: 2,
+    bottom: 2,
+    right: 2,
+    width: 8,
+    borderRadius: 8,
+    backgroundColor: PERSISTENT_SCROLL_TRACK,
+  },
+  cardScrollThumb: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    borderRadius: 8,
+    backgroundColor: PERSISTENT_SCROLL_THUMB,
+  },
   sheetScrollContent: {
     gap: theme.space.sm,
   },
@@ -863,6 +1115,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.space.md,
+  },
+  yardCloseRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: theme.space.sm,
+    rowGap: theme.space.sm,
+  },
+  yardCloseButton: {
+    marginLeft: "auto",
+  },
+  yardIdentity: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.space.md,
+  },
+  yardCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   stackedName: {
     alignItems: "flex-start",

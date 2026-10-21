@@ -17,6 +17,8 @@ import type { PlantView, SectionGroup } from "@/data/types";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites } from "@/state/AppState";
 import { categoryGlyph, theme } from "@/theme/theme";
+import { PrivateYardChip } from "@/components/PrivateYardChip";
+import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
 
 const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
   { group: "description", title: "Description", icon: "📖" },
@@ -28,9 +30,14 @@ const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
 ];
 
 export default function PlantDetailScreen() {
-  const params = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; yard?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const plant = id ? bundledCatalog.getPlant(id) : undefined;
+  const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
+  const loaded = id ? bundledCatalog.getPlant(id) : undefined;
+  const plant =
+    loaded && __DEV__ && yard === "1"
+      ? { ...loaded, locations: loaded.locations.map((spot) => ({ ...spot, privateYard: true })) }
+      : loaded;
 
   return (
     <Screen header={<View style={styles.headerBar}><BackBar /></View>} landmark={plant?.commonName ?? "Plant"}>
@@ -59,7 +66,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
   const pins: MapPinInput[] = plant.locations.map((spot, index) => ({
     id: plant.id,
-    name: plant.commonName,
+    name: privateYardPinName(plant.commonName, spot.privateYard),
     number: index + 1,
     latitude: spot.latitude,
     longitude: spot.longitude,
@@ -73,6 +80,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
+      {plantShowsPrivateYard(plant.locations) ? <PrivateYardChip /> : null}
       {scientific || category ? (
         <AppText kind="body" color={theme.colors.inkMuted} style={styles.italic}>
           {[scientific, category ? categoryChipLabel(category) : undefined].filter(Boolean).join(" · ")}
@@ -117,11 +125,13 @@ function PlantBody({ plant }: { plant: PlantView }) {
         ) : (
           <View style={styles.section}>
             {plant.locations.map((spot) => (
-              <AppText key={`${spot.latitude},${spot.longitude}`}>
-                {[spot.pathName, spot.note, spot.recordedOn ? `Noted ${spot.recordedOn}.` : ""]
-                  .filter(Boolean)
-                  .join(". ")}
-              </AppText>
+              <View key={`${spot.latitude},${spot.longitude}`} style={styles.section}>
+                <AppText>
+                  {[spot.pathName, spot.note, spot.recordedOn ? `Noted ${spot.recordedOn}.` : ""]
+                    .filter(Boolean)
+                    .join(". ")}
+                </AppText>
+              </View>
             ))}
             {plant.locations.some((spot) => spot.pathNameNote) ? (
               <AppText kind="caption" color={theme.colors.inkMuted}>

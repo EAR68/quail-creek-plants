@@ -194,6 +194,7 @@ function adaptLocations(value: unknown): PlantLocation[] {
     locations.push({
       latitude,
       longitude,
+      privateYard: record.private_yard === true,
       ...(note ? { note } : {}),
       ...(recordedOn ? { recordedOn } : {}),
       ...(pathName ? { pathName } : {}),
