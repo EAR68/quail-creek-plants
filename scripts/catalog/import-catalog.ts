@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { importCatalog } from "./importCatalog.ts";
+import { importCatalog, parseImportArgs } from "./importCatalog.ts";
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) {
@@ -13,11 +13,15 @@ if (!databaseUrl) {
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const catalog = JSON.parse(readFileSync(path.join(root, "catalog", "plants.json"), "utf8"));
+const args = parseImportArgs(process.argv.slice(2), path.join(root, "catalog", "plants.json"));
+const catalog = JSON.parse(readFileSync(args.source, "utf8"));
 const client = new pg.Client({ connectionString: databaseUrl });
 await client.connect();
 try {
-  const counts = await importCatalog(client, catalog, { statusWhenMissing: "approved" });
+  const counts = await importCatalog(client, catalog, {
+    statusWhenMissing: "pending",
+    approveIds: args.approve,
+  });
   console.log(
     `Imported ${counts.plants} plants, ${counts.photos} photos, and ${counts.locations} spots.`,
   );

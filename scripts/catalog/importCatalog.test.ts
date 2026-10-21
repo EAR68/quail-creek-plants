@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { planCatalogImport } from "./importCatalog";
+import { parseImportArgs, planCatalogImport } from "./importCatalog";
 import bundled from "../../catalog/plants.json";
 
 const bundledPlants = bundled as Array<Record<string, unknown>>;
@@ -134,6 +134,68 @@ describe("planCatalogImport", () => {
         { statusWhenMissing: "approved" },
       ),
     ).toThrow(/pending/);
+  });
+
+  it("imports every spot as pending unless its location id is approved", () => {
+    const plan = planCatalogImport(
+      [
+        {
+          id: "ocotillo",
+          common_name: "Ocotillo",
+          species_unconfirmed: true,
+          locations: [
+            { id: "spot-a", lat: 31.1, lon: -110.1, note: "By the path" },
+            { id: "spot-b", lat: 31.2, lon: -110.2, status: "approved" },
+          ],
+        },
+        {
+          id: "confirmed",
+          common_name: "Confirmed",
+          "species-unconfirmed": false,
+          locations: [{ id: "spot-c", lat: 31.3, lon: -110.3 }],
+        },
+      ],
+      { statusWhenMissing: "pending", approveIds: ["spot-a"] },
+    );
+
+    expect(plan.locations.map((location) => location.status)).toEqual(["approved", "pending", "pending"]);
+    expect(plan.locations[0]).toMatchObject({
+      id: "spot-a",
+      status: "approved",
+      note: "By the path Species unconfirmed.",
+    });
+    expect(plan.locations[1].note).toBe("Species unconfirmed.");
+    expect(plan.locations[2].note).toBeNull();
+    expect(plan.plants.find((plant) => plant.id === "ocotillo")?.idNotes).toBeNull();
+  });
+
+  it("reads --source and --approve, and the command leaves spots pending", () => {
+    expect(parseImportArgs([], "/repo/catalog/plants.json")).toEqual({
+      source: "/repo/catalog/plants.json",
+      approve: [],
+    });
+    expect(
+      parseImportArgs(
+        ["--source", "/workspace/plants/plants.json", "--approve", "spot-a,spot-b"],
+        "/repo/catalog/plants.json",
+      ),
+    ).toEqual({
+      source: "/workspace/plants/plants.json",
+      approve: ["spot-a", "spot-b"],
+    });
+    expect(parseImportArgs(["--approve", "spot-a", "spot-b", "--source=curator.json"], "default.json")).toEqual({
+      source: "curator.json",
+      approve: ["spot-a", "spot-b"],
+    });
+
+    const source = readFileSync("scripts/catalog/import-catalog.ts", "utf8");
+    expect(source).toContain("parseImportArgs");
+    expect(source).toContain('statusWhenMissing: "pending"');
+    expect(source).not.toContain('statusWhenMissing: "approved"');
+    const readme = readFileSync("supabase/README.md", "utf8");
+    expect(readme).toMatch(/--approve/);
+    expect(readme).toMatch(/--source/);
+    expect(readme).not.toMatch(/copies them in as \*\*approved\*\*/);
   });
 
   it("rejects a plant field the tables do not store", () => {

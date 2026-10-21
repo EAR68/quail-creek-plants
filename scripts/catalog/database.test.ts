@@ -252,6 +252,48 @@ describe("catalog database", () => {
     expect(orange?.summary).toBe("Updated summary for the test.");
   });
 
+  it("approves only the requested location ids and never downgrades an approval", async () => {
+    const catalog = [
+      {
+        id: "ocotillo",
+        common_name: "Ocotillo",
+        species_unconfirmed: true,
+        locations: [
+          { id: "spot-keep", lat: 31.1, lon: -110.1, note: "Path" },
+          { id: "spot-wait", lat: 31.2, lon: -110.2 },
+        ],
+      },
+    ];
+    await importCatalog(client, catalog, { statusWhenMissing: "pending", approveIds: ["spot-keep"] });
+    const first = await client.query<{ id: string; status: string; note: string | null }>(
+      `select id, status, note from plant_locations order by lat`,
+    );
+    expect(first.rows).toEqual([
+      { id: "spot-keep", status: "approved", note: "Path Species unconfirmed." },
+      { id: "spot-wait", status: "pending", note: "Species unconfirmed." },
+    ]);
+
+    const pendingFile = [
+      {
+        id: "ocotillo",
+        common_name: "Ocotillo",
+        species_unconfirmed: true,
+        locations: [
+          { id: "spot-keep", lat: 31.1, lon: -110.1, note: "Path", status: "pending" },
+          { id: "spot-wait", lat: 31.2, lon: -110.2, status: "pending" },
+        ],
+      },
+    ];
+    await importCatalog(client, pendingFile, { statusWhenMissing: "pending", approveIds: [] });
+    const second = await client.query<{ id: string; status: string }>(
+      `select id, status from plant_locations order by lat`,
+    );
+    expect(second.rows).toEqual([
+      { id: "spot-keep", status: "approved" },
+      { id: "spot-wait", status: "pending" },
+    ]);
+  });
+
   it("publishes a versioned public copy without private or pending coordinates", async () => {
     await importCatalog(client, bundledPlants, { statusWhenMissing: "approved" });
     await client.query(

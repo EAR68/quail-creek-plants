@@ -33,6 +33,9 @@ const PLANT_KEYS = new Set([
   "summary",
   "caution",
   "look_closer",
+  "species_unconfirmed",
+  "speciesUnconfirmed",
+  "species-unconfirmed",
 ]);
 
 const LOCATION_KEYS = new Set([
@@ -45,6 +48,10 @@ const LOCATION_KEYS = new Set([
   "pathName_note",
   "status",
   "private_yard",
+  "id",
+  "species_unconfirmed",
+  "speciesUnconfirmed",
+  "species-unconfirmed",
 ]);
 
 const PHOTO_KEYS = new Set(["file", "caption"]);
@@ -90,6 +97,7 @@ export type PhotoPlan = {
 };
 
 export type LocationPlan = {
+  id: string | null;
   plantId: string;
   lat: number;
   lon: number;
@@ -112,7 +120,47 @@ export type ImportPlan = {
 
 export type ImportOptions = {
   statusWhenMissing: "pending" | "approved";
+  /** Location ids to approve. Every other spot stays pending unless it was already approved. */
+  approveIds?: readonly string[];
 };
+
+const SPECIES_FLAG_KEYS = ["species_unconfirmed", "speciesUnconfirmed", "species-unconfirmed"] as const;
+const SPECIES_NOTE = "Species unconfirmed.";
+
+export type ImportArgs = {
+  source: string;
+  approve: string[];
+};
+
+/** `--source` defaults to the bundled catalog. `--approve` is a list of location ids. */
+export function parseImportArgs(argv: readonly string[], defaultSource: string): ImportArgs {
+  const approve: string[] = [];
+  let source = defaultSource;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--source" || arg.startsWith("--source=")) {
+      const value = arg === "--source" ? argv[++index] : arg.slice("--source=".length);
+      if (!value) throw new Error("--source needs a catalog file.");
+      source = value;
+      continue;
+    }
+    if (arg === "--approve" || arg.startsWith("--approve=")) {
+      const inline = arg === "--approve" ? "" : arg.slice("--approve=".length);
+      const values = inline ? [inline] : [];
+      if (!inline) {
+        while (argv[index + 1] && !argv[index + 1].startsWith("--")) {
+          values.push(argv[++index]);
+        }
+      }
+      const ids = values.flatMap((value) => value.split(",").map((id) => id.trim()).filter(Boolean));
+      if (!ids.length) throw new Error("--approve needs location ids.");
+      approve.push(...ids);
+      continue;
+    }
+    throw new Error(`Unknown argument "${arg}".`);
+  }
+  return { source, approve };
+}
 
 function asRecord(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -147,6 +195,23 @@ function jsonList(value: unknown, label: string): unknown[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new Error(`${label} must be a list.`);
   return value;
+}
+
+function speciesFlag(record: Record<string, unknown>): boolean | null {
+  let found: boolean | null = null;
+  for (const key of SPECIES_FLAG_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+    if (typeof record[key] !== "boolean") throw new Error("species_unconfirmed must be true or false.");
+    found = record[key];
+  }
+  return found;
+}
+
+function privateSpeciesNote(note: string | null, flagged: boolean): string | null {
+  if (!flagged) return note;
+  if (!note) return SPECIES_NOTE;
+  if (note.includes(SPECIES_NOTE)) return note;
+  return `${note} ${SPECIES_NOTE}`;
 }
 
 function coordinate(value: unknown, label: string): number {
@@ -215,19 +280,29 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
       });
     });
 
+    const plantUnconfirmed = speciesFlag(record) === true;
     const spotList = jsonList(record.locations, "locations");
     for (const spot of spotList) {
       const item = asRecord(spot, "Location");
       rejectUnknown(item, LOCATION_KEYS, "Location");
-      const statusSpecified = Object.prototype.hasOwnProperty.call(item, "status");
+      const hasStatus = Object.prototype.hasOwnProperty.call(item, "status");
       const privateYardSpecified = Object.prototype.hasOwnProperty.call(item, "private_yard");
+      const locationId = optionalText(item.id, "Location id");
 
       let status: "pending" | "approved" = options.statusWhenMissing;
-      if (statusSpecified) {
+      let statusSpecified = false;
+      if (hasStatus) {
         if (item.status !== "pending" && item.status !== "approved") {
           throw new Error('Location status must be "pending" or "approved".');
         }
-        status = item.status;
+        if (item.status === "pending") {
+          status = "pending";
+          statusSpecified = true;
+        }
+      }
+      if (locationId && options.approveIds?.includes(locationId)) {
+        status = "approved";
+        statusSpecified = true;
       }
 
       let privateYard = false;
@@ -239,12 +314,16 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
       }
 
       locations.push({
+        id: locationId,
         plantId: id,
         lat: coordinate(item.lat, "lat"),
         lon: coordinate(item.lon, "lon"),
         accuracy: optionalText(item.accuracy, "accuracy"),
         recordedOn: optionalText(item.date, "date"),
-        note: optionalText(item.note, "note"),
+        note: privateSpeciesNote(
+          optionalText(item.note, "note"),
+          plantUnconfirmed || speciesFlag(item) === true,
+        ),
         pathName: optionalText(item.pathName, "pathName"),
         pathNameNote: optionalText(item.pathName_note, "pathName_note"),
         status,
@@ -253,6 +332,11 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         privateYardSpecified,
       });
     }
+  }
+
+  const knownIds = new Set(locations.map((location) => location.id).filter((id): id is string => Boolean(id)));
+  for (const approveId of options.approveIds ?? []) {
+    if (!knownIds.has(approveId)) throw new Error(`Location "${approveId}" is not in the catalog.`);
   }
 
   return { plants, photos, locations };
@@ -367,11 +451,11 @@ export async function importCatalog(
     for (const spot of plan.locations) {
       await client.query(
         `insert into plant_locations (
-           plant_id, lat, lon, accuracy, recorded_on, note, path_name, path_name_note,
+           id, plant_id, lat, lon, accuracy, recorded_on, note, path_name, path_name_note,
            status, private_yard
          ) values (
-           $1, $2::numeric(10, 6), $3::numeric(10, 6), $4, $5, $6, $7, $8,
-           $9, $10
+           coalesce($1, gen_random_uuid()::text), $2, $3::numeric(10, 6), $4::numeric(10, 6), $5, $6, $7, $8, $9,
+           $10, $11
          )
          on conflict (plant_id, lat, lon) do update set
            accuracy = excluded.accuracy,
@@ -379,10 +463,15 @@ export async function importCatalog(
            note = excluded.note,
            path_name = excluded.path_name,
            path_name_note = excluded.path_name_note,
-           status = case when $11::boolean then excluded.status else plant_locations.status end,
-           private_yard = case when $12::boolean then excluded.private_yard else plant_locations.private_yard end,
+           status = case
+             when plant_locations.status = 'approved' then plant_locations.status
+             when $12::boolean then excluded.status
+             else plant_locations.status
+           end,
+           private_yard = case when $13::boolean then excluded.private_yard else plant_locations.private_yard end,
            updated_at = now()`,
         [
+          spot.id,
           spot.plantId,
           decimal(spot.lat),
           decimal(spot.lon),

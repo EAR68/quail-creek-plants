@@ -67,7 +67,7 @@ create table photos (
 );
 
 create table plant_locations (
-  id uuid primary key default gen_random_uuid(),
+  id text primary key default gen_random_uuid()::text,
   plant_id text not null references plants (id) on delete cascade,
   lat numeric(10, 6) not null,
   lon numeric(10, 6) not null,

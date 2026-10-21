@@ -43,9 +43,15 @@ When that person continues, set `owner_ok_at` to the current time and `owner_ok_
 
 ## What the current plants do
 
-The plants already in the app are paths and common areas that people can already see. The import copies them in as **approved**, with exact points.
+The plants already in the app are paths and common areas that people can already see. Importing a catalog leaves every spot **pending**. A spot is not approved just because the file says so.
 
-If you later mark one of those spots pending, or as a yard, running the import again will not undo that choice. It will update the words, such as a description. It will not delete a spot you added by hand. Changing the map numbers adds a new spot and leaves the old row in place.
+Approve spots by their location ids. This example approves two spots from the Curator's file:
+
+`npm run import-catalog -- --source /workspace/plants/plants.json --approve spot-a,spot-b`
+
+`--source` is the catalog file. Leave it off to use the bundled `catalog/plants.json`. If a plant is marked species-unconfirmed, that flag is saved in the private spot note. There is no column for it, and it is not part of the public copy.
+
+Running the import again will not take an approval away. It also will not undo a later choice to mark a spot pending or as a yard. It will update the words, such as a description. It will not delete a spot you added by hand. Changing the map numbers adds a new spot and leaves the old row in place.
 
 ## Making a public copy
 
