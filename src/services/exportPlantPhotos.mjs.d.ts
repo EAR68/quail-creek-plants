@@ -2,6 +2,8 @@ export const PHOTO_LONG_EDGE: number;
 
 export function plantPhotoBucketPath(plantId: string, file: string): string;
 
+export function spotStatus(spot: { status?: string }): string;
+
 export function isPublicApprovedSpot(
   spot: { status?: string; private_yard?: boolean },
   yardSpotsPublishable: boolean,

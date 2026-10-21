@@ -16,9 +16,14 @@ export function plantPhotoBucketPath(plantId, file) {
   return `${plantId}/${name}`;
 }
 
-/** A spot with no status is not approved, so its photos stay out of the public bucket. */
+/** A missing status is pending. Pending is never approved. */
+export function spotStatus(spot) {
+  return spot.status ?? "pending";
+}
+
+/** Photos ship only for an approved public spot. */
 export function isPublicApprovedSpot(spot, yardSpotsPublishable) {
-  if (spot.status !== "approved") return false;
+  if (spotStatus(spot) !== "approved") return false;
   if (spot.private_yard === true && !yardSpotsPublishable) return false;
   return true;
 }

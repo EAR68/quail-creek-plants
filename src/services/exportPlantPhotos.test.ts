@@ -11,6 +11,7 @@ import {
   exportPublicPhotos,
   isPublicApprovedSpot,
   plantPhotoBucketPath as exportedPath,
+  spotStatus,
 } from "@/services/exportPlantPhotos.mjs";
 
 async function taggedJpeg(): Promise<Buffer> {
@@ -36,8 +37,17 @@ async function taggedJpeg(): Promise<Buffer> {
 }
 
 describe("export public plant photos", () => {
-  it("P2-04 treats a missing spot status as not approved", async () => {
+  it("P2-04 treats a missing spot status as pending, never approved", async () => {
+    expect(spotStatus({})).toBe("pending");
+    expect(spotStatus({ private_yard: false })).toBe("pending");
+    expect(spotStatus({ status: "pending" })).toBe("pending");
+    expect(spotStatus({ status: "approved" })).toBe("approved");
+    const runtime = readFileSync("src/services/exportPlantPhotos.mjs", "utf8");
+    expect(runtime).toMatch(/status \?\? ["']pending["']/);
+    expect(runtime).not.toMatch(/status \?\? ["']approved["']/);
+
     expect(isPublicApprovedSpot({}, false)).toBe(false);
+    expect(isPublicApprovedSpot({ status: "pending", private_yard: false }, false)).toBe(false);
     expect(isPublicApprovedSpot({ private_yard: false }, false)).toBe(false);
     expect(isPublicApprovedSpot({ status: "", private_yard: false }, false)).toBe(false);
     expect(isPublicApprovedSpot({ status: "approved", private_yard: false }, false)).toBe(true);

@@ -3,6 +3,7 @@ export {
   exportPublicPhotos,
   isPublicApprovedSpot,
   plantPhotoBucketPath,
+  spotStatus,
   resizePublicJpeg,
   runExportPhotos,
 } from "./exportPlantPhotos.mjs";
