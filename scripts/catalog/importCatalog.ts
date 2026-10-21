@@ -487,6 +487,7 @@ export async function importCatalog(
            path_name_note = excluded.path_name_note,
            species_unconfirmed = excluded.species_unconfirmed,
            status = case
+             when plant_locations.private_yard = true and $15::boolean = false then plant_locations.status
              when plant_locations.status = 'approved' then plant_locations.status
              when $14::boolean then excluded.status
              else plant_locations.status

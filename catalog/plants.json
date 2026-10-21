@@ -53,6 +53,7 @@
     "history": "The genus name Tecoma comes from the Nahuatl (Aztec) word 'tecomaxochitl,' meaning 'tubular flower' (NC State). Orange Jubilee is a garden selection; NC State groups it under Tecoma fulva subsp. guarume, whose wild parent grows in Peru and northern Chile. No reliable source found. (on when it entered Arizona landscaping)",
     "locations": [
       {
+        "id": "tecoma-orange-jubilee-1",
         "lat": 31.893806,
         "lon": -110.942689,
         "accuracy": "photo GPS",
@@ -178,6 +179,7 @@
     "history": "The old genus name Pedilanthus comes from Greek for 'shoe flower.' Spanish names include zapato del diablo ('devil's shoe'), gallito ('little rooster') and candelilla ('little candle'). In 2003, DNA studies moved it into Euphorbia as E. lomelii, though the old name is still widely used (UA Campus Arboretum). It's native to Baja California, Gulf islands and mainland Mexico from Sonora to Colima. No reliable source found. (on its introduction to Arizona landscaping)",
     "locations": [
       {
+        "id": "slipper-plant-1",
         "lat": 31.893819,
         "lon": -110.942857,
         "accuracy": "photo GPS",
@@ -287,6 +289,7 @@
     "history": "Native to the West Indies and from Mexico into tropical America (NC State). In tropical parts of the world it has become a weedy pest. A University of Arizona weed expert judged it no threat to dry Sonoran Desert, but warned it could become a pest in wetter canyons and along streams (Garden.org quoting UA's Ed Northam). No reliable source found. (on when it was introduced to Arizona landscaping)",
     "locations": [
       {
+        "id": "lantana-1",
         "lat": 31.893794,
         "lon": -110.942873,
         "accuracy": "photo GPS",
@@ -407,6 +410,7 @@
     "history": "It's the national flower of Barbados. The genus honors Andreas Caesalpini, a 16th-century botanist, philosopher and physician, and 'pulcherrima' means 'very beautiful' (NC State). It originally comes from Mexico, Central America and the West Indies. No reliable source found. (on its introduction to Arizona landscaping)",
     "locations": [
       {
+        "id": "red-bird-of-paradise-1",
         "lat": 31.893573,
         "lon": -110.94339,
         "accuracy": "photo GPS",
@@ -528,6 +532,7 @@
     "history": "Native to central Texas and south into Coahuila, Mexico; it's planted in Arizona, not native (NC State; Wildflower Center). 'Parviflora' is Latin for 'small-flowered' (NC State). Despite its name, it isn't a true yucca (Wildflower Center). No reliable source found. (on cultural history or its introduction to Arizona landscaping)",
     "locations": [
       {
+        "id": "red-yucca-1",
         "lat": 31.892881,
         "lon": -110.942644,
         "accuracy": "photo GPS",
@@ -653,6 +658,7 @@
     "history": "The name means 'little pine' in Mexican Spanish, for the resin in its stems (Wildflower Center). Folk names include candlewood, slimwood, coachwhip, vine cactus, flaming sword and Jacob's staff (Desert Museum). The Tohono O'odham (recorded as Papago) used ocotillo in house building: as withes to bind house-dome ribs and as the base of woven house frames. They also pressed nectar from the blossoms and let it harden like rock candy as a treat. Flexible stems formed ceremonial structures representing clouds or mountains, and the thorns were used to pierce ears. The Pima made shelves from de-thorned stalks and grew it around gardens as decoration (Native American Ethnobotany Database). Arizona protects it as a salvage-restricted native plant (Ariz. Admin. Code).",
     "locations": [
       {
+        "id": "ocotillo-1",
         "lat": 31.89368,
         "lon": -110.943424,
         "accuracy": "photo GPS",
@@ -786,6 +792,7 @@
     "history": "Native across Arizona from 1,000 to 7,000 feet (UA Extension). Spanish names include toloache grande (Desert Museum). Other names include jimson weed, thorn apple, Indian apple, moon lily, moonflower, angel's trumpet and tolguacha (UA Extension). The species is named for Charles Wright (1811-1885), a botanical collector (Wildflower Center). Tohono O'odham shamans of south-central Arizona and northern Sonora sang a 'Datura Song,' first translated in 1901. It was sung for success in hunting and for sickness with vomiting and dizziness (US Forest Service, citing Frank Russell's 'The Pima Indians,' 1908). Archaeological evidence shows datura has been used in the Southwest for at least 3,000 years (US Forest Service).",
     "locations": [
       {
+        "id": "sacred-datura-1",
         "lat": 31.891514,
         "lon": -110.957778,
         "accuracy": "photo GPS",

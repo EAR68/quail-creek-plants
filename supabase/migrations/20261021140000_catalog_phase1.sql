@@ -6,7 +6,8 @@
 -- They cannot see pending spots.
 -- They cannot see a private note, owner_ok_at, owner_ok_by, or the
 -- created and updated times of a spot.
--- A private yard is a label. Its exact coordinates can be published once
+-- A private yard is a label. The public role can read its exact
+-- coordinates, and publish can write them into the public file, once
 -- it is approved and owner_ok_at is set, and only when
 -- yard_spots_publishable is true. That flag starts false.
 
@@ -107,11 +108,12 @@ set search_path = public
 as $$
 begin
   if tg_op = 'UPDATE'
-     and (new.lat is distinct from old.lat or new.lon is distinct from old.lon)
-     and old.status = 'approved' then
-    new.status := 'pending';
+     and (new.lat is distinct from old.lat or new.lon is distinct from old.lon) then
     new.owner_ok_at := null;
     new.owner_ok_by := null;
+    if old.status = 'approved' then
+      new.status := 'pending';
+    end if;
   end if;
   if new.owner_ok_at is not null and new.owner_ok_at > now() then
     raise exception 'owner_ok_at must not be in the future';
@@ -178,7 +180,7 @@ Everyone using Quail Creek Wonder will see exactly where this plant is, and that
 
 Only continue if it's your yard, or the owner said it's okay.$yard$;
 comment on column plant_locations.owner_ok_by is 'Who agreed. Never publish this, and do not grant it to the public role.';
-comment on column catalog_settings.yard_spots_publishable is 'When false, publish leaves private-yard spots out of plants.json. Leave this false until the app shows the private-yard chip.';
+comment on column catalog_settings.yard_spots_publishable is 'When false, the public role cannot read private-yard spots, and publish leaves them out of plants.json. Leave this false until the app shows the private-yard chip.';
 
 alter table plants enable row level security;
 alter table photos enable row level security;
@@ -194,9 +196,19 @@ create policy photos_public_read on photos
   for select to anon, authenticated
   using (true);
 
+create policy catalog_settings_public_flag on catalog_settings
+  for select to anon, authenticated
+  using (true);
+
 create policy locations_public_exact on plant_locations
   for select to anon, authenticated
-  using (status = 'approved');
+  using (
+    status = 'approved'
+    and (
+      private_yard = false
+      or coalesce((select yard_spots_publishable from catalog_settings), false)
+    )
+  );
 
 grant usage on schema public to anon, authenticated, service_role;
 revoke all on table plants, photos, plant_locations, catalog_releases, catalog_settings from public;
@@ -206,4 +218,5 @@ grant select (
   id, plant_id, lat, lon, accuracy, recorded_on, path_name, path_name_note,
   status, private_yard, species_unconfirmed, public_note
 ) on plant_locations to anon, authenticated;
+grant select (yard_spots_publishable) on catalog_settings to anon, authenticated;
 grant select, insert, update, delete on plants, photos, plant_locations, catalog_releases, catalog_settings to service_role;

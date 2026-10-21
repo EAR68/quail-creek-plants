@@ -209,6 +209,44 @@ describe("planCatalogImport", () => {
     expect(plan.plants.find((plant) => plant.id === "ocotillo")?.idNotes).toBeNull();
   });
 
+  it("BE1-21 writes a fixed id on every bundled spot and keeps its date", () => {
+    const file = JSON.parse(readFileSync("catalog/plants.json", "utf8")) as Array<{
+      id: string;
+      locations: Array<Record<string, unknown>>;
+    }>;
+    const fileIds: string[] = [];
+    for (const plant of file) {
+      expect(plant.locations.length).toBeGreaterThan(0);
+      for (const spot of plant.locations) {
+        expect(spot.id).toBe(`${plant.id}-1`);
+        expect(spot.date).toEqual(expect.any(String));
+        expect(String(spot.date).length).toBeGreaterThan(0);
+        fileIds.push(String(spot.id));
+      }
+    }
+    expect(new Set(fileIds).size).toBe(fileIds.length);
+
+    const plan = planCatalogImport(file, { statusWhenMissing: "pending" });
+    const moved = planCatalogImport(
+      file.map((plant) =>
+        plant.id === "lantana"
+          ? {
+              ...plant,
+              locations: [
+                { id: "lantana-extra", lat: 31.1, lon: -110.1, date: "2026-10-16" },
+                ...plant.locations,
+              ],
+            }
+          : plant,
+      ),
+      { statusWhenMissing: "pending" },
+    );
+    const lantana = moved.locations.filter((spot) => spot.plantId === "lantana");
+    expect(lantana.map((spot) => spot.id)).toEqual(["lantana-extra", "lantana-1"]);
+    expect(lantana[1]).toMatchObject({ lat: 31.893794, recordedOn: "2026-10-10" });
+    expect(plan.locations.map((spot) => spot.id).sort()).toEqual([...fileIds].sort());
+  });
+
   it("BE1-14 derives a stable spot id from the plant id and 1-based order", () => {
     const plan = planCatalogImport(
       [

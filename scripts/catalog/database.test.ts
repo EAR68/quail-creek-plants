@@ -122,10 +122,7 @@ describe("catalog database", () => {
       );
       return rows.rows;
     });
-    expect(visible).toEqual([
-      { lat: "31.500000", lon: "-110.500000" },
-      { lat: "31.893680", lon: "-110.943424" },
-    ]);
+    expect(visible).toEqual([{ lat: "31.893680", lon: "-110.943424" }]);
     await expect(
       asRole("anon", () => client.query("select owner_ok_by from plant_locations")),
     ).rejects.toThrow(/permission denied/i);
@@ -789,6 +786,141 @@ describe("catalog database", () => {
        returning status, owner_ok_by`,
     );
     expect(still.rows[0]).toEqual({ status: "approved", owner_ok_by: "Casey Owner" });
+  });
+
+  it("BE1-19 hides yard rows from anon while yard_spots_publishable is false", async () => {
+    await client.query(
+      `insert into plants (id, common_name) values ('ocotillo', 'Ocotillo'), ('yard', 'Yard')`,
+    );
+    await client.query(
+      `insert into plant_locations (plant_id, lat, lon, status, private_yard)
+       values ('ocotillo', 31.893680, -110.943424, 'approved', false)`,
+    );
+    await client.query(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by)
+       values (
+         'yard', 31.500000, -110.500000, 'approved', true,
+         '2026-10-21T15:00:00Z', 'Casey Owner'
+       )`,
+    );
+
+    const hidden = await asRole("anon", () =>
+      client.query<{ private_yard: boolean }>(
+        "select private_yard from plant_locations order by lat",
+      ),
+    );
+    expect(hidden.rows).toEqual([{ private_yard: false }]);
+
+    await client.query("update catalog_settings set yard_spots_publishable = true");
+    const shown = await asRole("anon", () =>
+      client.query<{ private_yard: boolean }>(
+        "select private_yard from plant_locations order by private_yard",
+      ),
+    );
+    expect(shown.rows).toEqual([{ private_yard: false }, { private_yard: true }]);
+  });
+
+  it("BE1-20 does not approve a spot the database already marks as a private yard", async () => {
+    await importCatalog(
+      client,
+      [
+        {
+          id: "yard",
+          common_name: "Yard",
+          locations: [{ id: "yard-1", lat: 31.2, lon: -110.2, private_yard: true }],
+        },
+        {
+          id: "path",
+          common_name: "Path",
+          locations: [{ id: "path-1", lat: 31.4, lon: -110.4 }],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+    await client.query(
+      `update plant_locations
+       set owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where id = 'yard-1'`,
+    );
+
+    await importCatalog(
+      client,
+      [
+        {
+          id: "yard",
+          common_name: "Yard",
+          locations: [{ id: "yard-1", lat: 31.2, lon: -110.2, note: "Still the patio" }],
+        },
+        {
+          id: "path",
+          common_name: "Path",
+          locations: [{ id: "path-1", lat: 31.4, lon: -110.4, note: "By the path" }],
+        },
+      ],
+      { statusWhenMissing: "pending", approveAllNonYard: true },
+    );
+
+    const rows = await client.query<{ id: string; status: string; private_yard: boolean }>(
+      "select id, status, private_yard from plant_locations order by id",
+    );
+    expect(rows.rows).toEqual([
+      { id: "path-1", status: "approved", private_yard: false },
+      { id: "yard-1", status: "pending", private_yard: true },
+    ]);
+  });
+
+  it("BE1-21 keeps a fixed spot id when a new spot is inserted ahead of it", async () => {
+    const east = {
+      id: "lantana-east",
+      lat: 31.2,
+      lon: -110.2,
+      date: "2026-10-10",
+      note: "East of the path",
+    };
+    await importCatalog(
+      client,
+      [{ id: "lantana", common_name: "Lantana", locations: [east] }],
+      { statusWhenMissing: "pending" },
+    );
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [
+            { id: "lantana-west", lat: 31.1, lon: -110.1, date: "2026-10-11", note: "West of the path" },
+            east,
+          ],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+
+    const rows = await client.query<{ id: string; lat: string; recorded_on: string }>(
+      "select id, lat::text, recorded_on::text from plant_locations order by id",
+    );
+    expect(rows.rows).toEqual([
+      { id: "lantana-east", lat: "31.200000", recorded_on: "2026-10-10" },
+      { id: "lantana-west", lat: "31.100000", recorded_on: "2026-10-11" },
+    ]);
+  });
+
+  it("BE1-22 clears owner OK when a pending spot's coordinates change", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
+    await client.query(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by)
+       values ('yard', 31.2, -110.2, 'pending', true, '2020-01-01T00:00:00Z', 'Casey Owner')`,
+    );
+    const moved = await client.query<{ status: string; owner_ok_at: string | null; owner_ok_by: string | null }>(
+      `update plant_locations
+       set lon = -110.21, owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where plant_id = 'yard'
+       returning status, owner_ok_at::text, owner_ok_by`,
+    );
+    expect(moved.rows[0]).toEqual({ status: "pending", owner_ok_at: null, owner_ok_by: null });
   });
 
   it("keeps private notes and spot dates off the public role", async () => {
