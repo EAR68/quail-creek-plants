@@ -39,9 +39,9 @@ describe("private yard label", () => {
 
     const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
     const detail = readFileSync("src/app/plant/[id].tsx", "utf8");
-    expect(map).toContain("PRIVATE_YARD_LABEL");
+    expect(map).toContain("PrivateYardChip");
     expect(map).toContain("privateYardPinName");
-    expect(detail).toContain("PRIVATE_YARD_LABEL");
+    expect(detail).toContain("PrivateYardChip");
     expect(detail).toContain("privateYardPinName");
   });
 });

@@ -17,7 +17,8 @@ import type { PlantView, SectionGroup } from "@/data/types";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites } from "@/state/AppState";
 import { categoryGlyph, theme } from "@/theme/theme";
-import { PRIVATE_YARD_LABEL, privateYardPinName } from "@/data/yardExactSpotCopy";
+import { PrivateYardChip } from "@/components/PrivateYardChip";
+import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
 
 const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
   { group: "description", title: "Description", icon: "📖" },
@@ -74,6 +75,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
+      {plantShowsPrivateYard(plant.locations) ? <PrivateYardChip /> : null}
       {scientific || category ? (
         <AppText kind="body" color={theme.colors.inkMuted} style={styles.italic}>
           {[scientific, category ? categoryChipLabel(category) : undefined].filter(Boolean).join(" · ")}
@@ -124,7 +126,6 @@ function PlantBody({ plant }: { plant: PlantView }) {
                     .filter(Boolean)
                     .join(". ")}
                 </AppText>
-                {spot.privateYard ? <AppText kind="body">{PRIVATE_YARD_LABEL}</AppText> : null}
               </View>
             ))}
             {plant.locations.some((spot) => spot.pathNameNote) ? (
