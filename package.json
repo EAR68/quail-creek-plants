@@ -35,9 +35,11 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "@types/pg": "^8.23.1",
     "@types/react": "~19.2.4",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~57.0.2",
+    "pg": "^8.23.1",
     "playwright-core": "^1.64.1",
     "sharp": "^0.35.5",
     "typescript": "~6.0.3",
@@ -51,7 +53,9 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "import-photos": "node scripts/import-photos.mjs"
+    "import-photos": "node scripts/import-photos.mjs",
+    "import-catalog": "node scripts/catalog/import-catalog.ts",
+    "publish-catalog": "node scripts/catalog/publish-catalog.ts"
   },
   "private": true
 }

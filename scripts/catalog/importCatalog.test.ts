@@ -1,0 +1,166 @@
+import { spawnSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+import path from "node:path";
+import { planCatalogImport } from "./importCatalog";
+import bundled from "../../catalog/plants.json";
+
+const bundledPlants = bundled as Array<Record<string, unknown>>;
+
+describe("planCatalogImport", () => {
+  it("copies the bundled catalog into plants, photos, and exact spots", () => {
+    const plan = planCatalogImport(bundledPlants, { statusWhenMissing: "approved" });
+
+    expect(plan.plants).toHaveLength(7);
+    expect(plan.photos).toHaveLength(22);
+    expect(plan.locations).toHaveLength(7);
+    expect(plan.plants.map((plant) => plant.id).sort()).toEqual([
+      "lantana",
+      "ocotillo",
+      "red-bird-of-paradise",
+      "red-yucca",
+      "sacred-datura",
+      "slipper-plant",
+      "tecoma-orange-jubilee",
+    ]);
+
+    const jubilee = plan.plants.find((plant) => plant.id === "tecoma-orange-jubilee");
+    expect(jubilee?.commonName).toBe("Orange Jubilee (Orange Bells)");
+    expect(jubilee?.dailyFacts?.length).toBeGreaterThan(0);
+    expect(jubilee?.lookCloser?.length).toBeGreaterThan(0);
+
+    const spot = plan.locations.find((location) => location.plantId === "tecoma-orange-jubilee");
+    expect(spot).toMatchObject({
+      lat: 31.893806,
+      lon: -110.942689,
+      status: "approved",
+      statusSpecified: false,
+      privateYard: false,
+      privateYardSpecified: false,
+      privateDisplay: null,
+      privateDisplaySpecified: false,
+      blurredLat: null,
+      blurredLon: null,
+      blurredSpecified: false,
+      pathName: "North Oak Hill Lane",
+    });
+    expect(plan.locations.every((location) => location.blurredLat === null)).toBe(true);
+    expect(plan.locations.every((location) => location.privateYard === false)).toBe(true);
+  });
+
+  it("keeps an explicit pending yard spot pending and does not invent a blur", () => {
+    const plan = planCatalogImport(
+      [
+        {
+          id: "yard-plant",
+          common_name: "Yard Plant",
+          locations: [
+            {
+              lat: 31.2,
+              lon: -110.2,
+              status: "pending",
+              private_yard: true,
+              private_display: "blur",
+              note: "By the patio",
+            },
+          ],
+        },
+      ],
+      { statusWhenMissing: "approved" },
+    );
+
+    expect(plan.locations[0]).toMatchObject({
+      status: "pending",
+      statusSpecified: true,
+      privateYard: true,
+      privateYardSpecified: true,
+      privateDisplay: "blur",
+      privateDisplaySpecified: true,
+      blurredLat: null,
+      blurredSpecified: false,
+      note: "By the patio",
+    });
+  });
+
+  it("can leave a new draft import pending when the file has no status", () => {
+    const plan = planCatalogImport(
+      [
+        {
+          id: "draft",
+          common_name: "Draft",
+          locations: [{ lat: 31.25, lon: -110.25 }],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+
+    expect(plan.locations[0]).toMatchObject({
+      status: "pending",
+      statusSpecified: false,
+      privateYard: false,
+    });
+  });
+
+  it("passes stored blurred coordinates through unchanged", () => {
+    const source = [
+      {
+        id: "kept",
+        common_name: "Kept",
+        locations: [
+          {
+            lat: 31.2,
+            lon: -110.2,
+            private_yard: true,
+            private_display: "blur",
+            blurred_lat: 31.21,
+            blurred_lon: -110.21,
+          },
+        ],
+      },
+    ];
+    const first = planCatalogImport(source, { statusWhenMissing: "approved" });
+    const second = planCatalogImport(source, { statusWhenMissing: "approved" });
+    expect(first.locations[0]).toMatchObject({
+      blurredLat: 31.21,
+      blurredLon: -110.21,
+      blurredSpecified: true,
+    });
+    expect(second.locations[0].blurredLat).toBe(first.locations[0].blurredLat);
+    expect(second.locations[0].blurredLon).toBe(first.locations[0].blurredLon);
+  });
+
+  it("rejects a location status the database does not allow", () => {
+    expect(() =>
+      planCatalogImport(
+        [
+          {
+            id: "bad",
+            common_name: "Bad",
+            locations: [{ lat: 1, lon: 2, status: "draft" }],
+          },
+        ],
+        { statusWhenMissing: "approved" },
+      ),
+    ).toThrow(/pending/);
+  });
+
+  it("rejects a plant field the tables do not store", () => {
+    expect(() =>
+      planCatalogImport(
+        [{ id: "odd", common_name: "Odd", surprise: true }],
+        { statusWhenMissing: "approved" },
+      ),
+    ).toThrow(/surprise/);
+  });
+});
+
+describe("import script", () => {
+  it("stops when there is no database", () => {
+    const result = spawnSync(process.execPath, ["scripts/catalog/import-catalog.ts"], {
+      cwd: path.resolve(process.cwd()),
+      env: { ...process.env, DATABASE_URL: "" },
+      encoding: "utf8",
+    });
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/no database/i);
+  });
+});

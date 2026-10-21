@@ -61,6 +61,12 @@ The plant list is a file named `catalog/plants.json`. The rules for each field a
 
 After you change the file, run `npm run import-photos` if there are new pictures, then start the app again.
 
+## A later online list
+
+The phone app still uses the plant list saved inside it. Nothing has been put online, and no account has been created.
+
+There is a private copy of that list prepared for later, described in plain words in `supabase/README.md`. Pending spots and exact private-yard locations stay out of any public file. The app does not read it yet.
+
 ## Checks
 
 These commands are for someone comfortable with the computer:
@@ -71,4 +77,4 @@ npm run typecheck
 npm run lint
 ```
 
-`npm test` checks that the plant list is read correctly and that search can handle a typo.
+`npm test` checks that the plant list is read correctly, that search can handle a typo, and that pending spots and exact private-yard locations stay out of a public catalog copy. That last check uses a database on the same computer. It does not contact the internet.
