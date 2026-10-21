@@ -30,9 +30,14 @@ const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
 ];
 
 export default function PlantDetailScreen() {
-  const params = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; yard?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const plant = id ? bundledCatalog.getPlant(id) : undefined;
+  const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
+  const loaded = id ? bundledCatalog.getPlant(id) : undefined;
+  const plant =
+    loaded && __DEV__ && yard === "1"
+      ? { ...loaded, locations: loaded.locations.map((spot) => ({ ...spot, privateYard: true })) }
+      : loaded;
 
   return (
     <Screen header={<View style={styles.headerBar}><BackBar /></View>} landmark={plant?.commonName ?? "Plant"}>

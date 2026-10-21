@@ -34,8 +34,15 @@ import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
-import { privateYardChipType } from "@/components/privateYardChip";
-import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
+import {
+  installPersistentScroll,
+  markPersistentScroll,
+  PERSISTENT_SCROLL_THUMB,
+  PERSISTENT_SCROLL_TRACK,
+  persistentScrollStyle,
+} from "@/components/persistentScroll";
+import { privateYardCardChip, privateYardChipBlockHeight } from "@/components/privateYardChip";
+import { PRIVATE_YARD_SHORT_LABEL, plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
 
 function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
   if (a.length !== b.length) return false;
@@ -97,6 +104,11 @@ export default function MapScreen() {
   const [sheetHeight, setSheetHeight] = useState(0);
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
   const [actionsHeight, setActionsHeight] = useState<number>(theme.size.button);
+  const [scrollViewport, setScrollViewport] = useState(0);
+  const [scrollContent, setScrollContent] = useState(0);
+  const [scrollOffset, setScrollOffset] = useState(0);
+  const cardScrolls = scrollViewport > 0 && scrollContent > scrollViewport;
+  const cardScrollRef = useRef<ScrollView>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [browseHidden, setBrowseHidden] = useState(Boolean(focusPlant));
   const [browseOpacity] = useState(() => new Animated.Value(focusPlant ? 0 : 1));
@@ -302,18 +314,36 @@ export default function MapScreen() {
   const selectedMeters =
     selected && location ? closestMeters(location, selected.locations) : undefined;
   const showYard = Boolean(selected && plantShowsPrivateYard(selected.locations));
-  // Large text makes the name and the action row fill a half-height card.
-  // Keep one line of the yard chip above those buttons.
-  const yardPeek = showYard && header.stacked ? privateYardChipType(fontScale).lineHeight + 16 : 0;
+  const yardChip = showYard
+    ? privateYardCardChip({
+        fontScale,
+        viewportWidth: windowSize.width,
+        mapHeight,
+        plantName: selected?.commonName ?? "",
+      })
+    : "full";
+  const pinnedChip =
+    yardChip === "short"
+      ? privateYardChipBlockHeight(PRIVATE_YARD_SHORT_LABEL, fontScale, Math.max(48, windowSize.width - theme.space.md * 2))
+      : 0;
   const bodyScrollMax =
     cardCap > 0
       ? plantCardScrollMax(
-          cardCap + yardPeek,
-          showYard ? barHeight + actionsHeight : barHeight,
+          cardCap,
+          (showYard ? barHeight + actionsHeight : barHeight) + pinnedChip,
           theme.space.md,
-          theme.space.sm,
+          yardChip === "short" ? theme.space.sm * 3 : theme.space.sm,
         )
       : 0;
+  const thumbHeight = Math.max(24, Math.round((scrollViewport / Math.max(scrollContent, 1)) * scrollViewport));
+  const thumbRoom = Math.max(0, scrollViewport - thumbHeight);
+  const thumbTop = Math.round((scrollOffset / Math.max(1, scrollContent - scrollViewport)) * thumbRoom);
+  useEffect(() => {
+    installPersistentScroll();
+    markPersistentScroll(cardScrollRef.current, cardScrolls);
+    if (!cardScrolls) return;
+    cardScrollRef.current?.flashScrollIndicators?.();
+  }, [cardScrolls, selectedId]);
 
   function onAreaLayout(event: LayoutChangeEvent) {
     const next = Math.round(event.nativeEvent.layout.height);
@@ -639,7 +669,7 @@ export default function MapScreen() {
       ) : null}
       {selected && whereOffline.showPlantCard ? (
         <View
-          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap + yardPeek) }]}
+          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap) }]}
           collapsable={false}
           needsOffscreenAlphaCompositing
           onLayout={onSheetLayout}
@@ -725,15 +755,35 @@ export default function MapScreen() {
               </Pressable>
             </View>
           )}
+          <View style={styles.cardScrollWrap}>
           <ScrollView
-            style={[styles.sheetScroll, bodyScrollMax > 0 ? { maxHeight: bodyScrollMax } : null]}
+            ref={cardScrollRef}
+            persistentScrollbar={cardScrolls}
+            scrollEventThrottle={16}
+            onScroll={(event) => {
+              const next = Math.round(event.nativeEvent.contentOffset.y);
+              setScrollOffset((current) => (current === next ? current : next));
+            }}
+            onLayout={(event) => {
+              const next = Math.round(event.nativeEvent.layout.height);
+              setScrollViewport((current) => (current === next ? current : next));
+            }}
+            onContentSizeChange={(_width, height) => {
+              const next = Math.round(height);
+              setScrollContent((current) => (current === next ? current : next));
+            }}
+            style={[
+              styles.sheetScroll,
+              bodyScrollMax > 0 ? { maxHeight: bodyScrollMax } : null,
+              cardScrolls ? persistentScrollStyle : null,
+            ]}
             contentContainerStyle={styles.sheetScrollContent}
           >
             {showYard ? (
               header.stacked ? (
                 <View style={styles.stackedName}>
                   <AppText kind="title3">{selected.commonName}</AppText>
-                  <PrivateYardChip />
+                  {yardChip === "full" ? <PrivateYardChip /> : null}
                   <View style={styles.yardIdentity}>
                     <View
                       style={[
@@ -786,7 +836,7 @@ export default function MapScreen() {
                 </View>
                 <View style={styles.yardCopy}>
                   <AppText kind="title3">{selected.commonName}</AppText>
-                  <PrivateYardChip />
+                  {yardChip === "full" ? <PrivateYardChip /> : null}
                   {selected.scientificName ? (
                     <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
                       {shortScientificName(selected.scientificName)}
@@ -859,6 +909,13 @@ export default function MapScreen() {
               </View>
             )}
           </ScrollView>
+          {cardScrolls ? (
+            <View pointerEvents="none" style={styles.cardScrollTrack}>
+              <View style={[styles.cardScrollThumb, { height: thumbHeight, top: thumbTop }]} />
+            </View>
+          ) : null}
+          </View>
+          {showYard && yardChip === "short" ? <PrivateYardChip text="short" /> : null}
           {showYard ? (
             <View
               style={styles.sheetButtons}
@@ -1022,6 +1079,27 @@ const styles = StyleSheet.create({
   sheetScroll: {
     flexGrow: 0,
     flexShrink: 1,
+  },
+  cardScrollWrap: {
+    position: "relative",
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  cardScrollTrack: {
+    position: "absolute",
+    top: 2,
+    bottom: 2,
+    right: 2,
+    width: 8,
+    borderRadius: 8,
+    backgroundColor: PERSISTENT_SCROLL_TRACK,
+  },
+  cardScrollThumb: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    borderRadius: 8,
+    backgroundColor: PERSISTENT_SCROLL_THUMB,
   },
   sheetScrollContent: {
     gap: theme.space.sm,

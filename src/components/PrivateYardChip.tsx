@@ -2,17 +2,21 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { readFontScale } from "@/components/fontScale";
 import { privateYardChipBox, privateYardChipType } from "@/components/privateYardChip";
-import { PRIVATE_YARD_LABEL } from "@/data/yardExactSpotCopy";
+import { PRIVATE_YARD_LABEL, PRIVATE_YARD_SHORT_LABEL } from "@/data/yardExactSpotCopy";
 import { theme } from "@/theme/theme";
 
-/** Sand chip with a terracotta border. The words are the shared yard label. */
-export function PrivateYardChip() {
+/** Sand chip with a terracotta border. The accessible name is always the full sentence. */
+export function PrivateYardChip({ text = "full" }: { text?: "full" | "short" }) {
   const scale = Platform.OS === "web" ? readFontScale() : 1;
   const type = privateYardChipType(scale);
+  const visible = text === "short" ? PRIVATE_YARD_SHORT_LABEL : PRIVATE_YARD_LABEL;
   return (
     <View style={styles.chip}>
-      <Text style={[styles.label, { fontSize: type.fontSize, lineHeight: type.lineHeight }]}>
-        {PRIVATE_YARD_LABEL}
+      <Text
+        accessibilityLabel={PRIVATE_YARD_LABEL}
+        style={[styles.label, { fontSize: type.fontSize, lineHeight: type.lineHeight }]}
+      >
+        {visible}
       </Text>
     </View>
   );

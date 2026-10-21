@@ -9,6 +9,8 @@ export const YARD_EXACT_SPOT_PARAGRAPHS = [
 export const YARD_EXACT_SPOT_BODY = YARD_EXACT_SPOT_PARAGRAPHS.join("\n\n");
 
 export const PRIVATE_YARD_LABEL = "🏡 Private yard · Please view from the path";
+/** Map card uses this when the full sentence will not fit above the buttons. */
+export const PRIVATE_YARD_SHORT_LABEL = "🏡 Private yard";
 
 /** The pin name keeps the plant name, and adds the yard label on its own line. */
 export function privateYardPinName(name: string, privateYard: boolean | undefined): string {
