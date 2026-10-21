@@ -8,6 +8,8 @@ export const CARD_THUMB = 72;
 /** Horizontal padding of the card, and the gap between the photo, the name, and Close. */
 export const CARD_PAD = 12;
 export const CARD_GAP = 12;
+/** Room between card text and the persistent scrollbar. */
+export const CARD_SCROLL_GUTTER = 12;
 /**
  * "✕ Close" at 20px semibold, the button type size.
  * Measured the same way as the map tool labels, then scaled with the phone text.

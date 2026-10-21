@@ -7,6 +7,7 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
+  useWindowDimensions,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -15,16 +16,25 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import { runOnJS, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { OFFLINE_TEXT_BREAK } from "@/components/mapFallback";
 import { acceptPhotoIndex, photoIndexFromScroll } from "@/components/photoPager";
+import { readFontScale } from "@/components/fontScale";
 import {
   photoOpenLabel,
   shouldOpenPhotoOnRelease,
   touchPoint,
   viewerAnnouncement,
+  viewerBarLayout,
   viewerCanPage,
   viewerCounterLabel,
   viewerScrollAnimated,
   viewerShowsStepButtons,
+  VIEWER_STEP_BORDER,
+  VIEWER_STEP_MIN,
+  VIEWER_STEP_RADIUS,
+  ZOOM_DISABLED_HINT,
+  zoomArrangement,
+  zoomLabelColor,
 } from "@/components/photoViewer";
 import { PlantImage } from "@/components/PlantImage";
 import { AppButton, AppText } from "@/components/ui";
@@ -392,6 +402,17 @@ function FullSizeViewer({
 
   const paging = viewerCanPage(scale);
   const showSteps = viewerShowsStepButtons(photos.length);
+  const windowWidth = useWindowDimensions().width;
+  const fontScale = readFontScale();
+  const barLayout = viewerBarLayout(windowWidth, fontScale);
+  const zoomLayout = zoomArrangement(windowWidth, fontScale);
+  const counter = (
+    <View style={styles.viewerCounter}>
+      <AppText kind="button" color={theme.colors.onColor} accessibilityLabel={viewerAnnouncement(index, photos.length)}>
+        {viewerCounterLabel(index, photos.length)}
+      </AppText>
+    </View>
+  );
   const pager = (
         <View
           style={styles.viewerFrame}
@@ -482,41 +503,60 @@ function FullSizeViewer({
           </Pressable>
         </View>
         {paging ? pager : <GestureDetector gesture={pinch}>{pager}</GestureDetector>}
-        <View style={styles.viewerControls}>
-          <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
-          <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
-          <ZoomButton label="Fit" disabled={scale <= 1.05} onPress={() => applyScale(1)} />
+        <View style={zoomLayout === "row" ? styles.viewerControls : styles.viewerControlsStack}>
+          {zoomLayout === "pair" ? (
+            <View style={styles.zoomPair}>
+              <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
+              <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+            </View>
+          ) : zoomLayout === "row" ? (
+            <>
+              <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
+              <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+            </>
+          ) : (
+            <>
+              <ZoomButton label="Zoom in" fill={false} disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
+              <ZoomButton label="Zoom out" fill={false} disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+            </>
+          )}
+          <ZoomButton label="Fit" fill={zoomLayout === "row"} disabled={scale <= 1.05} onPress={() => applyScale(1)} />
         </View>
-        <View style={[styles.viewerBar, { paddingBottom: Math.max(insets.bottom, theme.space.md) }]}>
-          {showSteps ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Previous photo"
-              accessibilityState={{ disabled: index === 0 || !paging }}
-              disabled={index === 0 || !paging}
-              onPress={() => pageTo(indexRef.current - 1)}
-              style={styles.viewerStep}
-            >
-              <AppText kind="button" color={index === 0 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Previous</AppText>
-            </Pressable>
-          ) : null}
-          <View style={styles.viewerStep}>
-            <AppText kind="button" color={theme.colors.onColor} accessibilityLabel={viewerAnnouncement(index, photos.length)}>
-              {viewerCounterLabel(index, photos.length)}
-            </AppText>
+        <View
+          style={[
+            styles.viewerBar,
+            barLayout.counterAbove ? styles.viewerBarStacked : null,
+            { paddingBottom: Math.max(insets.bottom, theme.space.md) },
+          ]}
+        >
+          {barLayout.counterAbove ? counter : null}
+          <View style={[styles.viewerSteps, barLayout.stacked ? styles.viewerStepsStacked : null]}>
+            {showSteps ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous photo"
+                accessibilityState={{ disabled: index === 0 || !paging }}
+                disabled={index === 0 || !paging}
+                onPress={() => pageTo(indexRef.current - 1)}
+                style={styles.viewerStep}
+              >
+                <AppText kind="button" color={index === 0 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Previous</AppText>
+              </Pressable>
+            ) : null}
+            {barLayout.counterAbove ? null : counter}
+            {showSteps ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next photo"
+                accessibilityState={{ disabled: index >= photos.length - 1 || !paging }}
+                disabled={index >= photos.length - 1 || !paging}
+                onPress={() => pageTo(indexRef.current + 1)}
+                style={styles.viewerStep}
+              >
+                <AppText kind="button" color={index >= photos.length - 1 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Next</AppText>
+              </Pressable>
+            ) : null}
           </View>
-          {showSteps ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Next photo"
-              accessibilityState={{ disabled: index >= photos.length - 1 || !paging }}
-              disabled={index >= photos.length - 1 || !paging}
-              onPress={() => pageTo(indexRef.current + 1)}
-              style={styles.viewerStep}
-            >
-              <AppText kind="button" color={index >= photos.length - 1 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Next</AppText>
-            </Pressable>
-          ) : null}
           <AppText accessibilityLiveRegion="polite" style={styles.viewerLive}>
             {viewerAnnouncement(index, photos.length)}
           </AppText>
@@ -530,25 +570,29 @@ function ZoomButton({
   label,
   disabled,
   onPress,
+  fill = true,
 }: {
   label: string;
   disabled?: boolean;
   onPress: () => void;
+  fill?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
+      accessibilityHint={disabled ? ZOOM_DISABLED_HINT : undefined}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.zoomButton,
+        fill ? styles.zoomShare : styles.zoomFull,
         disabled ? styles.zoomOff : styles.zoomOn,
         pressed && !disabled && styles.pressed,
       ]}
     >
-      <AppText kind="button" color={disabled ? theme.colors.ink : theme.colors.saguaro}>
+      <AppText kind="button" color={zoomLabelColor(!!disabled)} style={styles.zoomLabel}>
         {label}
       </AppText>
     </Pressable>
@@ -629,6 +673,16 @@ const styles = StyleSheet.create({
     paddingTop: theme.space.md,
     paddingBottom: theme.space.sm,
   },
+  viewerControlsStack: {
+    gap: theme.space.sm,
+    paddingHorizontal: 20,
+    paddingTop: theme.space.md,
+    paddingBottom: theme.space.sm,
+  },
+  zoomPair: {
+    flexDirection: "row",
+    gap: theme.space.sm,
+  },
   viewerPager: {
     flex: 1,
   },
@@ -638,15 +692,40 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: theme.space.sm,
     backgroundColor: theme.colors.ink,
-    paddingHorizontal: theme.space.md,
+    paddingHorizontal: theme.space.sm,
     paddingTop: theme.space.md,
   },
+  viewerBarStacked: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
+  viewerSteps: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: theme.space.sm,
+    flexGrow: 1,
+  },
+  viewerStepsStacked: {
+    flexDirection: "column",
+  },
   viewerStep: {
-    minHeight: 56,
-    minWidth: 56,
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: VIEWER_STEP_MIN,
+    minWidth: VIEWER_STEP_MIN,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: theme.space.md,
+    paddingHorizontal: theme.space.sm,
+    borderWidth: VIEWER_STEP_BORDER,
+    borderColor: theme.colors.onColor,
+    borderRadius: VIEWER_STEP_RADIUS,
+  },
+  viewerCounter: {
+    minHeight: VIEWER_STEP_MIN,
+    minWidth: VIEWER_STEP_MIN,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.sm,
   },
   viewerLive: {
     position: "absolute",
@@ -655,13 +734,24 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   zoomButton: {
-    flex: 1,
     minHeight: theme.size.minTap,
     paddingHorizontal: 20,
     borderRadius: theme.radius.md,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
+  },
+  zoomShare: {
+    flexGrow: 1,
+    flexBasis: 0,
+  },
+  zoomFull: {
+    alignSelf: "stretch",
+  },
+  zoomLabel: {
+    flexShrink: 0,
+    textAlign: "center",
+    ...OFFLINE_TEXT_BREAK,
   },
   zoomOn: {
     backgroundColor: theme.colors.surface,

@@ -2,8 +2,16 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { privateYardCardChip, privateYardChipBox, privateYardChipType } from "@/components/privateYardChip";
+import { CARD_SCROLL_GUTTER } from "@/components/plantCard";
+import {
+  privateYardCardChip,
+  privateYardChipBox,
+  privateYardChipType,
+  shortYardCloseLayout,
+  yardNameClearance,
+} from "@/components/privateYardChip";
 import { PRIVATE_YARD_LABEL, PRIVATE_YARD_SHORT_LABEL } from "@/data/yardExactSpotCopy";
+import { theme } from "@/theme/theme";
 
 const phone = {
   viewportWidth: 390,
@@ -52,6 +60,51 @@ describe("private yard card chip", () => {
     expect(map).toContain("<PrivateYardChip");
     expect(detail).toContain("<PrivateYardChip />");
     expect(detail).not.toContain('text="short"');
+  });
+
+  it("moves the short chip into the Close row and keeps the plant name fully in view", () => {
+    const phone = shortYardCloseLayout(390, 2);
+    expect(phone.chipWidth + theme.space.sm + phone.closeWidth).toBeGreaterThan(phone.inner);
+    expect(phone.wrapped).toBe(true);
+    const wide = shortYardCloseLayout(900, 1);
+    expect(wide.chipWidth + theme.space.sm + wide.closeWidth).toBeLessThanOrEqual(wide.inner);
+    expect(wide.wrapped).toBe(false);
+
+    const clipped = yardNameClearance({
+      fontScale: 2,
+      viewportWidth: 390,
+      mapHeight: 772,
+      plantName: "Orange Jubilee (Orange Bells)",
+    });
+    expect(clipped.extra).toBeGreaterThan(0);
+    expect(clipped.scrollRoom).toBeGreaterThanOrEqual(clipped.nameHeight);
+
+    const roomy = yardNameClearance({
+      fontScale: 2,
+      viewportWidth: 390,
+      mapHeight: 2000,
+      plantName: "Oak",
+    });
+    expect(roomy.extra).toBe(0);
+    expect(roomy.scrollRoom).toBeGreaterThanOrEqual(roomy.nameHeight);
+
+    const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    const closeAt = map.indexOf("yardCloseRow");
+    const shortAt = map.indexOf('text="short"');
+    const scrollAt = map.indexOf("sheetScroll");
+    expect(closeAt).toBeGreaterThan(-1);
+    expect(shortAt).toBeGreaterThan(closeAt);
+    expect(shortAt).toBeLessThan(scrollAt);
+    expect(map).toContain("yardNameClearance");
+    expect(map).toContain('text="short" compact');
+    const fullChip = map.indexOf('yardChip === "full" ? <PrivateYardChip />');
+    expect(fullChip).toBeGreaterThan(scrollAt);
+  });
+
+  it("keeps card text clear of the persistent scrollbar", () => {
+    expect(CARD_SCROLL_GUTTER).toBe(12);
+    const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(map).toContain("paddingRight: CARD_SCROLL_GUTTER");
   });
 
   it("keeps a persistent scrollbar on the card when the body is taller than the space", () => {

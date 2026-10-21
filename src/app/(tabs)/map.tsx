@@ -29,7 +29,7 @@ import { offlineWhereState } from "@/components/offlineWhere";
 import type { TryAgainResult } from "@/components/mapRetry";
 import { readFontScale } from "@/components/fontScale";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
-import { PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
+import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -41,8 +41,8 @@ import {
   PERSISTENT_SCROLL_TRACK,
   persistentScrollStyle,
 } from "@/components/persistentScroll";
-import { privateYardCardChip, privateYardChipBlockHeight } from "@/components/privateYardChip";
-import { PRIVATE_YARD_SHORT_LABEL, plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
+import { privateYardCardChip, yardNameClearance } from "@/components/privateYardChip";
+import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
 
 function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
   if (a.length !== b.length) return false;
@@ -125,7 +125,27 @@ export default function MapScreen() {
   const header = cardHeaderLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
   const cardCap = plantCardMaxHeight(mapHeight);
-  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardCap) : cardCap;
+  const openedPlant = plants.find((plant) => plant.id === selectedId) ?? null;
+  const showYard = Boolean(openedPlant && plantShowsPrivateYard(openedPlant.locations));
+  const yardChip = showYard
+    ? privateYardCardChip({
+        fontScale,
+        viewportWidth: windowSize.width,
+        mapHeight,
+        plantName: openedPlant?.commonName ?? "",
+      })
+    : "full";
+  const nameClearance =
+    showYard && yardChip === "short"
+      ? yardNameClearance({
+          fontScale,
+          viewportWidth: windowSize.width,
+          mapHeight,
+          plantName: openedPlant?.commonName ?? "",
+        })
+      : null;
+  const cardLimit = cardCap + (nameClearance?.extra ?? 0);
+  const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardLimit) : cardLimit;
   const wherePlant = plants.find((plant) => plant.id === selectedId)?.commonName ?? null;
   const whereOffline = offlineWhereState({ mapAvailable, plantName: wherePlant });
   const sheetCover = selectedId && whereOffline.showPlantCard ? measuredSheet : 0;
@@ -310,29 +330,16 @@ export default function MapScreen() {
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
-  const selected = plants.find((plant) => plant.id === selectedId) ?? null;
+  const selected = openedPlant;
   const selectedMeters =
     selected && location ? closestMeters(location, selected.locations) : undefined;
-  const showYard = Boolean(selected && plantShowsPrivateYard(selected.locations));
-  const yardChip = showYard
-    ? privateYardCardChip({
-        fontScale,
-        viewportWidth: windowSize.width,
-        mapHeight,
-        plantName: selected?.commonName ?? "",
-      })
-    : "full";
-  const pinnedChip =
-    yardChip === "short"
-      ? privateYardChipBlockHeight(PRIVATE_YARD_SHORT_LABEL, fontScale, Math.max(48, windowSize.width - theme.space.md * 2))
-      : 0;
   const bodyScrollMax =
-    cardCap > 0
+    cardLimit > 0
       ? plantCardScrollMax(
-          cardCap,
-          (showYard ? barHeight + actionsHeight : barHeight) + pinnedChip,
+          cardLimit,
+          showYard ? barHeight + actionsHeight : barHeight,
           theme.space.md,
-          yardChip === "short" ? theme.space.sm * 3 : theme.space.sm,
+          yardChip === "short" ? theme.space.sm * 2 : theme.space.sm,
         )
       : 0;
   const thumbHeight = Math.max(24, Math.round((scrollViewport / Math.max(scrollContent, 1)) * scrollViewport));
@@ -669,7 +676,7 @@ export default function MapScreen() {
       ) : null}
       {selected && whereOffline.showPlantCard ? (
         <View
-          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardCap) }]}
+          style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardLimit) }]}
           collapsable={false}
           needsOffscreenAlphaCompositing
           onLayout={onSheetLayout}
@@ -682,12 +689,13 @@ export default function MapScreen() {
                 setBarHeight((current) => (current === next ? current : next));
               }}
             >
+              {yardChip === "short" ? <PrivateYardChip text="short" compact /> : null}
               <Pressable
                 ref={closeRef}
                 accessibilityRole="button"
                 accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
                 onPress={() => setSelectedId(null)}
-                style={styles.cardClose}
+                style={[styles.cardClose, styles.yardCloseButton]}
               >
                 <AppText kind="button" color={theme.colors.ink}>
                   ✕ Close
@@ -777,7 +785,7 @@ export default function MapScreen() {
               bodyScrollMax > 0 ? { maxHeight: bodyScrollMax } : null,
               cardScrolls ? persistentScrollStyle : null,
             ]}
-            contentContainerStyle={styles.sheetScrollContent}
+            contentContainerStyle={[styles.sheetScrollContent, { paddingRight: CARD_SCROLL_GUTTER }]}
           >
             {showYard ? (
               header.stacked ? (
@@ -915,7 +923,6 @@ export default function MapScreen() {
             </View>
           ) : null}
           </View>
-          {showYard && yardChip === "short" ? <PrivateYardChip text="short" /> : null}
           {showYard ? (
             <View
               style={styles.sheetButtons}
@@ -1111,7 +1118,13 @@ const styles = StyleSheet.create({
   },
   yardCloseRow: {
     flexDirection: "row",
-    justifyContent: "flex-end",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: theme.space.sm,
+    rowGap: theme.space.sm,
+  },
+  yardCloseButton: {
+    marginLeft: "auto",
   },
   yardIdentity: {
     flexDirection: "row",

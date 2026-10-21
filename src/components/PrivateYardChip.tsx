@@ -6,12 +6,12 @@ import { PRIVATE_YARD_LABEL, PRIVATE_YARD_SHORT_LABEL } from "@/data/yardExactSp
 import { theme } from "@/theme/theme";
 
 /** Sand chip with a terracotta border. The accessible name is always the full sentence. */
-export function PrivateYardChip({ text = "full" }: { text?: "full" | "short" }) {
+export function PrivateYardChip({ text = "full", compact = false }: { text?: "full" | "short"; compact?: boolean }) {
   const scale = Platform.OS === "web" ? readFontScale() : 1;
   const type = privateYardChipType(scale);
   const visible = text === "short" ? PRIVATE_YARD_SHORT_LABEL : PRIVATE_YARD_LABEL;
   return (
-    <View style={styles.chip}>
+    <View style={[styles.chip, compact ? styles.compact : null]}>
       <Text
         accessibilityLabel={PRIVATE_YARD_LABEL}
         style={[styles.label, { fontSize: type.fontSize, lineHeight: type.lineHeight }]}
@@ -38,5 +38,11 @@ const styles = StyleSheet.create({
   label: {
     color: theme.colors.ink,
     fontWeight: privateYardChipType(1).fontWeight,
+  },
+  compact: {
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    marginVertical: 0,
+    flexShrink: 0,
   },
 });

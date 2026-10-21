@@ -8,10 +8,18 @@ import {
   photoOpenLabel,
   shouldOpenPhotoOnRelease,
   viewerAnnouncement,
+  viewerBarLayout,
   viewerCanPage,
   viewerCounterLabel,
   viewerScrollAnimated,
   viewerShowsStepButtons,
+  VIEWER_STEP_BORDER,
+  VIEWER_STEP_MIN,
+  VIEWER_STEP_RADIUS,
+  ZOOM_DISABLED_HINT,
+  zoomArrangement,
+  zoomLabelColor,
+  zoomLabelFits,
 } from "@/components/photoViewer";
 
 const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
@@ -58,8 +66,57 @@ describe("full-size photo paging", () => {
     expect(gallery).toContain(">Next<");
     expect(gallery).toContain("Close full size photo");
     expect(gallery).toContain("backgroundColor: theme.colors.ink");
-    expect(gallery).toContain("minHeight: 56");
-    expect(gallery).toContain("minWidth: 56");
+    expect(gallery).toContain("minHeight: VIEWER_STEP_MIN");
+    expect(gallery).toContain("minWidth: VIEWER_STEP_MIN");
     expect(theme.colors.ink).toBe("#1F1A17");
+  });
+
+  it("gives Previous and Next equal bordered buttons and lifts the counter at 1.5x", () => {
+    expect(VIEWER_STEP_BORDER).toBe(2);
+    expect(VIEWER_STEP_RADIUS).toBe(12);
+    expect(VIEWER_STEP_MIN).toBe(56);
+    expect(viewerBarLayout(390, 1).counterAbove).toBe(false);
+    expect(viewerBarLayout(390, 1).stacked).toBe(false);
+    const large = viewerBarLayout(390, 1.5);
+    const huge = viewerBarLayout(390, 2);
+    expect(large.counterAbove).toBe(true);
+    expect(huge.counterAbove).toBe(true);
+    expect(large.stacked).toBe(false);
+    expect(huge.stacked).toBe(false);
+    expect(large.buttonWidth).toBeGreaterThanOrEqual(large.labelWidth);
+    expect(huge.buttonWidth).toBeGreaterThanOrEqual(huge.labelWidth);
+    expect(large.buttonWidth).toBe(huge.buttonWidth);
+
+    expect(gallery).toContain("viewerBarLayout");
+    expect(gallery).toContain("borderColor: theme.colors.onColor");
+    expect(gallery).toContain("borderWidth: VIEWER_STEP_BORDER");
+    expect(gallery).toContain("borderRadius: VIEWER_STEP_RADIUS");
+    expect(gallery).toContain("minHeight: VIEWER_STEP_MIN");
+    expect(gallery).toContain("flexGrow: 1");
+    expect(gallery).toContain("flexBasis: 0");
+  });
+
+  it("pairs Zoom in and Zoom out at 1.5x and stacks them when a word would not fit", () => {
+    expect(zoomArrangement(390, 1)).toBe("row");
+    expect(zoomArrangement(390, 1.5)).toBe("pair");
+    expect(zoomArrangement(390, 2)).toBe("stack");
+    expect(zoomArrangement(1200, 2)).toBe("pair");
+    for (const scale of [1, 1.5, 2]) {
+      expect(zoomLabelFits(390, scale, "Zoom in")).toBe(true);
+      expect(zoomLabelFits(390, scale, "Zoom out")).toBe(true);
+      expect(zoomLabelFits(390, scale, "Fit")).toBe(true);
+    }
+    expect(gallery).toContain("zoomArrangement");
+    expect(gallery).toContain("OFFLINE_TEXT_BREAK");
+  });
+
+  it("marks a disabled zoom button unavailable and draws its label at 60% ink", () => {
+    expect(ZOOM_DISABLED_HINT).toBe("Not available");
+    expect(zoomLabelColor(true)).toBe("rgba(31, 26, 23, 0.6)");
+    expect(zoomLabelColor(false)).toBe(theme.colors.saguaro);
+    expect(gallery).toContain("ZOOM_DISABLED_HINT");
+    expect(gallery).toContain("zoomLabelColor");
+    expect(gallery).toContain("accessibilityHint={disabled ? ZOOM_DISABLED_HINT : undefined}");
+    expect(gallery).toContain("accessibilityState={{ disabled: !!disabled }}");
   });
 });
