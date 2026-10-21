@@ -33,6 +33,11 @@ import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
+import {
+  PRIVATE_YARD_LABEL,
+  plantShowsPrivateYard,
+  privateYardPinName,
+} from "@/data/yardExactSpotCopy";
 
 function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
   if (a.length !== b.length) return false;
@@ -43,7 +48,7 @@ function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
 }
 
 export default function MapScreen() {
-  const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string }>();
+  const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string; yard?: string }>();
   const savedOnly = params.saved === "1";
   const focusPlant = typeof params.plant === "string" ? params.plant : undefined;
   const fixtureParam = __DEV__ && params.fixture === "colocated";
@@ -53,7 +58,19 @@ export default function MapScreen() {
     setSawFixtureParam(true);
     setFixtureOn(true);
   }
-  const plants = bundledCatalog.listPlants();
+  const yardPreview = __DEV__ && params.yard === "1" && Boolean(focusPlant);
+  const plants = useMemo(() => {
+    const list = bundledCatalog.listPlants();
+    if (!yardPreview || !focusPlant) return list;
+    return list.map((plant) =>
+      plant.id === focusPlant
+        ? {
+            ...plant,
+            locations: plant.locations.map((spot) => ({ ...spot, privateYard: true })),
+          }
+        : plant,
+    );
+  }, [focusPlant, yardPreview]);
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
   const { location, busy, showMe } = useUserLocation();
@@ -256,7 +273,7 @@ export default function MapScreen() {
     const drawn = filtered.flatMap((plant) =>
       plant.locations.map((spot, index) => ({
         id: plant.id,
-        name: plant.commonName,
+        name: privateYardPinName(plant.commonName, spot.privateYard),
         number: index + 1,
         latitude: spot.latitude,
         longitude: spot.longitude,
@@ -268,7 +285,7 @@ export default function MapScreen() {
       const source = drawn.length >= 3 ? drawn : plants.flatMap((plant) =>
         plant.locations.slice(0, 1).map((spot, index) => ({
           id: plant.id,
-          name: plant.commonName,
+          name: privateYardPinName(plant.commonName, spot.privateYard),
           number: index + 1,
           latitude: spot.latitude,
           longitude: spot.longitude,
@@ -645,6 +662,9 @@ export default function MapScreen() {
             {header.stacked ? null : (
               <View style={styles.sheetCopy}>
                 <AppText kind="title3">{selected.commonName}</AppText>
+                {plantShowsPrivateYard(selected.locations) ? (
+                  <AppText kind="body">{PRIVATE_YARD_LABEL}</AppText>
+                ) : null}
                 {selected.scientificName ? (
                   <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
                     {shortScientificName(selected.scientificName)}
@@ -682,6 +702,9 @@ export default function MapScreen() {
             {header.stacked ? (
               <View style={styles.stackedName}>
                 <AppText kind="title3">{selected.commonName}</AppText>
+                {plantShowsPrivateYard(selected.locations) ? (
+                  <AppText kind="body">{PRIVATE_YARD_LABEL}</AppText>
+                ) : null}
                 {selected.scientificName ? (
                   <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
                     {shortScientificName(selected.scientificName)}

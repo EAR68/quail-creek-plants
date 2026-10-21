@@ -17,6 +17,7 @@ import type { PlantView, SectionGroup } from "@/data/types";
 import { bundledCatalog } from "@/services/catalogSource";
 import { useFavorites } from "@/state/AppState";
 import { categoryGlyph, theme } from "@/theme/theme";
+import { PRIVATE_YARD_LABEL, privateYardPinName } from "@/data/yardExactSpotCopy";
 
 const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
   { group: "description", title: "Description", icon: "📖" },
@@ -59,7 +60,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
   const pins: MapPinInput[] = plant.locations.map((spot, index) => ({
     id: plant.id,
-    name: plant.commonName,
+    name: privateYardPinName(plant.commonName, spot.privateYard),
     number: index + 1,
     latitude: spot.latitude,
     longitude: spot.longitude,
@@ -117,11 +118,14 @@ function PlantBody({ plant }: { plant: PlantView }) {
         ) : (
           <View style={styles.section}>
             {plant.locations.map((spot) => (
-              <AppText key={`${spot.latitude},${spot.longitude}`}>
-                {[spot.pathName, spot.note, spot.recordedOn ? `Noted ${spot.recordedOn}.` : ""]
-                  .filter(Boolean)
-                  .join(". ")}
-              </AppText>
+              <View key={`${spot.latitude},${spot.longitude}`} style={styles.section}>
+                <AppText>
+                  {[spot.pathName, spot.note, spot.recordedOn ? `Noted ${spot.recordedOn}.` : ""]
+                    .filter(Boolean)
+                    .join(". ")}
+                </AppText>
+                {spot.privateYard ? <AppText kind="body">{PRIVATE_YARD_LABEL}</AppText> : null}
+              </View>
             ))}
             {plant.locations.some((spot) => spot.pathNameNote) ? (
               <AppText kind="caption" color={theme.colors.inkMuted}>
