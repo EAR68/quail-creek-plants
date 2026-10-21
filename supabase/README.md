@@ -24,7 +24,7 @@ Two kinds of spots stay off the public copy:
 - **Pending.** A spot that still needs your check. It is not published. A brand-new spot added in the database starts as pending.
 - **A private yard.** You mark the spot as a yard, then choose **blur** or **hide**. Blur replaces the exact point with a nearby approximate point. Hide leaves the spot out completely. If you mark a yard and do not choose, it is hidden. That is the safer choice.
 
-The approximate point is picked **once** and saved. Hiding the spot and showing it again uses that same point. It does not jump to a new place. The point sits somewhere from **50 to 100 meters** away from the real plant. 100 meters is the farthest it goes, until you choose a different farthest distance. A point closer than 50 meters is refused. If you move the exact spot, a new approximate point is picked for the new place. The exact yard point is never written into the public file.
+The approximate point is picked **once** and saved. Hiding the spot and showing it again uses that same point. It does not jump to a new place. The point sits somewhere from **50 to 100 meters** away from the real plant. 100 meters is the farthest it goes, until you choose a different farthest distance. A point closer than 50 meters is refused. A point you supply that is farther than 100 meters is refused, and the distance that was measured is saved with the spot. If you move the exact spot, a new approximate point is picked for the new place. The exact yard point is never written into the public file.
 
 The public role in the database cannot read pending spots, and it cannot read a private-yard row at all. The phone app does not read these lists. Later it would read only the published copy.
 
@@ -42,7 +42,7 @@ Publish reads the private lists and writes a numbered folder:
 - `manifest.json` is a short table of contents: the version, the date, who published, and a fingerprint for the list and each photo.
 - `photos/` holds the pictures for that version.
 
-Path and common-area spots stay exact. Pending spots are left out. A blurred yard shows the saved approximate point and says it is approximate. A hidden yard is left out.
+Path and common-area spots stay exact. Pending spots are left out. A blurred yard shows the saved approximate point and says it is approximate, within 100 meters. The public file does not include how far that point was moved. A hidden yard is left out.
 
 The phone app does not show that a pin is approximate yet. That is Phase 2. Until then, a blurred yard would look like an exact pin on the map, so do not publish yard spots for people to use in the app.
 
@@ -58,16 +58,25 @@ You do not create an account. You do not install a database. You do not run a co
 
 The tests connect through the local socket `/var/run/postgresql` as the person who is logged in. That login needs a database role that can create databases. The tests run `createdb` and `dropdb` themselves, make a temporary database, and delete it when they finish.
 
-On Ubuntu, a helper can set that up once:
+On Ubuntu, `apt install postgresql` installs that release's default PostgreSQL. On Ubuntu 22.04 the default is version 14. Start the installed version, or install the `postgresql-16` package when you want version 16.
 
 ```bash
 sudo apt install postgresql
-sudo pg_ctlcluster 16 main start
+pg_lsclusters
+sudo pg_ctlcluster "$(pg_lsclusters --no-header | awk 'NR==1 {print $1}')" main start
 sudo -u postgres createuser -s "$USER"
 sudo -u postgres createdb "$USER"
 ```
 
-Then, in this project:
+`pg_lsclusters` prints the installed version in the first column. Use that number with `pg_ctlcluster`. To install version 16 by name:
+
+```bash
+sudo apt install postgresql-16
+```
+
+Then start that installed version the same way.
+
+In this project:
 
 ```bash
 npm test

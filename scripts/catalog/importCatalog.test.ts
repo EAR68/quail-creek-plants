@@ -190,4 +190,11 @@ describe("import script", () => {
     expect(readme).toMatch(/Phase 2/);
     expect(readme).toMatch(/approximate/i);
   });
+
+  it("BE1-11 tells readers to use the installed Postgres version", () => {
+    const readme = readFileSync("supabase/README.md", "utf8");
+    expect(readme).not.toMatch(/pg_ctlcluster 16/);
+    expect(readme).toMatch(/postgresql-16/);
+    expect(readme).toMatch(/installed version/i);
+  });
 });

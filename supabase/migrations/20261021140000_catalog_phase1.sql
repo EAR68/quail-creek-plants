@@ -96,9 +96,14 @@ begin
   end if;
 
   if new.private_display = 'blur' and new.blurred_lat is not null then
-    if catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon) < min_m then
+    placed_m := catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon);
+    if placed_m < min_m then
       raise exception 'The blurred point must be at least % meters from the exact spot', to_char(min_m, 'FM999990');
     end if;
+    if placed_m > max_m then
+      raise exception 'The blurred point must be at most % meters from the exact spot', to_char(max_m, 'FM999990');
+    end if;
+    new.blur_radius_m := placed_m;
     return new;
   end if;
 

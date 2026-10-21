@@ -172,7 +172,7 @@ describe("buildPublicCatalog", () => {
         lat: 31.5008,
         lon: -110.5002,
         approximate: true,
-        accuracy: "Approximate, about 100 meters",
+        accuracy: "Approximate, within 100 meters",
       },
     ]);
     expect(release.plantsJson).not.toContain("31.111111");
@@ -185,6 +185,50 @@ describe("buildPublicCatalog", () => {
     expect(release.plantsJson).not.toContain("private patio");
     expect(release.plantsJson).not.toContain("Pending Lane");
     expect(release.plantsJson).not.toContain("Hidden Lane");
+  });
+
+  it("BE1-09 publishes a fixed accuracy phrase and never the blur radius", () => {
+    const release = buildPublicCatalog({
+      plants,
+      photos: [],
+      locations: [
+        location({
+          plantId: "yard-plant",
+          lat: "31.400000",
+          lon: "-110.400000",
+          privateYard: true,
+          privateDisplay: "blur",
+          blurredLat: "31.400800",
+          blurredLon: "-110.400200",
+          blurRadiusM: "67",
+          accuracy: null,
+          recordedOn: null,
+          note: null,
+          pathName: null,
+          pathNameNote: null,
+        }),
+      ],
+      photoBytes,
+      version: 1,
+      publishedAt: "2026-10-21T12:00:00.000Z",
+      publishedBy: "Eric Rosenberg",
+    });
+    const published = JSON.parse(release.plantsJson) as Array<{
+      id: string;
+      locations: Array<Record<string, unknown>>;
+    }>;
+    const yard = published.find((plant) => plant.id === "yard-plant");
+    expect(yard?.locations).toEqual([
+      {
+        lat: 31.4008,
+        lon: -110.4002,
+        approximate: true,
+        accuracy: "Approximate, within 100 meters",
+      },
+    ]);
+    expect(release.plantsJson).not.toContain("67");
+    expect(release.plantsJson).not.toMatch(/about \d+/);
+    expect(release.plantsJson).not.toContain("blur_radius");
   });
 
   it("uses the stored blurred point on every publish", () => {

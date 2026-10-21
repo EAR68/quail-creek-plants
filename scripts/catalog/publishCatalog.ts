@@ -89,12 +89,11 @@ function publicSpot(location: StoredLocation): Record<string, unknown> {
       `Plant ${location.plantId} is blurred but has no stored blurred point. Publish will not invent one.`,
     );
   }
-  const radius = location.blurRadiusM === null ? NaN : Number(location.blurRadiusM);
   return {
     lat: coordinate(location.blurredLat),
     lon: coordinate(location.blurredLon),
     approximate: true,
-    accuracy: Number.isFinite(radius) ? `Approximate, about ${radius} meters` : "Approximate",
+    accuracy: "Approximate, within 100 meters",
   };
 }
 

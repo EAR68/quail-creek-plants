@@ -161,10 +161,10 @@ describe("catalog database", () => {
     const kept = await client.query<{ blurred_lat: string; private_display: string }>(
       `insert into plant_locations
          (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
-       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.210000, -110.210000)
+       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.200674, -110.200000)
        returning blurred_lat::text, private_display`,
     );
-    expect(kept.rows[0]).toEqual({ blurred_lat: "31.210000", private_display: "blur" });
+    expect(kept.rows[0]).toEqual({ blurred_lat: "31.200674", private_display: "blur" });
 
     const hidden = await client.query<{ private_display: string; blurred_lat: string | null }>(
       `insert into plant_locations (plant_id, lat, lon, status, private_yard)
@@ -314,7 +314,7 @@ describe("catalog database", () => {
           lat: Number(privateSpot.rows[0].blurred_lat),
           lon: Number(privateSpot.rows[0].blurred_lon),
           approximate: true,
-          accuracy: `Approximate, about ${Number(privateSpot.rows[0].blur_radius_m)} meters`,
+          accuracy: "Approximate, within 100 meters",
         },
       ]);
       expect(again.locations).toEqual(datura.locations);
@@ -493,6 +493,35 @@ describe("catalog database", () => {
     );
     expect(distance).toBeGreaterThanOrEqual(49);
     expect(distance).toBeLessThanOrEqual(101);
+  });
+
+  it("BE1-10 rejects a supplied blur farther than 100 meters and stores the measured distance", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
+    await expect(
+      client.query(
+        `insert into plant_locations
+           (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
+         values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.245000, -110.200000)`,
+      ),
+    ).rejects.toThrow(/100 meters/);
+
+    const kept = await client.query<{
+      blurred_lat: string;
+      blurred_lon: string;
+      blur_radius_m: string;
+    }>(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
+       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.200674, -110.200000)
+       returning blurred_lat::text, blurred_lon::text, blur_radius_m::text`,
+    );
+    const measured = metersBetween(31.2, -110.2, 31.200674, -110.2);
+    expect(kept.rows[0].blurred_lat).toBe("31.200674");
+    expect(kept.rows[0].blurred_lon).toBe("-110.200000");
+    expect(kept.rows[0].blur_radius_m).not.toBeNull();
+    expect(Number(kept.rows[0].blur_radius_m)).toBeCloseTo(measured, 1);
+    expect(Number(kept.rows[0].blur_radius_m)).toBeGreaterThan(50);
+    expect(Number(kept.rows[0].blur_radius_m)).toBeLessThanOrEqual(100);
   });
 
   it("BE1-06 rejects a blurred point closer than 50 meters", async () => {
