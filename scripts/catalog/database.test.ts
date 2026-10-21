@@ -14,7 +14,7 @@ import {
 import { importCatalog } from "./importCatalog";
 import { publishCatalog } from "./publishCatalog";
 
-/** Same shape as the Curator's file: 11 plants, 13 spots, no location ids. */
+/** Same shape as the Curator's file: 11 plants and 13 spots, each with its own id. */
 function curatorElevenPlants() {
   const counts: Array<[string, number]> = [
     ["tecoma-orange-jubilee", 1],
@@ -33,6 +33,7 @@ function curatorElevenPlants() {
     id,
     common_name: id,
     locations: Array.from({ length: spots }, (_, spotIndex) => ({
+      id: `${id}-${spotIndex + 1}`,
       lat: 31 + plantIndex / 100,
       lon: -110 - spotIndex / 100,
       note: `Quail Creek, Sahuarita AZ; average of ${spotIndex + 2} photos`,
@@ -48,6 +49,10 @@ const migrationPath = path.resolve(
 // Local Postgres only. The OS user needs a role that can createdb.
 // Peer auth through this socket. See supabase/README.md, "Checking this on a computer".
 const socket = "/var/run/postgresql";
+const CLEAN_JPEG = Buffer.from(
+  "/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwT/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCbAFAH/9k=",
+  "base64",
+);
 const bundledPlants = bundled as Array<Record<string, unknown>>;
 
 let client: pg.Client;
@@ -361,13 +366,13 @@ describe("catalog database", () => {
         outDir,
         publishedBy: "Eric Rosenberg",
         publishedAt: "2026-10-21T12:00:00.000Z",
-        readPhoto: (file) => Buffer.from(file),
+        readPhoto: () => CLEAN_JPEG,
       });
       const second = await publishCatalog(client, {
         outDir,
         publishedBy: "Eric Rosenberg",
         publishedAt: "2026-10-22T12:00:00.000Z",
-        readPhoto: (file) => Buffer.from(file),
+        readPhoto: () => CLEAN_JPEG,
       });
 
       expect(first.version).toBe(1);
@@ -401,9 +406,9 @@ describe("catalog database", () => {
       });
       expect(datura.locations[0]).not.toHaveProperty("approximate");
       expect(again.locations).toEqual(datura.locations);
-      expect(
-        readFileSync(path.join(outDir, "v1", "photos", "ocotillo_1_habit.jpg"), "utf8"),
-      ).toBe("ocotillo_1_habit.jpg");
+      const releasedPhoto = readFileSync(path.join(outDir, "v1", "photos", "ocotillo_1_habit.jpg"));
+      expect(releasedPhoto.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+      expect(releasedPhoto.includes(Buffer.from("Exif\0\0"))).toBe(false);
 
       const releases = await client.query<{ version: number; published_by: string }>(
         "select version, published_by from catalog_releases order by version",
@@ -558,6 +563,7 @@ describe("catalog database", () => {
         species_unconfirmed: true,
         locations: [
           {
+            id: "ocotillo-1",
             lat: 31.1,
             lon: -110.1,
             note: "Quail Creek, Sahuarita AZ; average of 3 photos",
@@ -595,6 +601,7 @@ describe("catalog database", () => {
           species_unconfirmed: true,
           locations: [
             {
+              id: "ocotillo-1",
               lat: 31.1,
               lon: -110.1,
               note: "Quail Creek, Sahuarita AZ; average of 9 photos",
@@ -690,7 +697,7 @@ describe("catalog database", () => {
           {
             id: "yard",
             common_name: "Yard",
-            locations: [{ lat: 31.2, lon: -110.2, private_yard: true, note: "By the patio" }],
+            locations: [{ id: "yard-1", lat: 31.2, lon: -110.2, private_yard: true, note: "By the patio" }],
           },
         ],
         { statusWhenMissing: "pending" },
@@ -904,6 +911,130 @@ describe("catalog database", () => {
     expect(rows.rows).toEqual([
       { id: "lantana-east", lat: "31.200000", recorded_on: "2026-10-10" },
       { id: "lantana-west", lat: "31.100000", recorded_on: "2026-10-11" },
+    ]);
+  });
+
+  it("BE1-24 keeps a database yard when the source says private_yard false", async () => {
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [
+            { id: "lantana-1", lat: 31.893794, lon: -110.942873, private_yard: true },
+          ],
+        },
+        {
+          id: "path",
+          common_name: "Path",
+          locations: [{ id: "path-1", lat: 31.4, lon: -110.4 }],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+    await client.query(
+      `update plant_locations
+       set owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where id = 'lantana-1'`,
+    );
+
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [
+            { id: "lantana-1", lat: 31.893794, lon: -110.942873, private_yard: false },
+          ],
+        },
+        {
+          id: "path",
+          common_name: "Path",
+          locations: [{ id: "path-1", lat: 31.4, lon: -110.4 }],
+        },
+      ],
+      { statusWhenMissing: "pending", approveAllNonYard: true },
+    );
+
+    const kept = await client.query<{ id: string; status: string; private_yard: boolean }>(
+      "select id, status, private_yard from plant_locations order by id",
+    );
+    expect(kept.rows).toEqual([
+      { id: "lantana-1", status: "pending", private_yard: true },
+      { id: "path-1", status: "approved", private_yard: false },
+    ]);
+
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [
+            { id: "lantana-1", lat: 31.893794, lon: -110.942873, private_yard: false },
+          ],
+        },
+      ],
+      { statusWhenMissing: "pending", clearYardIds: ["lantana-1"] },
+    );
+    const cleared = await client.query<{ status: string; private_yard: boolean }>(
+      "select status, private_yard from plant_locations where id = 'lantana-1'",
+    );
+    expect(cleared.rows[0]).toEqual({ status: "pending", private_yard: false });
+  });
+
+  it("BE1-25 updates a moved spot by id and sends it back to pending", async () => {
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [{ id: "lantana-1", lat: 31.2, lon: -110.2, date: "2026-10-10" }],
+        },
+      ],
+      { statusWhenMissing: "pending", approveIds: ["lantana-1"] },
+    );
+    await client.query(
+      `update plant_locations
+       set owner_ok_at = '2020-01-01T00:00:00Z', owner_ok_by = 'Casey Owner'
+       where id = 'lantana-1'`,
+    );
+
+    await importCatalog(
+      client,
+      [
+        {
+          id: "lantana",
+          common_name: "Lantana",
+          locations: [{ id: "lantana-1", lat: 31.21, lon: -110.22, date: "2026-10-10" }],
+        },
+      ],
+      { statusWhenMissing: "pending" },
+    );
+
+    const rows = await client.query<{
+      id: string;
+      lat: string;
+      lon: string;
+      status: string;
+      owner_ok_at: string | null;
+      owner_ok_by: string | null;
+    }>(
+      `select id, lat::text, lon::text, status, owner_ok_at::text, owner_ok_by
+       from plant_locations order by id`,
+    );
+    expect(rows.rows).toEqual([
+      {
+        id: "lantana-1",
+        lat: "31.210000",
+        lon: "-110.220000",
+        status: "pending",
+        owner_ok_at: null,
+        owner_ok_by: null,
+      },
     ]);
   });
 

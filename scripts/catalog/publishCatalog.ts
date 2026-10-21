@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { stripPhotoMetadata } from "./stripPhotoMetadata.ts";
 
 export type StoredLocation = {
   plantId: string;
@@ -131,7 +132,7 @@ function publicPlant(row: PlantRow, photos: StoredPhoto[], spots: Array<Record<s
   return plant;
 }
 
-export function buildPublicCatalog(input: {
+export async function buildPublicCatalog(input: {
   plants: PlantRow[];
   photos: StoredPhoto[];
   locations: StoredLocation[];
@@ -141,7 +142,7 @@ export function buildPublicCatalog(input: {
   publishedBy: string;
   /** Private-yard spots stay out of plants.json until this is true. */
   yardSpotsPublishable?: boolean;
-}): PublicRelease {
+}): Promise<PublicRelease> {
   const publishedBy = input.publishedBy.trim();
   if (!publishedBy) throw new Error("A published catalog needs the name of who published it.");
   if (!Number.isInteger(input.version) || input.version < 1) {
@@ -187,13 +188,14 @@ export function buildPublicCatalog(input: {
     seen.add(photo.file);
     const bytes = input.photoBytes.get(photo.file);
     if (!bytes) throw new Error(`Missing photo file ${photo.file}.`);
+    const stripped = await stripPhotoMetadata(bytes);
     const relative = `photos/${photo.file}`;
-    photoFiles.set(relative, bytes);
+    photoFiles.set(relative, stripped);
     manifestPhotos.push({
       path: relative,
       file: photo.file,
-      sha256: sha256(bytes),
-      bytes: bytes.byteLength,
+      sha256: sha256(stripped),
+      bytes: stripped.byteLength,
     });
   }
 
@@ -267,7 +269,7 @@ export async function publishCatalog(
       if (!photoBytes.has(file)) photoBytes.set(file, options.readPhoto(file));
     }
 
-    const release = buildPublicCatalog({
+    const release = await buildPublicCatalog({
       plants: plantRows.rows,
       photos: photoRows.rows.map((photo) => ({
         plantId: String(photo.plant_id),

@@ -1,15 +1,15 @@
-#!/usr/bin/env node
 /**
- * Point the app at the prepared JPEGs in assets/plants.
+ * Point the app at the JPEGs in assets/plants.
  *
- * Those files are already sized, with EXIF stripped. This script does not
- * resize them, add metadata, or draw placeholders. It only rewrites
- * src/data/photoManifest.ts from the files that are already there.
+ * Photos that still carry GPS, EXIF, or other metadata are re-encoded
+ * without it. The script does not resize pictures or draw placeholders.
+ * It rewrites src/data/photoManifest.ts from the files that are there.
  */
 
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { photoHasEmbeddedMetadata, stripPhotoMetadata } from "./catalog/stripPhotoMetadata.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const photosDir = path.join(root, "assets", "plants");
@@ -19,6 +19,16 @@ const names = (await readdir(photosDir)).filter((name) => name.endsWith(".jpg"))
 if (names.length === 0) {
   console.error("No JPEGs in assets/plants.");
   process.exit(1);
+}
+
+let stripped = 0;
+for (const name of names) {
+  const filePath = path.join(photosDir, name);
+  const bytes = await readFile(filePath);
+  if (await photoHasEmbeddedMetadata(bytes)) {
+    await writeFile(filePath, await stripPhotoMetadata(bytes));
+    stripped += 1;
+  }
 }
 
 const lines = [
@@ -31,4 +41,6 @@ const lines = [
   "",
 ];
 await writeFile(manifestPath, lines.join("\n"));
-console.log(`Wrote ${names.length} photo requires. Image bytes were left as they are.`);
+console.log(
+  `Wrote ${names.length} photo requires. Stripped metadata from ${stripped} photo${stripped === 1 ? "" : "s"}.`,
+);

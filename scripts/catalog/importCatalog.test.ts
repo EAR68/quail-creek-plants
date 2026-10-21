@@ -10,7 +10,7 @@ import {
 import { parseImportArgs, planCatalogImport } from "./importCatalog";
 import bundled from "../../catalog/plants.json";
 
-/** The Curator's file is 11 plants and 13 spots, with no location ids. */
+/** The Curator's file is 11 plants and 13 spots, each with its own id. */
 function curatorElevenPlants() {
   const counts: Array<[string, number]> = [
     ["tecoma-orange-jubilee", 1],
@@ -29,6 +29,7 @@ function curatorElevenPlants() {
     id,
     common_name: id,
     locations: Array.from({ length: spots }, (_, spotIndex) => ({
+      id: `${id}-${spotIndex + 1}`,
       lat: 31 + plantIndex / 100,
       lon: -110 - spotIndex / 100,
       note: `Quail Creek, Sahuarita AZ; average of ${spotIndex + 2} photos`,
@@ -83,6 +84,7 @@ describe("planCatalogImport", () => {
           common_name: "Yard Plant",
           locations: [
             {
+              id: "yard-1",
               lat: 31.2,
               lon: -110.2,
               status: "pending",
@@ -139,7 +141,7 @@ describe("planCatalogImport", () => {
         {
           id: "draft",
           common_name: "Draft",
-          locations: [{ lat: 31.25, lon: -110.25 }],
+          locations: [{ id: "draft-1", lat: 31.25, lon: -110.25 }],
         },
       ],
       { statusWhenMissing: "pending" },
@@ -159,7 +161,7 @@ describe("planCatalogImport", () => {
           {
             id: "bad",
             common_name: "Bad",
-            locations: [{ lat: 1, lon: 2, status: "draft" }],
+            locations: [{ id: "bad-1", lat: 1, lon: 2, status: "draft" }],
           },
         ],
         { statusWhenMissing: "approved" },
@@ -247,14 +249,46 @@ describe("planCatalogImport", () => {
     expect(plan.locations.map((spot) => spot.id).sort()).toEqual([...fileIds].sort());
   });
 
-  it("BE1-14 derives a stable spot id from the plant id and 1-based order", () => {
+  it("BE1-21 rejects a spot with no id and names the plant and its position", () => {
+    expect(() =>
+      planCatalogImport(
+        [
+          {
+            id: "lantana",
+            common_name: "Lantana",
+            locations: [
+              { id: "lantana-1", lat: 31.2, lon: -110.2, date: "2026-10-10" },
+              { lat: 31.1, lon: -110.1, date: "2026-10-11" },
+            ],
+          },
+        ],
+        { statusWhenMissing: "pending" },
+      ),
+    ).toThrow(/lantana[\s\S]*\b2\b|\b2\b[\s\S]*lantana/);
+  });
+
+  it("BE1-24 reads --clear-yard as the only way to clear a yard flag", () => {
+    expect(parseImportArgs(["--clear-yard", "lantana-1"], "default.json")).toMatchObject({
+      clearYard: ["lantana-1"],
+    });
+    expect(parseImportArgs(["--clear-yard=lantana-1,ocotillo-1"], "default.json")).toMatchObject({
+      clearYard: ["lantana-1", "ocotillo-1"],
+    });
+  });
+
+  it("BE1-14 keeps an explicit spot id and the catalog note", () => {
     const plan = planCatalogImport(
       [
         {
           id: "lantana",
           common_name: "Lantana",
           locations: [
-            { lat: 31.1, lon: -110.1, note: "Quail Creek, Sahuarita AZ; average of 3 photos" },
+            {
+              id: "lantana-1",
+              lat: 31.1,
+              lon: -110.1,
+              note: "Quail Creek, Sahuarita AZ; average of 3 photos",
+            },
             { id: "kept-id", lat: 31.2, lon: -110.2 },
           ],
         },
@@ -296,8 +330,8 @@ describe("planCatalogImport", () => {
           id: "lantana",
           common_name: "Lantana",
           locations: [
-            { lat: 31.1, lon: -110.1 },
-            { lat: 31.2, lon: -110.2, private_yard: true },
+            { id: "lantana-1", lat: 31.1, lon: -110.1 },
+            { id: "lantana-2", lat: 31.2, lon: -110.2, private_yard: true },
           ],
         },
       ],
@@ -315,8 +349,8 @@ describe("planCatalogImport", () => {
           common_name: "Ocotillo",
           species_unconfirmed: true,
           locations: [
-            { lat: 31.1, lon: -110.1, note: "By the path" },
-            { lat: 31.2, lon: -110.2, species_unconfirmed: false, note: "Second spot" },
+            { id: "ocotillo-1", lat: 31.1, lon: -110.1, note: "By the path" },
+            { id: "ocotillo-2", lat: 31.2, lon: -110.2, species_unconfirmed: false, note: "Second spot" },
           ],
         },
       ],
@@ -339,6 +373,7 @@ describe("planCatalogImport", () => {
       source: "/repo/catalog/plants.json",
       approve: [],
       approveAllNonYard: false,
+      clearYard: [],
     });
     expect(
       parseImportArgs(
@@ -349,16 +384,19 @@ describe("planCatalogImport", () => {
       source: "/workspace/plants/plants.json",
       approve: ["spot-a", "spot-b"],
       approveAllNonYard: false,
+      clearYard: [],
     });
     expect(parseImportArgs(["--approve", "spot-a", "spot-b", "--source=curator.json"], "default.json")).toEqual({
       source: "curator.json",
       approve: ["spot-a", "spot-b"],
       approveAllNonYard: false,
+      clearYard: [],
     });
     expect(parseImportArgs(["--approve-all-non-yard", "--source=curator.json"], "default.json")).toEqual({
       source: "curator.json",
       approve: [],
       approveAllNonYard: true,
+      clearYard: [],
     });
 
     const source = readFileSync("scripts/catalog/import-catalog.ts", "utf8");

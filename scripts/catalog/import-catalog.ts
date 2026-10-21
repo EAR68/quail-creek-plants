@@ -22,6 +22,7 @@ try {
     statusWhenMissing: "pending",
     approveIds: args.approve,
     approveAllNonYard: args.approveAllNonYard,
+    clearYardIds: args.clearYard,
   });
   console.log(
     `Imported ${counts.plants} plants, ${counts.photos} photos, and ${counts.locations} spots.`,

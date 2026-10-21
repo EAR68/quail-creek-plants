@@ -47,7 +47,7 @@ When that person continues, set `owner_ok_at` to the current time and `owner_ok_
 
 The plants already in the app are paths and common areas that people can already see. Importing a catalog leaves every spot **pending**. A spot is not approved just because the file says so.
 
-When a spot in the file has no id, import gives it a stable id: the plant id, a hyphen, and the spot's order starting at 1. The first lantana spot is `lantana-1`. Running the import again keeps that same id.
+Every spot in the file needs an id, such as `lantana-1`. If one is missing, import stops and names the plant and that spot's position, starting at 1. It does not invent an id from the order of the spots. Running the import again keeps the same id.
 
 Approve spots by those ids, or approve every spot that is not a private yard:
 
@@ -55,11 +55,13 @@ Approve spots by those ids, or approve every spot that is not a private yard:
 
 `npm run import-catalog -- --source /workspace/plants/plants.json --approve-all-non-yard`
 
-`--approve-all-non-yard` skips a spot the database already marks with `private_yard`, even when the file leaves that field out. A path or common-area spot in the same file is still approved.
+`--approve-all-non-yard` skips a spot the database already marks with `private_yard`, even when the file says `private_yard: false` or leaves that field out. A path or common-area spot in the same file is still approved. The file cannot clear a yard flag. Only an explicit command can:
+
+`npm run import-catalog -- --source /workspace/plants/plants.json --clear-yard lantana-1`
 
 `--source` is the catalog file. Leave it off to use the bundled `catalog/plants.json`. A species-unconfirmed flag is saved in the `species_unconfirmed` column. The catalog's location text is saved as `public_note`. A `private_note` in the file is saved only when that private note is still empty.
 
-Running the import again will not take an approval away. It also will not undo a later choice to mark a spot pending or as a yard. It will update the words, such as a description. It will not replace a `public_note` or `private_note` that already has text. It will not delete a spot you added by hand. Changing the map numbers adds a new spot and leaves the old row in place. If a spot's latitude or longitude changes, `owner_ok_at` and `owner_ok_by` are cleared, including while the spot is still pending. An approved spot also goes back to pending. `owner_ok_at` cannot be a future time, and `owner_ok_by` cannot be blank when `owner_ok_at` is set.
+Running the import again will not take an approval away. It also will not undo a later choice to mark a spot pending or as a yard. It will update the words, such as a description. It will not replace a `public_note` or `private_note` that already has text. It will not delete a spot you added by hand. A spot is matched by its id. Changing its latitude or longitude updates that same row, clears `owner_ok_at` and `owner_ok_by`, and sends it back to pending, including while it was still pending. `owner_ok_at` cannot be a future time, and `owner_ok_by` cannot be blank when `owner_ok_at` is set.
 
 ## Making a public copy
 
@@ -67,7 +69,7 @@ Publish reads the private lists and writes a numbered folder:
 
 - `plants.json` is the public plant list.
 - `manifest.json` is a short table of contents: the version, the date, who published, and a fingerprint for the list and each photo.
-- `photos/` holds the pictures for that version.
+- `photos/` holds the pictures for that version. Each one is re-encoded so GPS, EXIF, and other metadata are gone. Preparing the app's photos with `npm run import-photos` strips that metadata from any file in `assets/plants` that still has it.
 
 Path and common-area spots stay exact. Pending spots are left out. A private yard without `owner_ok_at` cannot be approved. Approved private yards are left out of `plants.json` while `yard_spots_publishable` is false. When that flag is true, an approved private yard stays exact and the public file marks it with `private_yard`. The public file includes `public_note` as `note` and includes `species_unconfirmed`. It does not include `private_note`, the name of who agreed, or the created and updated times.
 

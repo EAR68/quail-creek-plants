@@ -113,6 +113,8 @@ export type LocationPlan = {
   statusSpecified: boolean;
   privateYard: boolean;
   privateYardSpecified: boolean;
+  /** True only for `--clear-yard`. The file cannot clear a yard flag. */
+  clearYard: boolean;
   speciesUnconfirmed: boolean;
 };
 
@@ -128,6 +130,8 @@ export type ImportOptions = {
   approveIds?: readonly string[];
   /** Approve every spot that is not a private yard. Yard spots stay pending. */
   approveAllNonYard?: boolean;
+  /** Location ids whose private_yard flag may be cleared. Nothing else clears it. */
+  clearYardIds?: readonly string[];
 };
 
 const SPECIES_FLAG_KEYS = ["species_unconfirmed", "speciesUnconfirmed", "species-unconfirmed"] as const;
@@ -136,17 +140,32 @@ export type ImportArgs = {
   source: string;
   approve: string[];
   approveAllNonYard: boolean;
+  clearYard: string[];
 };
 
 /** `--source` defaults to the bundled catalog. `--approve` is a list of location ids. */
 export function parseImportArgs(argv: readonly string[], defaultSource: string): ImportArgs {
   const approve: string[] = [];
+  const clearYard: string[] = [];
   let source = defaultSource;
   let approveAllNonYard = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--approve-all-non-yard") {
       approveAllNonYard = true;
+      continue;
+    }
+    if (arg === "--clear-yard" || arg.startsWith("--clear-yard=")) {
+      const inline = arg === "--clear-yard" ? "" : arg.slice("--clear-yard=".length);
+      const values = inline ? [inline] : [];
+      if (!inline) {
+        while (argv[index + 1] && !argv[index + 1].startsWith("--")) {
+          values.push(argv[++index]);
+        }
+      }
+      const ids = values.flatMap((value) => value.split(",").map((id) => id.trim()).filter(Boolean));
+      if (!ids.length) throw new Error("--clear-yard needs location ids.");
+      clearYard.push(...ids);
       continue;
     }
     if (arg === "--source" || arg.startsWith("--source=")) {
@@ -170,7 +189,7 @@ export function parseImportArgs(argv: readonly string[], defaultSource: string):
     }
     throw new Error(`Unknown argument "${arg}".`);
   }
-  return { source, approve, approveAllNonYard };
+  return { source, approve, approveAllNonYard, clearYard };
 }
 
 function asRecord(value: unknown, label: string): Record<string, unknown> {
@@ -291,8 +310,11 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
       rejectUnknown(item, LOCATION_KEYS, "Location");
       const hasStatus = Object.prototype.hasOwnProperty.call(item, "status");
       const privateYardSpecified = Object.prototype.hasOwnProperty.call(item, "private_yard");
-      const explicitId = optionalText(item.id, "Location id");
-      const locationId = explicitId ?? `${id}-${index + 1}`;
+      const explicitId = optionalText(item.id, "Location id")?.trim() ?? "";
+      if (!explicitId) {
+        throw new Error(`Plant ${id} spot ${index + 1} needs an id.`);
+      }
+      const locationId = explicitId;
 
       let status: "pending" | "approved" = options.statusWhenMissing;
       let statusSpecified = false;
@@ -317,6 +339,8 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         }
         privateYard = item.private_yard;
       }
+      const clearYard = (options.clearYardIds ?? []).includes(locationId);
+      if (clearYard) privateYard = false;
       if (options.approveAllNonYard && !privateYard) {
         status = "approved";
         statusSpecified = true;
@@ -338,6 +362,7 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         statusSpecified,
         privateYard,
         privateYardSpecified,
+        clearYard,
         speciesUnconfirmed: locationFlag === null ? plantUnconfirmed : locationFlag,
       });
     });
@@ -346,6 +371,9 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
   const knownIds = new Set(locations.map((location) => location.id).filter((id): id is string => Boolean(id)));
   for (const approveId of options.approveIds ?? []) {
     if (!knownIds.has(approveId)) throw new Error(`Location "${approveId}" is not in the catalog.`);
+  }
+  for (const clearId of options.clearYardIds ?? []) {
+    if (!knownIds.has(clearId)) throw new Error(`Location "${clearId}" is not in the catalog.`);
   }
 
   return { plants, photos, locations };
@@ -470,7 +498,9 @@ export async function importCatalog(
            $1, $2, $3::numeric(10, 6), $4::numeric(10, 6), $5, $6, $7, $8,
            $9, $10, $11, $12, $13
          )
-         on conflict (plant_id, lat, lon) do update set
+         on conflict (id) do update set
+           lat = excluded.lat,
+           lon = excluded.lon,
            accuracy = excluded.accuracy,
            recorded_on = excluded.recorded_on,
            public_note = case
@@ -487,12 +517,18 @@ export async function importCatalog(
            path_name_note = excluded.path_name_note,
            species_unconfirmed = excluded.species_unconfirmed,
            status = case
-             when plant_locations.private_yard = true and $15::boolean = false then plant_locations.status
+             when plant_locations.lat is distinct from excluded.lat
+               or plant_locations.lon is distinct from excluded.lon then 'pending'
+             when plant_locations.private_yard = true and $16::boolean = false then plant_locations.status
              when plant_locations.status = 'approved' then plant_locations.status
              when $14::boolean then excluded.status
              else plant_locations.status
            end,
-           private_yard = case when $15::boolean then excluded.private_yard else plant_locations.private_yard end,
+           private_yard = case
+             when $16::boolean then false
+             when $15::boolean and excluded.private_yard then true
+             else plant_locations.private_yard
+           end,
            updated_at = now()`,
         [
           spot.id,
@@ -510,6 +546,7 @@ export async function importCatalog(
           spot.speciesUnconfirmed,
           spot.statusSpecified,
           spot.privateYardSpecified,
+          spot.clearYard,
         ],
       );
     }

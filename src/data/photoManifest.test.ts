@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import sharp from "sharp";
 
 import { describe, expect, it } from "vitest";
 
@@ -36,5 +37,25 @@ describe("bundled plant photos", () => {
       }
     }
     expect(manifest).not.toContain("placeholder");
+  });
+
+  it("BE1-23 keeps GPS and EXIF out of the bundled plant photos", async () => {
+    const bundled = readdirSync(path.join(root, "assets/plants")).filter((name) => name.endsWith(".jpg"));
+    expect(bundled.length).toBeGreaterThan(0);
+    for (const name of bundled) {
+      const bytes = readFileSync(path.join(root, "assets/plants", name));
+      const meta = await sharp(bytes).metadata();
+      expect(meta.exif, name).toBeUndefined();
+      expect(meta.xmp, name).toBeUndefined();
+      expect(meta.iptc, name).toBeUndefined();
+      expect(bytes.includes(Buffer.from("Exif\0\0")), name).toBe(false);
+    }
+  });
+
+  it("BE1-23 strips metadata when the bundled photos are prepared", () => {
+    const script = existsSync(path.join(root, "scripts/import-photos.ts"))
+      ? readFileSync(path.join(root, "scripts/import-photos.ts"), "utf8")
+      : readFileSync(path.join(root, "scripts/import-photos.mjs"), "utf8");
+    expect(script).toContain("stripPhotoMetadata(");
   });
 });
