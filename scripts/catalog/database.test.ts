@@ -22,17 +22,6 @@ const bundledPlants = bundled as Array<Record<string, unknown>>;
 let client: pg.Client;
 let databaseName = "";
 
-function metersBetween(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const earth = 6371000;
-  const toRad = (value: number) => (value * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return 2 * earth * Math.asin(Math.sqrt(a));
-}
-
 async function asRole<T>(role: string, fn: () => Promise<T>): Promise<T> {
   await client.query(`set role ${role}`);
   try {
@@ -88,13 +77,11 @@ describe("catalog database", () => {
     );
     await client.query(
       `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display)
-       values ('yard', 31.500000, -110.500000, 'approved', true, 'blur')`,
-    );
-    await client.query(
-      `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display)
-       values ('yard', 31.600000, -110.600000, 'approved', true, 'hide')`,
+         (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by, note)
+       values (
+         'yard', 31.500000, -110.500000, 'approved', true,
+         '2026-10-21T15:00:00Z', 'Casey Owner', 'By the private patio'
+       )`,
     );
 
     const visible = await asRole("anon", async () => {
@@ -103,7 +90,19 @@ describe("catalog database", () => {
       );
       return rows.rows;
     });
-    expect(visible).toEqual([{ lat: "31.893680", lon: "-110.943424" }]);
+    expect(visible).toEqual([
+      { lat: "31.500000", lon: "-110.500000" },
+      { lat: "31.893680", lon: "-110.943424" },
+    ]);
+    await expect(
+      asRole("anon", () => client.query("select owner_ok_by from plant_locations")),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(
+      asRole("anon", () => client.query("select owner_ok_at from plant_locations")),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(
+      asRole("anon", () => client.query("select note from plant_locations")),
+    ).rejects.toThrow(/permission denied/i);
 
     const readablePlants = await asRole("anon", () =>
       client.query<{ id: string }>("select id from plants order by id"),
@@ -117,61 +116,56 @@ describe("catalog database", () => {
     );
   });
 
-  it("stores one blurred point and keeps it when only the note changes", async () => {
+  it("keeps an approved private yard at its exact spot once the owner has agreed", async () => {
     await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    const inserted = await client.query<{
-      blurred_lat: string;
-      blurred_lon: string;
-      blur_radius_m: string;
-    }>(
-      `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display)
-       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur')
-       returning blurred_lat::text, blurred_lon::text, blur_radius_m::text`,
+    const columns = await client.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+       where table_name = 'plant_locations'
+         and column_name in (
+           'blurred_lat', 'blurred_lon', 'blur_radius_m', 'private_display',
+           'owner_ok_at', 'owner_ok_by', 'private_yard'
+         )`,
     );
-    const blurredLat = Number(inserted.rows[0].blurred_lat);
-    const blurredLon = Number(inserted.rows[0].blurred_lon);
-    expect(Number(inserted.rows[0].blur_radius_m)).toBeGreaterThanOrEqual(50);
-    expect(Number(inserted.rows[0].blur_radius_m)).toBeLessThanOrEqual(100);
-    expect(blurredLat).not.toBe(31.2);
-    expect(metersBetween(31.2, -110.2, blurredLat, blurredLon)).toBeGreaterThanOrEqual(49);
-    expect(metersBetween(31.2, -110.2, blurredLat, blurredLon)).toBeLessThanOrEqual(101);
+    expect(columns.rows.map((row) => row.column_name).sort()).toEqual([
+      "owner_ok_at",
+      "owner_ok_by",
+      "private_yard",
+    ]);
 
-    await client.query(
-      `update plant_locations
-       set note = 'moved the private record'
-       where plant_id = 'yard'`,
+    await expect(
+      client.query(
+        `insert into plant_locations (plant_id, lat, lon, status, private_yard)
+         values ('yard', 31.200000, -110.200000, 'approved', true)`,
+      ),
+    ).rejects.toThrow(/location_owner_ok/);
+
+    const kept = await client.query<{ lat: string; lon: string; private_yard: boolean }>(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by)
+       values (
+         'yard', 31.200000, -110.200000, 'approved', true,
+         '2026-10-21T15:00:00Z', 'Casey Owner'
+       )
+       returning lat::text, lon::text, private_yard`,
     );
-    const after = await client.query<{ blurred_lat: string; blurred_lon: string }>(
-      `select blurred_lat::text, blurred_lon::text from plant_locations where plant_id = 'yard'`,
-    );
-    expect(after.rows[0]).toEqual({
-      blurred_lat: inserted.rows[0].blurred_lat,
-      blurred_lon: inserted.rows[0].blurred_lon,
+    expect(kept.rows[0]).toEqual({
+      lat: "31.200000",
+      lon: "-110.200000",
+      private_yard: true,
     });
 
-    const hidden = await asRole("anon", () =>
-      client.query("select lat::text from plant_locations where plant_id = 'yard'"),
-    );
-    expect(hidden.rows).toEqual([]);
-  });
+    await expect(
+      client.query(
+        `update plant_locations set owner_ok_at = null where plant_id = 'yard'`,
+      ),
+    ).rejects.toThrow(/location_owner_ok/);
 
-  it("keeps a blurred point that was supplied and hides a yard when no choice is stored", async () => {
-    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    const kept = await client.query<{ blurred_lat: string; private_display: string }>(
-      `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
-       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.200674, -110.200000)
-       returning blurred_lat::text, private_display`,
+    const pending = await client.query<{ status: string; owner_ok_at: string | null }>(
+      `insert into plant_locations (plant_id, lat, lon, private_yard)
+       values ('yard', 31.300000, -110.300000, true)
+       returning status, owner_ok_at::text`,
     );
-    expect(kept.rows[0]).toEqual({ blurred_lat: "31.200674", private_display: "blur" });
-
-    const hidden = await client.query<{ private_display: string; blurred_lat: string | null }>(
-      `insert into plant_locations (plant_id, lat, lon, status, private_yard)
-       values ('yard', 31.300000, -110.300000, 'approved', true)
-       returning private_display, blurred_lat::text`,
-    );
-    expect(hidden.rows[0]).toEqual({ private_display: "hide", blurred_lat: null });
+    expect(pending.rows[0]).toEqual({ status: "pending", owner_ok_at: null });
 
     const fresh = await client.query<{ status: string }>(
       `insert into plant_locations (plant_id, lat, lon)
@@ -211,13 +205,13 @@ describe("catalog database", () => {
 
     await client.query(
       `update plant_locations
-       set status = 'pending', private_yard = true, private_display = 'blur'
+       set status = 'pending', private_yard = true, owner_ok_by = 'Casey Owner'
        where plant_id = 'sacred-datura'`,
     );
-    const stored = await client.query<{ blurred_lat: string }>(
-      `select blurred_lat::text from plant_locations where plant_id = 'sacred-datura'`,
+    const stored = await client.query<{ lat: string; owner_ok_by: string }>(
+      `select lat::text, owner_ok_by from plant_locations where plant_id = 'sacred-datura'`,
     );
-    expect(stored.rows[0].blurred_lat).toBeTruthy();
+    expect(stored.rows[0].owner_ok_by).toBe("Casey Owner");
 
     const edited = bundledPlants.map((plant) =>
       plant.id === "tecoma-orange-jubilee"
@@ -234,18 +228,26 @@ describe("catalog database", () => {
     );
     expect(counts.rows[0]).toEqual({ plants: "7", photos: "22", locations: "7" });
 
-    const after = await client.query<{ status: string; blurred_lat: string; summary: string }>(
-      `select loc.status, loc.blurred_lat::text, plants.summary
+    const after = await client.query<{
+      status: string;
+      lat: string;
+      private_yard: boolean;
+      owner_ok_by: string | null;
+      summary: string;
+    }>(
+      `select loc.status, loc.lat::text, loc.private_yard, loc.owner_ok_by, plants.summary
        from plant_locations loc
        join plants on plants.id = loc.plant_id
        where loc.plant_id = 'sacred-datura'
           or plants.id = 'tecoma-orange-jubilee'`,
     );
-    const datura = after.rows.find((row) => row.blurred_lat);
+    const datura = after.rows.find((row) => row.owner_ok_by === "Casey Owner");
     const orange = after.rows.find((row) => row.summary === "Updated summary for the test.");
     expect(datura).toMatchObject({
       status: "pending",
-      blurred_lat: stored.rows[0].blurred_lat,
+      private_yard: true,
+      lat: stored.rows[0].lat,
+      owner_ok_by: "Casey Owner",
     });
     expect(orange?.summary).toBe("Updated summary for the test.");
   });
@@ -254,7 +256,11 @@ describe("catalog database", () => {
     await importCatalog(client, bundledPlants, { statusWhenMissing: "approved" });
     await client.query(
       `update plant_locations
-       set private_yard = true, private_display = 'blur', status = 'approved'
+       set private_yard = true,
+           status = 'approved',
+           owner_ok_at = '2026-10-21T15:00:00Z',
+           owner_ok_by = 'Casey Owner',
+           note = 'By the private patio'
        where plant_id = 'sacred-datura'`,
     );
     await client.query(
@@ -265,11 +271,8 @@ describe("catalog database", () => {
     const privateSpot = await client.query<{
       lat: string;
       lon: string;
-      blurred_lat: string;
-      blurred_lon: string;
-      blur_radius_m: string;
     }>(
-      `select lat::text, lon::text, blurred_lat::text, blurred_lon::text, blur_radius_m::text
+      `select lat::text, lon::text
        from plant_locations where plant_id = 'sacred-datura'`,
     );
     const slipper = bundledPlants.find((plant) => plant.id === "slipper-plant");
@@ -297,11 +300,15 @@ describe("catalog database", () => {
       const manifest = JSON.parse(readFileSync(path.join(outDir, "v1", "manifest.json"), "utf8"));
       expect(manifest.version).toBe(1);
       expect(firstPlants).toContain("31.893806");
-      expect(firstPlants).not.toContain(privateSpot.rows[0].lat);
-      expect(firstPlants).not.toContain(privateSpot.rows[0].lon);
+      expect(firstPlants).toContain(privateSpot.rows[0].lat);
+      expect(firstPlants).toContain(privateSpot.rows[0].lon);
       expect(firstPlants).not.toContain(String(slipperSpot.lat));
       expect(firstPlants).not.toContain(String(slipperSpot.lon));
-      expect(firstPlants).toContain(privateSpot.rows[0].blurred_lat.replace(/0+$/, "").replace(/\.$/, ""));
+      expect(firstPlants).toContain(privateSpot.rows[0].lat.replace(/0+$/, "").replace(/\.$/, ""));
+      expect(firstPlants).not.toContain("Casey Owner");
+      expect(firstPlants).not.toContain("private patio");
+      expect(firstPlants).not.toContain("owner_ok");
+      expect(firstPlants).not.toMatch(/Approximate/);
 
       const datura = JSON.parse(firstPlants).find(
         (plant: { id: string }) => plant.id === "sacred-datura",
@@ -309,14 +316,13 @@ describe("catalog database", () => {
       const again = JSON.parse(secondPlants).find(
         (plant: { id: string }) => plant.id === "sacred-datura",
       );
-      expect(datura.locations).toEqual([
-        {
-          lat: Number(privateSpot.rows[0].blurred_lat),
-          lon: Number(privateSpot.rows[0].blurred_lon),
-          approximate: true,
-          accuracy: "Approximate, within 100 meters",
-        },
-      ]);
+      expect(datura.locations[0]).toMatchObject({
+        lat: Number(privateSpot.rows[0].lat),
+        lon: Number(privateSpot.rows[0].lon),
+        approximate: false,
+        private_yard: true,
+      });
+      expect(datura.locations[0].note).toBeUndefined();
       expect(again.locations).toEqual(datura.locations);
       expect(
         readFileSync(path.join(outDir, "v1", "photos", "ocotillo_1_habit.jpg"), "utf8"),
@@ -330,10 +336,10 @@ describe("catalog database", () => {
         { version: 2, published_by: "Eric Rosenberg" },
       ]);
 
-      const still = await client.query<{ blurred_lat: string }>(
-        `select blurred_lat::text from plant_locations where plant_id = 'sacred-datura'`,
+      const still = await client.query<{ lat: string }>(
+        `select lat::text from plant_locations where plant_id = 'sacred-datura'`,
       );
-      expect(still.rows[0].blurred_lat).toBe(privateSpot.rows[0].blurred_lat);
+      expect(still.rows[0].lat).toBe(privateSpot.rows[0].lat);
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }
@@ -399,194 +405,18 @@ describe("catalog database", () => {
       expect(visible.rows).toEqual([{ lat: "31.893680" }]);
       await probe.query("reset role");
 
-      const execute = await probe.query<{ can: boolean }>(
-        `select has_function_privilege('anon', 'catalog_blur_radius_m()', 'execute') as can`,
+      const execute = await probe.query<{ name: string }>(
+        `select p.proname as name
+         from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public'
+           and has_function_privilege('anon', p.oid, 'execute')`,
       );
-      expect(execute.rows[0].can).toBe(false);
+      expect(execute.rows).toEqual([]);
     } finally {
       await probe.end();
       execFileSync("dropdb", ["--if-exists", name], { stdio: "pipe" });
     }
-  });
-
-  it("BE1-04 keeps the first blurred point when the spot is hidden and shown again", async () => {
-    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    const first = await client.query<{ blurred_lat: string; blurred_lon: string }>(
-      `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display)
-       values ('yard', 31.920000, -110.970000, 'approved', true, 'blur')
-       returning blurred_lat::text, blurred_lon::text`,
-    );
-    for (let toggle = 0; toggle < 5; toggle += 1) {
-      await client.query(
-        `update plant_locations set private_display = 'hide' where lat = 31.920000`,
-      );
-      await client.query(
-        `update plant_locations set private_display = 'blur' where lat = 31.920000`,
-      );
-    }
-    const after = await client.query<{ blurred_lat: string; blurred_lon: string }>(
-      `select blurred_lat::text, blurred_lon::text
-       from plant_locations where lat = 31.920000`,
-    );
-    expect(after.rows[0]).toEqual(first.rows[0]);
-  });
-
-  it("BE1-04 places blurred points somewhere from 50 to 100 meters, not on a fixed ring", async () => {
-    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    const radii: number[] = [];
-    for (let index = 0; index < 12; index += 1) {
-      const lat = 31.2 + index * 0.01;
-      const row = await client.query<{
-        blur_radius_m: string;
-        blurred_lat: string;
-        blurred_lon: string;
-      }>(
-        `insert into plant_locations
-           (plant_id, lat, lon, status, private_yard, private_display)
-         values ('yard', $1, -110.200000, 'approved', true, 'blur')
-         returning blur_radius_m::text, blurred_lat::text, blurred_lon::text`,
-        [lat],
-      );
-      const distance = metersBetween(
-        lat,
-        -110.2,
-        Number(row.rows[0].blurred_lat),
-        Number(row.rows[0].blurred_lon),
-      );
-      radii.push(Number(row.rows[0].blur_radius_m));
-      expect(distance).toBeGreaterThanOrEqual(49);
-      expect(distance).toBeLessThanOrEqual(101);
-    }
-    expect(Math.min(...radii)).toBeLessThan(90);
-    expect(Math.max(...radii)).toBeLessThanOrEqual(100);
-  });
-
-  it("BE1-05 recomputes the blur when the exact spot moves", async () => {
-    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    const first = await client.query<{ blurred_lat: string; blurred_lon: string }>(
-      `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display)
-       values ('yard', 31.900004, -110.980000, 'approved', true, 'blur')
-       returning blurred_lat::text, blurred_lon::text`,
-    );
-    await client.query(
-      `update plant_locations set note = 'same place' where lat = 31.900004`,
-    );
-    const noted = await client.query<{ blurred_lat: string; blurred_lon: string }>(
-      `select blurred_lat::text, blurred_lon::text from plant_locations where lat = 31.900004`,
-    );
-    expect(noted.rows[0]).toEqual(first.rows[0]);
-
-    await client.query(`update plant_locations set lat = 31.950004 where lat = 31.900004`);
-    const moved = await client.query<{ lat: string; blurred_lat: string; blurred_lon: string }>(
-      `select lat::text, blurred_lat::text, blurred_lon::text
-       from plant_locations where plant_id = 'yard'`,
-    );
-    expect(moved.rows[0].lat).toBe("31.950004");
-    expect(moved.rows[0].blurred_lat).not.toBe(first.rows[0].blurred_lat);
-    const distance = metersBetween(
-      31.950004,
-      -110.98,
-      Number(moved.rows[0].blurred_lat),
-      Number(moved.rows[0].blurred_lon),
-    );
-    expect(distance).toBeGreaterThanOrEqual(49);
-    expect(distance).toBeLessThanOrEqual(101);
-  });
-
-  it("BE1-12 publishes the configured blur maximum, not the stored distance", async () => {
-    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    const stored = await client.query<{ blur_radius_m: string }>(
-      `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
-       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.200674, -110.200000)
-       returning blur_radius_m::text`,
-    );
-    const storedRadius = stored.rows[0].blur_radius_m;
-    expect(Number(storedRadius)).not.toBe(250);
-
-    await client.query(
-      `create or replace function catalog_blur_radius_m()
-       returns numeric language sql immutable
-       as $$ select 250::numeric $$`,
-    );
-    const outDir = mkdtempSync(path.join(tmpdir(), "qc-blur-max-"));
-    try {
-      await publishCatalog(client, {
-        outDir,
-        publishedBy: "Eric Rosenberg",
-        publishedAt: "2026-10-21T12:00:00.000Z",
-        readPhoto: (file) => Buffer.from(file),
-      });
-      const plantsJson = readFileSync(path.join(outDir, "v1", "plants.json"), "utf8");
-      const yard = JSON.parse(plantsJson).find((plant: { id: string }) => plant.id === "yard");
-      expect(yard.locations).toEqual([
-        {
-          lat: 31.200674,
-          lon: -110.2,
-          approximate: true,
-          accuracy: "Approximate, within 250 meters",
-        },
-      ]);
-      expect(plantsJson).not.toContain(storedRadius);
-      expect(plantsJson).not.toContain("within 100 meters");
-      expect(plantsJson).not.toMatch(/about \d+/);
-    } finally {
-      rmSync(outDir, { recursive: true, force: true });
-      await client.query(
-        `create or replace function catalog_blur_radius_m()
-         returns numeric language sql immutable
-         as $$ select 100::numeric $$`,
-      );
-    }
-  });
-
-  it("BE1-10 rejects a supplied blur farther than 100 meters and stores the measured distance", async () => {
-    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    await expect(
-      client.query(
-        `insert into plant_locations
-           (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
-         values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.245000, -110.200000)`,
-      ),
-    ).rejects.toThrow(/100 meters/);
-
-    const kept = await client.query<{
-      blurred_lat: string;
-      blurred_lon: string;
-      blur_radius_m: string;
-    }>(
-      `insert into plant_locations
-         (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
-       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.200674, -110.200000)
-       returning blurred_lat::text, blurred_lon::text, blur_radius_m::text`,
-    );
-    const measured = metersBetween(31.2, -110.2, 31.200674, -110.2);
-    expect(kept.rows[0].blurred_lat).toBe("31.200674");
-    expect(kept.rows[0].blurred_lon).toBe("-110.200000");
-    expect(kept.rows[0].blur_radius_m).not.toBeNull();
-    expect(Number(kept.rows[0].blur_radius_m)).toBeCloseTo(measured, 1);
-    expect(Number(kept.rows[0].blur_radius_m)).toBeGreaterThan(50);
-    expect(Number(kept.rows[0].blur_radius_m)).toBeLessThanOrEqual(100);
-  });
-
-  it("BE1-06 rejects a blurred point closer than 50 meters", async () => {
-    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
-    await expect(
-      client.query(
-        `insert into plant_locations
-           (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
-         values ('yard', 31.910000, -110.990000, 'approved', true, 'blur', 31.910000, -110.990000)`,
-      ),
-    ).rejects.toThrow(/50 meters/);
-    await expect(
-      client.query(
-        `insert into plant_locations
-           (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
-         values ('yard', 31.910000, -110.990000, 'approved', true, 'blur', 31.910090, -110.990000)`,
-      ),
-    ).rejects.toThrow(/50 meters/);
   });
 
   it("lets the service role read pending spots that the public role cannot", async () => {

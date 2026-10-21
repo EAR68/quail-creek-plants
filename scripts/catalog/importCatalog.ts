@@ -45,9 +45,6 @@ const LOCATION_KEYS = new Set([
   "pathName_note",
   "status",
   "private_yard",
-  "private_display",
-  "blurred_lat",
-  "blurred_lon",
 ]);
 
 const PHOTO_KEYS = new Set(["file", "caption"]);
@@ -105,11 +102,6 @@ export type LocationPlan = {
   statusSpecified: boolean;
   privateYard: boolean;
   privateYardSpecified: boolean;
-  privateDisplay: "blur" | "hide" | null;
-  privateDisplaySpecified: boolean;
-  blurredLat: number | null;
-  blurredLon: number | null;
-  blurredSpecified: boolean;
 };
 
 export type ImportPlan = {
@@ -229,10 +221,6 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
       rejectUnknown(item, LOCATION_KEYS, "Location");
       const statusSpecified = Object.prototype.hasOwnProperty.call(item, "status");
       const privateYardSpecified = Object.prototype.hasOwnProperty.call(item, "private_yard");
-      const privateDisplaySpecified = Object.prototype.hasOwnProperty.call(item, "private_display");
-      const blurredSpecified =
-        Object.prototype.hasOwnProperty.call(item, "blurred_lat") ||
-        Object.prototype.hasOwnProperty.call(item, "blurred_lon");
 
       let status: "pending" | "approved" = options.statusWhenMissing;
       if (statusSpecified) {
@@ -250,27 +238,6 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         privateYard = item.private_yard;
       }
 
-      let privateDisplay: "blur" | "hide" | null = null;
-      if (privateDisplaySpecified) {
-        if (item.private_display !== "blur" && item.private_display !== "hide") {
-          throw new Error('private_display must be "blur" or "hide".');
-        }
-        privateDisplay = item.private_display;
-      }
-      if (privateDisplay && !privateYard) {
-        throw new Error("private_display is only for a private yard.");
-      }
-
-      let blurredLat: number | null = null;
-      let blurredLon: number | null = null;
-      if (blurredSpecified) {
-        if (!Object.prototype.hasOwnProperty.call(item, "blurred_lat") || !Object.prototype.hasOwnProperty.call(item, "blurred_lon")) {
-          throw new Error("A blurred spot needs both blurred_lat and blurred_lon.");
-        }
-        blurredLat = coordinate(item.blurred_lat, "blurred_lat");
-        blurredLon = coordinate(item.blurred_lon, "blurred_lon");
-      }
-
       locations.push({
         plantId: id,
         lat: coordinate(item.lat, "lat"),
@@ -284,11 +251,6 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         statusSpecified,
         privateYard,
         privateYardSpecified,
-        privateDisplay,
-        privateDisplaySpecified,
-        blurredLat,
-        blurredLon,
-        blurredSpecified,
       });
     }
   }
@@ -406,10 +368,10 @@ export async function importCatalog(
       await client.query(
         `insert into plant_locations (
            plant_id, lat, lon, accuracy, recorded_on, note, path_name, path_name_note,
-           status, private_yard, private_display, blurred_lat, blurred_lon
+           status, private_yard
          ) values (
            $1, $2::numeric(10, 6), $3::numeric(10, 6), $4, $5, $6, $7, $8,
-           $9, $10, $11, $12::numeric(10, 6), $13::numeric(10, 6)
+           $9, $10
          )
          on conflict (plant_id, lat, lon) do update set
            accuracy = excluded.accuracy,
@@ -417,11 +379,8 @@ export async function importCatalog(
            note = excluded.note,
            path_name = excluded.path_name,
            path_name_note = excluded.path_name_note,
-           status = case when $14::boolean then excluded.status else plant_locations.status end,
-           private_yard = case when $15::boolean then excluded.private_yard else plant_locations.private_yard end,
-           private_display = case when $16::boolean then excluded.private_display else plant_locations.private_display end,
-           blurred_lat = case when $17::boolean then excluded.blurred_lat else plant_locations.blurred_lat end,
-           blurred_lon = case when $17::boolean then excluded.blurred_lon else plant_locations.blurred_lon end,
+           status = case when $11::boolean then excluded.status else plant_locations.status end,
+           private_yard = case when $12::boolean then excluded.private_yard else plant_locations.private_yard end,
            updated_at = now()`,
         [
           spot.plantId,
@@ -434,13 +393,8 @@ export async function importCatalog(
           spot.pathNameNote,
           spot.status,
           spot.privateYard,
-          spot.privateDisplay,
-          spot.blurredLat === null ? null : decimal(spot.blurredLat),
-          spot.blurredLon === null ? null : decimal(spot.blurredLon),
           spot.statusSpecified,
           spot.privateYardSpecified,
-          spot.privateDisplaySpecified,
-          spot.blurredSpecified,
         ],
       );
     }

@@ -19,14 +19,27 @@ A database is a set of linked lists. These are the lists:
 
 Some spots are fine to show exactly. A plant on a path or in a common area keeps its exact map point, so someone can stand next to it and name it.
 
-Two kinds of spots stay off the public copy:
+A **pending** spot still needs your check. It is not published. A brand-new spot added in the database starts as pending. The public role in the database cannot read a pending spot.
 
-- **Pending.** A spot that still needs your check. It is not published. A brand-new spot added in the database starts as pending.
-- **A private yard.** You mark the spot as a yard, then choose **blur** or **hide**. Blur replaces the exact point with a nearby approximate point. Hide leaves the spot out completely. If you mark a yard and do not choose, it is hidden. That is the safer choice.
+A **private yard** is a label on the spot. It does not move the map point. Once you approve it, the public copy uses the exact latitude and longitude, the same as a path or a common area. The public file also says the spot is a private yard, so the app can later show: 🏡 Private yard · Please view from the path
 
-The approximate point is picked **once** and saved. Hiding the spot and showing it again uses that same point. It does not jump to a new place. The point sits somewhere from **50 to 100 meters** away from the real plant. 100 meters is the farthest it goes, until you choose a different farthest distance. A point closer than 50 meters is refused. A point you supply that is farther than 100 meters is refused, and the distance that was measured is saved with the spot. If you move the exact spot, a new approximate point is picked for the new place. The exact yard point is never written into the public file.
+You cannot approve a private yard, and it cannot be published, until `owner_ok_at` is set. That is the record that someone agreed. `owner_ok_by` is the name of who agreed. That name stays in the private list. It is not written into the public file, and the public role cannot read it.
 
-The public role in the database cannot read pending spots, and it cannot read a private-yard row at all. The phone app does not read these lists. Later it would read only the published copy.
+The spot note stays private in the same way. It is not written into the public file, and the public role cannot read it. The plant's own description, care notes, and the other words already in the app are still part of the public copy.
+
+The phone app does not read these lists. Later it would read only the published copy.
+
+## The warning before a yard is added
+
+There is no add-plant screen yet. You and the Curator add plants in the table editor. Before a yard plant is approved, the person adding it must see this warning. The same words live in one place in the app code, so a later screen can show them without rewriting them.
+
+**This shares the exact spot**
+
+Everyone using Quail Creek Wonder will see exactly where this plant is, and that it's in a private yard.
+
+Only continue if it's your yard, or the owner said it's okay.
+
+When that person continues, set `owner_ok_at` to the current time and `owner_ok_by` to their name. Then you can approve the spot.
 
 ## What the current plants do
 
@@ -42,9 +55,7 @@ Publish reads the private lists and writes a numbered folder:
 - `manifest.json` is a short table of contents: the version, the date, who published, and a fingerprint for the list and each photo.
 - `photos/` holds the pictures for that version.
 
-Path and common-area spots stay exact. Pending spots are left out. A blurred yard shows the saved approximate point and says it is approximate, within the farthest distance you set. That distance is 100 meters until you change it. The public file uses that setting. It does not include how far that point was moved. A hidden yard is left out.
-
-The phone app does not show that a pin is approximate yet. That is Phase 2. Until then, a blurred yard would look like an exact pin on the map, so do not publish yard spots for people to use in the app.
+Path and common-area spots stay exact. An approved private yard stays exact too, and the public file marks it with `private_yard`. Pending spots are left out. A private yard without `owner_ok_at` cannot be approved or published. The public file does not include the spot note or the name of who agreed.
 
 There is no Publish button in the app. Nothing is uploaded.
 

@@ -2,13 +2,11 @@
 -- and does not create a Supabase account.
 --
 -- Public readers (the anon and authenticated roles) may see plant text,
--- photos, and approved path or common-area spots.
--- They cannot see pending spots, and they cannot see any private-yard row,
--- so exact yard coordinates never leave through the public role.
--- A blurred yard point is stored and reused when a spot is hidden and shown again.
--- Moving the exact latitude or longitude picks a new point.
--- The point is a random distance from 50 meters to the maximum, which is 100 meters
--- until the owner chooses another maximum. It is never the exact spot.
+-- photos, and approved spots, including an approved private yard.
+-- They cannot see pending spots.
+-- They cannot see a spot note, owner_ok_at, or owner_ok_by.
+-- A private yard is a label. Its exact coordinates are published once it is
+-- approved, and approval requires owner_ok_at.
 
 do $$
 begin
@@ -22,116 +20,6 @@ begin
     create role service_role nologin bypassrls;
   end if;
 end
-$$;
-
--- Maximum blur distance in meters. The stored point is somewhere from half of
--- this value up to this value. 100 is a stand-in until the owner chooses.
--- Changing it later does not move points that are already stored.
-create or replace function catalog_blur_radius_m()
-returns numeric
-language sql
-immutable
-as $$
-  select 100::numeric;
-$$;
-
-create or replace function catalog_meters_between(
-  lat1 numeric, lon1 numeric, lat2 numeric, lon2 numeric
-) returns numeric
-language sql
-immutable
-as $$
-  select (
-    2 * 6371000 * asin(least(1::double precision, sqrt(
-      power(sin(radians((lat2 - lat1)::double precision) / 2), 2)
-      + cos(radians(lat1::double precision)) * cos(radians(lat2::double precision))
-        * power(sin(radians((lon2 - lon1)::double precision) / 2), 2)
-    )))
-  )::numeric;
-$$;
-
-create or replace function plant_locations_before_write()
-returns trigger
-language plpgsql
-as $$
-declare
-  max_m numeric := catalog_blur_radius_m();
-  min_m numeric := max_m / 2;
-  distance_m numeric;
-  bearing double precision;
-  delta double precision;
-  lat1 double precision;
-  lon1 double precision;
-  lat2 double precision;
-  lon2 double precision;
-  placed_m numeric;
-  attempt integer;
-begin
-  if new.private_yard is true and new.private_display is null then
-    new.private_display := 'hide';
-  end if;
-
-  if new.private_yard is not true then
-    new.private_yard := false;
-    new.private_display := null;
-    new.blurred_lat := null;
-    new.blurred_lon := null;
-    new.blur_radius_m := null;
-    return new;
-  end if;
-
-  -- A new exact spot needs a new approximate point. Hiding the spot does not.
-  if tg_op = 'UPDATE' and (new.lat is distinct from old.lat or new.lon is distinct from old.lon) then
-    new.blurred_lat := null;
-    new.blurred_lon := null;
-    new.blur_radius_m := null;
-  end if;
-
-  if new.private_display = 'hide' then
-    return new;
-  end if;
-
-  if new.private_display = 'blur' and (new.blurred_lat is null) <> (new.blurred_lon is null) then
-    raise exception 'A blurred spot needs both blurred_lat and blurred_lon';
-  end if;
-
-  if new.private_display = 'blur' and new.blurred_lat is not null then
-    placed_m := catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon);
-    if placed_m < min_m then
-      raise exception 'The blurred point must be at least % meters from the exact spot', to_char(min_m, 'FM999990');
-    end if;
-    if placed_m > max_m then
-      raise exception 'The blurred point must be at most % meters from the exact spot', to_char(max_m, 'FM999990');
-    end if;
-    new.blur_radius_m := placed_m;
-    return new;
-  end if;
-
-  if new.private_display = 'blur' then
-    for attempt in 1..8 loop
-      distance_m := min_m + floor(random() * (max_m - min_m + 1));
-      bearing := random() * 2 * pi();
-      delta := distance_m::double precision / 6371000;
-      lat1 := radians(new.lat::double precision);
-      lon1 := radians(new.lon::double precision);
-      lat2 := asin(sin(lat1) * cos(delta) + cos(lat1) * sin(delta) * cos(bearing));
-      lon2 := lon1 + atan2(
-        sin(bearing) * sin(delta) * cos(lat1),
-        cos(delta) - sin(lat1) * sin(lat2)
-      );
-      new.blurred_lat := round(degrees(lat2)::numeric, 6);
-      new.blurred_lon := round(degrees(lon2)::numeric, 6);
-      new.blur_radius_m := distance_m;
-      placed_m := catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon);
-      exit when placed_m >= min_m and placed_m <= max_m;
-    end loop;
-    if catalog_meters_between(new.lat, new.lon, new.blurred_lat, new.blurred_lon) < min_m then
-      raise exception 'The blurred point must be at least % meters from the exact spot', to_char(min_m, 'FM999990');
-    end if;
-  end if;
-
-  return new;
-end;
 $$;
 
 create table plants (
@@ -190,27 +78,18 @@ create table plant_locations (
   path_name_note text,
   status text not null default 'pending',
   private_yard boolean not null default false,
-  private_display text,
-  blurred_lat numeric(10, 6),
-  blurred_lon numeric(10, 6),
-  blur_radius_m numeric,
+  owner_ok_at timestamptz,
+  owner_ok_by text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (plant_id, lat, lon),
   constraint location_status check (status in ('pending', 'approved')),
   constraint location_lat check (lat between -90 and 90),
   constraint location_lon check (lon between -180 and 180),
-  constraint location_private_display check (
-    (private_yard = false and private_display is null)
-    or (private_yard = true and private_display in ('blur', 'hide'))
-  ),
-  constraint location_blurred_pair check (
-    (blurred_lat is null and blurred_lon is null)
-    or (blurred_lat is not null and blurred_lon is not null)
-  ),
-  constraint location_blur_present check (
-    private_display is distinct from 'blur'
-    or (blurred_lat is not null and blurred_lon is not null)
+  constraint location_owner_ok check (
+    private_yard = false
+    or status <> 'approved'
+    or owner_ok_at is not null
   )
 );
 
@@ -232,23 +111,17 @@ create index photos_plant_id_idx on photos (plant_id);
 create index plant_locations_plant_id_idx on plant_locations (plant_id);
 create index plant_locations_status_idx on plant_locations (status);
 
-create trigger plant_locations_store_blur
-  before insert or update on plant_locations
-  for each row
-  execute function plant_locations_before_write();
-
 comment on table plants is 'One row per plant: names, description, care notes, and the other text from the catalog.';
 comment on table photos is 'One row per photo. The file name matches the picture in the catalog.';
-comment on table plant_locations is 'One row per spot. Exact coordinates stay here. Pending rows and private-yard rows are hidden from the public role.';
+comment on table plant_locations is 'One row per spot. Pending rows stay hidden. An approved private yard is published at its exact coordinates.';
 comment on table catalog_releases is 'One row each time a public catalog is published, so an earlier version can be found again.';
-comment on column plant_locations.lat is 'Exact latitude. Do not put this in a public file for a private yard.';
-comment on column plant_locations.lon is 'Exact longitude. Do not put this in a public file for a private yard.';
+comment on column plant_locations.lat is 'Exact latitude. Approved spots, including private yards, are published at this point.';
+comment on column plant_locations.lon is 'Exact longitude. Approved spots, including private yards, are published at this point.';
+comment on column plant_locations.note is 'Private spot note. Not part of the public file, and not readable by the public role.';
 comment on column plant_locations.status is 'pending stays private until it is approved. Only approved spots can be published.';
-comment on column plant_locations.private_yard is 'True for a resident yard. False for a path or common area, which is published exactly.';
-comment on column plant_locations.private_display is 'blur or hide for a private yard. If a yard has no choice, it is hidden.';
-comment on column plant_locations.blurred_lat is 'Approximate latitude. Kept while the spot is hidden. Recomputed only when the exact spot moves.';
-comment on column plant_locations.blurred_lon is 'Approximate longitude. Kept while the spot is hidden. Recomputed only when the exact spot moves.';
-comment on column plant_locations.blur_radius_m is 'Meters from the exact spot to the stored approximate point, between half the maximum and the maximum.';
+comment on column plant_locations.private_yard is 'True when the plant is in a private yard. This is a label. It does not move the coordinates.';
+comment on column plant_locations.owner_ok_at is 'Set when someone has agreed that this private yard can be shown at its exact spot. An approved private yard requires this.';
+comment on column plant_locations.owner_ok_by is 'Who agreed. Never publish this, and do not grant it to the public role.';
 
 alter table plants enable row level security;
 alter table photos enable row level security;
@@ -265,17 +138,14 @@ create policy photos_public_read on photos
 
 create policy locations_public_exact on plant_locations
   for select to anon, authenticated
-  using (status = 'approved' and private_yard = false);
+  using (status = 'approved');
 
 grant usage on schema public to anon, authenticated, service_role;
 revoke all on table plants, photos, plant_locations, catalog_releases from public;
 revoke all on plants, photos, plant_locations, catalog_releases from anon, authenticated;
-grant select on plants, photos, plant_locations to anon, authenticated;
+grant select on plants, photos to anon, authenticated;
+grant select (
+  id, plant_id, lat, lon, accuracy, recorded_on, path_name, path_name_note,
+  status, private_yard, created_at, updated_at
+) on plant_locations to anon, authenticated;
 grant select, insert, update, delete on plants, photos, plant_locations, catalog_releases to service_role;
-
-revoke all on function catalog_blur_radius_m() from public, anon, authenticated;
-revoke all on function catalog_meters_between(numeric, numeric, numeric, numeric) from public, anon, authenticated;
-revoke all on function plant_locations_before_write() from public, anon, authenticated;
-grant execute on function catalog_blur_radius_m() to service_role;
-grant execute on function catalog_meters_between(numeric, numeric, numeric, numeric) to service_role;
-grant execute on function plant_locations_before_write() to service_role;

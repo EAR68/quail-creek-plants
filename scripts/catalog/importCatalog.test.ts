@@ -37,15 +37,11 @@ describe("planCatalogImport", () => {
       statusSpecified: false,
       privateYard: false,
       privateYardSpecified: false,
-      privateDisplay: null,
-      privateDisplaySpecified: false,
-      blurredLat: null,
-      blurredLon: null,
-      blurredSpecified: false,
       pathName: "North Oak Hill Lane",
     });
-    expect(plan.locations.every((location) => location.blurredLat === null)).toBe(true);
     expect(plan.locations.every((location) => location.privateYard === false)).toBe(true);
+    expect(spot).not.toHaveProperty("blurredLat");
+    expect(spot).not.toHaveProperty("privateDisplay");
   });
 
   it("keeps an explicit pending yard spot pending and does not invent a blur", () => {
@@ -60,7 +56,6 @@ describe("planCatalogImport", () => {
               lon: -110.2,
               status: "pending",
               private_yard: true,
-              private_display: "blur",
               note: "By the patio",
             },
           ],
@@ -74,12 +69,37 @@ describe("planCatalogImport", () => {
       statusSpecified: true,
       privateYard: true,
       privateYardSpecified: true,
-      privateDisplay: "blur",
-      privateDisplaySpecified: true,
-      blurredLat: null,
-      blurredSpecified: false,
       note: "By the patio",
     });
+    expect(plan.locations[0]).not.toHaveProperty("privateDisplay");
+    expect(plan.locations[0]).not.toHaveProperty("blurredLat");
+  });
+
+  it("rejects blur fields the tables no longer store", () => {
+    expect(() =>
+      planCatalogImport(
+        [
+          {
+            id: "yard-plant",
+            common_name: "Yard Plant",
+            locations: [{ lat: 31.2, lon: -110.2, private_display: "hide" }],
+          },
+        ],
+        { statusWhenMissing: "approved" },
+      ),
+    ).toThrow(/private_display/);
+    expect(() =>
+      planCatalogImport(
+        [
+          {
+            id: "yard-plant",
+            common_name: "Yard Plant",
+            locations: [{ lat: 31.2, lon: -110.2, blurred_lat: 31.21, blurred_lon: -110.21 }],
+          },
+        ],
+        { statusWhenMissing: "approved" },
+      ),
+    ).toThrow(/blurred_lat/);
   });
 
   it("can leave a new draft import pending when the file has no status", () => {
@@ -99,34 +119,6 @@ describe("planCatalogImport", () => {
       statusSpecified: false,
       privateYard: false,
     });
-  });
-
-  it("passes stored blurred coordinates through unchanged", () => {
-    const source = [
-      {
-        id: "kept",
-        common_name: "Kept",
-        locations: [
-          {
-            lat: 31.2,
-            lon: -110.2,
-            private_yard: true,
-            private_display: "blur",
-            blurred_lat: 31.21,
-            blurred_lon: -110.21,
-          },
-        ],
-      },
-    ];
-    const first = planCatalogImport(source, { statusWhenMissing: "approved" });
-    const second = planCatalogImport(source, { statusWhenMissing: "approved" });
-    expect(first.locations[0]).toMatchObject({
-      blurredLat: 31.21,
-      blurredLon: -110.21,
-      blurredSpecified: true,
-    });
-    expect(second.locations[0].blurredLat).toBe(first.locations[0].blurredLat);
-    expect(second.locations[0].blurredLon).toBe(first.locations[0].blurredLon);
   });
 
   it("rejects a location status the database does not allow", () => {
@@ -187,8 +179,6 @@ describe("import script", () => {
     expect(readme).toMatch(/createdb/);
     expect(readme).toMatch(/createuser/);
     expect(readme).toMatch(/\/var\/run\/postgresql/);
-    expect(readme).toMatch(/Phase 2/);
-    expect(readme).toMatch(/approximate/i);
   });
 
   it("BE1-11 tells readers to use the installed Postgres version", () => {

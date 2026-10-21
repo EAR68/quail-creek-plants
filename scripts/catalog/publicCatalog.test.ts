@@ -14,10 +14,8 @@ function location(overrides: Record<string, unknown>) {
     lon: "-110.943424",
     status: "approved" as const,
     privateYard: false,
-    privateDisplay: null,
-    blurredLat: null,
-    blurredLon: null,
-    blurRadiusM: null,
+    ownerOkAt: null,
+    ownerOkBy: null,
     accuracy: "photo GPS",
     recordedOn: "2026-10-10",
     note: "On the path",
@@ -109,25 +107,12 @@ const locations = [
     lat: "31.500000",
     lon: "-110.500000",
     privateYard: true,
-    privateDisplay: "blur",
-    blurredLat: "31.500800",
-    blurredLon: "-110.500200",
-    blurRadiusM: "100",
+    ownerOkAt: "2026-10-21T15:00:00.000Z",
+    ownerOkBy: "Casey Owner",
     note: "By the private patio",
-    pathName: "Secret Lane",
-    pathNameNote: "Do not publish",
+    pathName: "North Yard Lane",
+    pathNameNote: "View from the path",
     accuracy: "photo GPS",
-  }),
-  location({
-    plantId: "yard-plant",
-    lat: "31.600000",
-    lon: "-110.600000",
-    privateYard: true,
-    privateDisplay: "hide",
-    blurredLat: "31.600900",
-    blurredLon: "-110.600900",
-    note: "Hidden yard",
-    pathName: "Hidden Lane",
   }),
 ];
 
@@ -143,7 +128,6 @@ function publish() {
     version: 3,
     publishedAt: "2026-10-21T12:00:00.000Z",
     publishedBy: "Eric Rosenberg",
-    blurMaximumM: 100,
   });
 }
 
@@ -163,147 +147,35 @@ describe("buildPublicCatalog", () => {
         approximate: false,
         accuracy: "photo GPS",
         date: "2026-10-10",
-        note: "On the path",
         pathName: "North Oak Hill Lane",
         pathName_note: "Nearest named road",
+        private_yard: false,
       },
     ]);
     expect(yardSpots).toEqual([
       {
-        lat: 31.5008,
-        lon: -110.5002,
-        approximate: true,
-        accuracy: "Approximate, within 100 meters",
+        lat: 31.5,
+        lon: -110.5,
+        approximate: false,
+        accuracy: "photo GPS",
+        date: "2026-10-10",
+        pathName: "North Yard Lane",
+        pathName_note: "View from the path",
+        private_yard: true,
       },
     ]);
     expect(release.plantsJson).not.toContain("31.111111");
     expect(release.plantsJson).not.toContain("-110.222222");
-    expect(release.plantsJson).not.toContain("31.500000");
-    expect(release.plantsJson).not.toContain("-110.500000");
-    expect(release.plantsJson).not.toContain("31.600000");
-    expect(release.plantsJson).not.toContain("31.600900");
-    expect(release.plantsJson).not.toContain("Secret Lane");
+    expect(release.plantsJson).not.toContain("On the path");
     expect(release.plantsJson).not.toContain("private patio");
+    expect(release.plantsJson).not.toContain("Casey Owner");
+    expect(release.plantsJson).not.toContain("owner_ok");
     expect(release.plantsJson).not.toContain("Pending Lane");
-    expect(release.plantsJson).not.toContain("Hidden Lane");
+    expect(release.plantsJson).not.toContain("Waiting for Eric");
+    expect(release.plantsJson).not.toMatch(/Approximate/);
   });
 
-  it("BE1-09 publishes a fixed accuracy phrase and never the blur radius", () => {
-    const release = buildPublicCatalog({
-      plants,
-      photos: [],
-      locations: [
-        location({
-          plantId: "yard-plant",
-          lat: "31.400000",
-          lon: "-110.400000",
-          privateYard: true,
-          privateDisplay: "blur",
-          blurredLat: "31.400800",
-          blurredLon: "-110.400200",
-          blurRadiusM: "67",
-          accuracy: null,
-          recordedOn: null,
-          note: null,
-          pathName: null,
-          pathNameNote: null,
-        }),
-      ],
-      photoBytes,
-      version: 1,
-      publishedAt: "2026-10-21T12:00:00.000Z",
-      publishedBy: "Eric Rosenberg",
-      blurMaximumM: 100,
-    });
-    const published = JSON.parse(release.plantsJson) as Array<{
-      id: string;
-      locations: Array<Record<string, unknown>>;
-    }>;
-    const yard = published.find((plant) => plant.id === "yard-plant");
-    expect(yard?.locations).toEqual([
-      {
-        lat: 31.4008,
-        lon: -110.4002,
-        approximate: true,
-        accuracy: "Approximate, within 100 meters",
-      },
-    ]);
-    expect(release.plantsJson).not.toContain("67");
-    expect(release.plantsJson).not.toMatch(/about \d+/);
-    expect(release.plantsJson).not.toContain("blur_radius");
-  });
-
-  it("BE1-12 builds the accuracy phrase from the configured maximum, not the stored distance", () => {
-    const release = buildPublicCatalog({
-      plants,
-      photos: [],
-      locations: [
-        location({
-          plantId: "yard-plant",
-          lat: "31.410000",
-          lon: "-110.410000",
-          privateYard: true,
-          privateDisplay: "blur",
-          blurredLat: "31.410800",
-          blurredLon: "-110.410200",
-          blurRadiusM: "67",
-          accuracy: null,
-          recordedOn: null,
-          note: null,
-          pathName: null,
-          pathNameNote: null,
-        }),
-      ],
-      photoBytes,
-      version: 1,
-      publishedAt: "2026-10-21T12:00:00.000Z",
-      publishedBy: "Eric Rosenberg",
-      blurMaximumM: 250,
-    });
-    const published = JSON.parse(release.plantsJson) as Array<{
-      id: string;
-      locations: Array<Record<string, unknown>>;
-    }>;
-    const yard = published.find((plant) => plant.id === "yard-plant");
-    expect(yard?.locations).toEqual([
-      {
-        lat: 31.4108,
-        lon: -110.4102,
-        approximate: true,
-        accuracy: "Approximate, within 250 meters",
-      },
-    ]);
-    expect(release.plantsJson).not.toContain("67");
-    expect(release.plantsJson).not.toContain("within 100 meters");
-    expect(release.plantsJson).not.toMatch(/about \d+/);
-  });
-
-  it("uses the stored blurred point on every publish", () => {
-    const first = publish();
-    const second = buildPublicCatalog({
-      plants,
-      photos: [
-        { plantId: "ocotillo", file: "ocotillo_1_habit.jpg", caption: "The plant", sortOrder: 0 },
-        { plantId: "yard-plant", file: "yard_1.jpg", caption: "A flower", sortOrder: 0 },
-      ],
-      locations,
-      photoBytes,
-      version: 4,
-      publishedAt: "2026-10-22T12:00:00.000Z",
-      publishedBy: "Eric Rosenberg",
-      blurMaximumM: 100,
-    });
-    const firstYard = JSON.parse(first.plantsJson).find(
-      (plant: { id: string }) => plant.id === "yard-plant",
-    );
-    const secondYard = JSON.parse(second.plantsJson).find(
-      (plant: { id: string }) => plant.id === "yard-plant",
-    );
-    expect(secondYard.locations).toEqual(firstYard.locations);
-    expect(firstYard.locations[0].lat).toBe(31.5008);
-  });
-
-  it("refuses to invent a blurred point at publish time", () => {
+  it("refuses to publish a private yard until the owner has agreed", () => {
     expect(() =>
       buildPublicCatalog({
         plants,
@@ -311,19 +183,20 @@ describe("buildPublicCatalog", () => {
         locations: [
           location({
             plantId: "yard-plant",
+            lat: "31.400000",
+            lon: "-110.400000",
             privateYard: true,
-            privateDisplay: "blur",
-            blurredLat: null,
-            blurredLon: null,
+            ownerOkAt: null,
+            ownerOkBy: "Casey Owner",
+            note: "By the private patio",
           }),
         ],
         photoBytes,
         version: 1,
         publishedAt: "2026-10-21T12:00:00.000Z",
         publishedBy: "Eric Rosenberg",
-        blurMaximumM: 100,
       }),
-    ).toThrow(/blurred/i);
+    ).toThrow(/owner/i);
   });
 
   it("writes a versioned manifest with photo fingerprints", () => {
@@ -371,7 +244,6 @@ describe("buildPublicCatalog", () => {
         version: 1,
         publishedAt: "2026-10-21T12:00:00.000Z",
         publishedBy: "  ",
-        blurMaximumM: 100,
       }),
     ).toThrow(/published/i);
   });
