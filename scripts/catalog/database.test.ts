@@ -495,6 +495,53 @@ describe("catalog database", () => {
     expect(distance).toBeLessThanOrEqual(101);
   });
 
+  it("BE1-12 publishes the configured blur maximum, not the stored distance", async () => {
+    await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
+    const stored = await client.query<{ blur_radius_m: string }>(
+      `insert into plant_locations
+         (plant_id, lat, lon, status, private_yard, private_display, blurred_lat, blurred_lon)
+       values ('yard', 31.200000, -110.200000, 'approved', true, 'blur', 31.200674, -110.200000)
+       returning blur_radius_m::text`,
+    );
+    const storedRadius = stored.rows[0].blur_radius_m;
+    expect(Number(storedRadius)).not.toBe(250);
+
+    await client.query(
+      `create or replace function catalog_blur_radius_m()
+       returns numeric language sql immutable
+       as $$ select 250::numeric $$`,
+    );
+    const outDir = mkdtempSync(path.join(tmpdir(), "qc-blur-max-"));
+    try {
+      await publishCatalog(client, {
+        outDir,
+        publishedBy: "Eric Rosenberg",
+        publishedAt: "2026-10-21T12:00:00.000Z",
+        readPhoto: (file) => Buffer.from(file),
+      });
+      const plantsJson = readFileSync(path.join(outDir, "v1", "plants.json"), "utf8");
+      const yard = JSON.parse(plantsJson).find((plant: { id: string }) => plant.id === "yard");
+      expect(yard.locations).toEqual([
+        {
+          lat: 31.200674,
+          lon: -110.2,
+          approximate: true,
+          accuracy: "Approximate, within 250 meters",
+        },
+      ]);
+      expect(plantsJson).not.toContain(storedRadius);
+      expect(plantsJson).not.toContain("within 100 meters");
+      expect(plantsJson).not.toMatch(/about \d+/);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+      await client.query(
+        `create or replace function catalog_blur_radius_m()
+         returns numeric language sql immutable
+         as $$ select 100::numeric $$`,
+      );
+    }
+  });
+
   it("BE1-10 rejects a supplied blur farther than 100 meters and stores the measured distance", async () => {
     await client.query(`insert into plants (id, common_name) values ('yard', 'Yard')`);
     await expect(

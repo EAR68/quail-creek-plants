@@ -143,6 +143,7 @@ function publish() {
     version: 3,
     publishedAt: "2026-10-21T12:00:00.000Z",
     publishedBy: "Eric Rosenberg",
+    blurMaximumM: 100,
   });
 }
 
@@ -212,6 +213,7 @@ describe("buildPublicCatalog", () => {
       version: 1,
       publishedAt: "2026-10-21T12:00:00.000Z",
       publishedBy: "Eric Rosenberg",
+      blurMaximumM: 100,
     });
     const published = JSON.parse(release.plantsJson) as Array<{
       id: string;
@@ -231,6 +233,51 @@ describe("buildPublicCatalog", () => {
     expect(release.plantsJson).not.toContain("blur_radius");
   });
 
+  it("BE1-12 builds the accuracy phrase from the configured maximum, not the stored distance", () => {
+    const release = buildPublicCatalog({
+      plants,
+      photos: [],
+      locations: [
+        location({
+          plantId: "yard-plant",
+          lat: "31.410000",
+          lon: "-110.410000",
+          privateYard: true,
+          privateDisplay: "blur",
+          blurredLat: "31.410800",
+          blurredLon: "-110.410200",
+          blurRadiusM: "67",
+          accuracy: null,
+          recordedOn: null,
+          note: null,
+          pathName: null,
+          pathNameNote: null,
+        }),
+      ],
+      photoBytes,
+      version: 1,
+      publishedAt: "2026-10-21T12:00:00.000Z",
+      publishedBy: "Eric Rosenberg",
+      blurMaximumM: 250,
+    });
+    const published = JSON.parse(release.plantsJson) as Array<{
+      id: string;
+      locations: Array<Record<string, unknown>>;
+    }>;
+    const yard = published.find((plant) => plant.id === "yard-plant");
+    expect(yard?.locations).toEqual([
+      {
+        lat: 31.4108,
+        lon: -110.4102,
+        approximate: true,
+        accuracy: "Approximate, within 250 meters",
+      },
+    ]);
+    expect(release.plantsJson).not.toContain("67");
+    expect(release.plantsJson).not.toContain("within 100 meters");
+    expect(release.plantsJson).not.toMatch(/about \d+/);
+  });
+
   it("uses the stored blurred point on every publish", () => {
     const first = publish();
     const second = buildPublicCatalog({
@@ -244,6 +291,7 @@ describe("buildPublicCatalog", () => {
       version: 4,
       publishedAt: "2026-10-22T12:00:00.000Z",
       publishedBy: "Eric Rosenberg",
+      blurMaximumM: 100,
     });
     const firstYard = JSON.parse(first.plantsJson).find(
       (plant: { id: string }) => plant.id === "yard-plant",
@@ -273,6 +321,7 @@ describe("buildPublicCatalog", () => {
         version: 1,
         publishedAt: "2026-10-21T12:00:00.000Z",
         publishedBy: "Eric Rosenberg",
+        blurMaximumM: 100,
       }),
     ).toThrow(/blurred/i);
   });
@@ -322,6 +371,7 @@ describe("buildPublicCatalog", () => {
         version: 1,
         publishedAt: "2026-10-21T12:00:00.000Z",
         publishedBy: "  ",
+        blurMaximumM: 100,
       }),
     ).toThrow(/published/i);
   });

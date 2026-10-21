@@ -65,7 +65,14 @@ function textOrNull(value: unknown): string | null {
   return trimmed ? value : null;
 }
 
-function publicSpot(location: StoredLocation): Record<string, unknown> {
+function blurAccuracy(maximumM: number): string {
+  if (!Number.isFinite(maximumM) || maximumM <= 0) {
+    throw new Error("The blur maximum must be a positive number of meters.");
+  }
+  return `Approximate, within ${String(maximumM)} meters`;
+}
+
+function publicSpot(location: StoredLocation, blurMaximumM: number): Record<string, unknown> {
   if (location.status !== "approved") return {};
   if (location.privateYard && location.privateDisplay === "hide") return {};
   if (location.privateYard && location.privateDisplay !== "blur") return {};
@@ -93,7 +100,7 @@ function publicSpot(location: StoredLocation): Record<string, unknown> {
     lat: coordinate(location.blurredLat),
     lon: coordinate(location.blurredLon),
     approximate: true,
-    accuracy: "Approximate, within 100 meters",
+    accuracy: blurAccuracy(blurMaximumM),
   };
 }
 
@@ -147,12 +154,14 @@ export function buildPublicCatalog(input: {
   version: number;
   publishedAt: string;
   publishedBy: string;
+  blurMaximumM: number;
 }): PublicRelease {
   const publishedBy = input.publishedBy.trim();
   if (!publishedBy) throw new Error("A published catalog needs the name of who published it.");
   if (!Number.isInteger(input.version) || input.version < 1) {
     throw new Error("Catalog version must be 1 or more.");
   }
+  blurAccuracy(input.blurMaximumM);
 
   const photosByPlant = new Map<string, StoredPhoto[]>();
   for (const photo of input.photos) {
@@ -166,7 +175,7 @@ export function buildPublicCatalog(input: {
 
   const spotsByPlant = new Map<string, Array<Record<string, unknown>>>();
   for (const location of input.locations) {
-    const spot = publicSpot(location);
+    const spot = publicSpot(location, input.blurMaximumM);
     if (!("lat" in spot)) continue;
     const list = spotsByPlant.get(location.plantId) ?? [];
     list.push(spot);
@@ -261,7 +270,11 @@ export async function publishCatalog(
     const versionRows = await client.query(
       "select coalesce(max(version), 0) + 1 as version from catalog_releases",
     );
+    const maximumRows = await client.query(
+      "select catalog_blur_radius_m()::text as blur_maximum_m",
+    );
     const version = Number(versionRows.rows[0]?.version ?? 1);
+    const blurMaximumM = Number(maximumRows.rows[0]?.blur_maximum_m);
     const publishedAt = options.publishedAt ?? new Date().toISOString();
     const photoBytes = new Map<string, Uint8Array>();
     for (const photo of photoRows.rows) {
@@ -300,6 +313,7 @@ export async function publishCatalog(
       version,
       publishedAt,
       publishedBy: options.publishedBy,
+      blurMaximumM,
     });
 
     const versionDir = path.join(options.outDir, `v${version}`);

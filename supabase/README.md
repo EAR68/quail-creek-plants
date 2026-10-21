@@ -42,7 +42,7 @@ Publish reads the private lists and writes a numbered folder:
 - `manifest.json` is a short table of contents: the version, the date, who published, and a fingerprint for the list and each photo.
 - `photos/` holds the pictures for that version.
 
-Path and common-area spots stay exact. Pending spots are left out. A blurred yard shows the saved approximate point and says it is approximate, within 100 meters. The public file does not include how far that point was moved. A hidden yard is left out.
+Path and common-area spots stay exact. Pending spots are left out. A blurred yard shows the saved approximate point and says it is approximate, within the farthest distance you set. That distance is 100 meters until you change it. The public file uses that setting. It does not include how far that point was moved. A hidden yard is left out.
 
 The phone app does not show that a pin is approximate yet. That is Phase 2. Until then, a blurred yard would look like an exact pin on the map, so do not publish yard spots for people to use in the app.
 
