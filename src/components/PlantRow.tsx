@@ -45,6 +45,7 @@ export function PlantRow({
         {photo ? (
           <PlantImage
             file={photo.file}
+            remoteUri={photo.remoteUri}
             thumb
             label={photo.caption}
             width={compact ? 40 : theme.size.listThumb}

@@ -44,6 +44,7 @@ export function PlantLink({
           {photo ? (
             <PlantImage
               file={photo.file}
+              remoteUri={photo.remoteUri}
               thumb
               label={photo.caption}
               height={layout === "grid" ? 160 : 96}

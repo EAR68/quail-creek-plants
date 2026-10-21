@@ -242,7 +242,7 @@ export function PhotoGallery({
               onPress={() => openAt(itemIndex)}
               style={{ width, height: PHOTO_HEIGHT }}
             >
-              <PlantImage file={item.file} label={item.caption} height={PHOTO_HEIGHT} decorative />
+              <PlantImage file={item.file} remoteUri={item.remoteUri} label={item.caption} height={PHOTO_HEIGHT} decorative />
             </Pressable>
           ))}
         </ScrollView>
@@ -350,7 +350,9 @@ function FullSizeViewer({
   const [frame, setFrame] = useState({ width: 320, height: 420 });
   const frameWidth = useRef(320);
   const indexRef = useRef(index);
-  indexRef.current = index;
+  useEffect(() => {
+    indexRef.current = index;
+  }, [index]);
 
   function applyScale(next: number) {
     const clamped = Math.min(4, Math.max(1, next));
@@ -386,6 +388,7 @@ function FullSizeViewer({
     .onBegin(() => {
       pinchStart.value = scaleShared.value;
     })
+    // eslint-disable-next-line react-hooks/refs -- gesture callback runs after render
     .onUpdate((event) => {
       const next = Math.min(4, Math.max(1, pinchStart.value * event.scale));
       scaleShared.value = next;
@@ -459,6 +462,7 @@ function FullSizeViewer({
                 {paging ? (
                   <PlantImage
                     file={item.file}
+                    remoteUri={item.remoteUri}
                     label={photoAccessLabel(item)}
                     height={frame.height}
                     width={frame.width}
@@ -468,6 +472,7 @@ function FullSizeViewer({
                     <View style={{ width: frame.width * scale, height: frame.height * scale }}>
                       <PlantImage
                         file={item.file}
+                        remoteUri={item.remoteUri}
                         label={photoAccessLabel(item)}
                         height={frame.height * scale}
                       />

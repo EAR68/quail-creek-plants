@@ -7,6 +7,7 @@ import { FormattedText, openLink } from "@/components/FormattedText";
 import { LookCloserCard } from "@/components/LookCloserCard";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { PlantMap } from "@/components/PlantMap";
+import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
@@ -14,8 +15,7 @@ import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { shortScientificName } from "@/data/text";
 import type { PlantView, SectionGroup } from "@/data/types";
-import { bundledCatalog } from "@/services/catalogSource";
-import { useFavorites } from "@/state/AppState";
+import { useCatalog, useFavorites } from "@/state/AppState";
 import { categoryGlyph, theme } from "@/theme/theme";
 import { PrivateYardChip } from "@/components/PrivateYardChip";
 import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
@@ -33,14 +33,21 @@ export default function PlantDetailScreen() {
   const params = useLocalSearchParams<{ id: string; yard?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
-  const loaded = id ? bundledCatalog.getPlant(id) : undefined;
+  const catalog = useCatalog();
+  const loaded = id ? catalog.getPlant(id) : undefined;
   const plant =
     loaded && __DEV__ && yard === "1"
       ? { ...loaded, locations: loaded.locations.map((spot) => ({ ...spot, privateYard: true })) }
       : loaded;
 
   return (
-    <Screen header={<View style={styles.headerBar}><BackBar /></View>} landmark={plant?.commonName ?? "Plant"}>
+    <Screen
+      header={<View style={styles.headerBar}><BackBar /></View>}
+      landmark={plant?.commonName ?? "Plant"}
+      refreshing={catalog.refreshing}
+      onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
+    >
+      <SavedPlantsNote />
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
       {plant ? <PlantBody plant={plant} /> : <Missing />}
     </Screen>

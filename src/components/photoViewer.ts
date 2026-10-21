@@ -27,8 +27,8 @@ function inkAt(alpha: number): string {
 export function touchPoint(nativeEvent: {
   pageX?: number;
   pageY?: number;
-  changedTouches?: Array<{ pageX?: number; pageY?: number }>;
-  touches?: Array<{ pageX?: number; pageY?: number }>;
+  changedTouches?: { pageX?: number; pageY?: number }[];
+  touches?: { pageX?: number; pageY?: number }[];
 }): { x: number; y: number } {
   const touch = nativeEvent.changedTouches?.[0] ?? nativeEvent.touches?.[0];
   return {
