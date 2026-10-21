@@ -1,6 +1,7 @@
 /**
  * A text-size change can arrive in the same chrome update as a resize.
- * The map has already fitted. Keep the camera and its padding.
+ * The map has already fitted. Keep the camera center and zoom, and let the
+ * caller recompute padding so pins clear the taller controls.
  * The first chrome update still fits, and an open card still frames the pin.
  */
 export function chromeKeepsCamera(

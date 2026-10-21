@@ -1,5 +1,7 @@
+import Constants from "expo-constants";
 import { StyleSheet, View } from "react-native";
 
+import { appVersionLabel } from "@/components/appVersion";
 import { openLink } from "@/components/FormattedText";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText, BackBar } from "@/components/ui";
@@ -71,7 +73,7 @@ export default function AboutScreen() {
         Street map © OpenStreetMap contributors, via OpenFreeMap.
       </AppText>
       <AppText kind="caption" color={theme.colors.inkMuted}>
-        Version 1.0
+        {appVersionLabel(Constants.expoConfig?.version ?? "1.0.1", Constants.expoConfig?.android?.versionCode ?? 4)}
       </AppText>
     </Screen>
   );

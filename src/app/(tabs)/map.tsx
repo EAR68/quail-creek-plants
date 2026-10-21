@@ -23,7 +23,7 @@ import { useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { OFFLINE_HEADING, mapFallbackLayout } from "@/components/mapFallback";
-import { TILE_BANNER } from "@/components/mapTiles";
+import { TILE_BANNER, tileBannerLayout } from "@/components/mapTiles";
 import { offlineWhereState } from "@/components/offlineWhere";
 import type { TryAgainResult } from "@/components/mapRetry";
 import { readFontScale } from "@/components/fontScale";
@@ -70,6 +70,7 @@ export default function MapScreen() {
   const [mapAttempt, setMapAttempt] = useState(0);
   const [mapAvailable, setMapAvailable] = useState(true);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
+  const [bannerHeight, setBannerHeight] = useState(0);
   const [attemptPhase, setAttemptPhase] = useState<TryAgainResult>("loaded");
   const manualRetry = useTryAgain(mapAvailable ? "loaded" : attemptPhase, () => {
     setAttemptPhase("pending");
@@ -194,18 +195,29 @@ export default function MapScreen() {
       timers.forEach((timer) => clearTimeout(timer));
     };
   }, [browseOpacity, mapAvailable, reduceMotion, selectedId]);
+  const safeTop = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0);
   const chrome = useMemo(() => {
     const base = mapChrome(
-      Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0),
+      safeTop,
       androidZoomShift({
         platform: Platform.OS,
         dev: typeof __DEV__ !== "undefined" && __DEV__,
         executionEnvironment: Constants.executionEnvironment,
       }),
     );
-    const toolsTop = stackBottom > base.titleTop ? stackBottom + 8 : base.toolsTop;
+    const banner = tileBannerLayout({
+      safeTop,
+      viewportWidth: windowSize.width,
+      bannerHeight: tilesIncomplete ? bannerHeight : 0,
+      controlsTop: base.titleTop,
+      zoomTop: base.zoomTop,
+      sheetHeight: sheetCover,
+    });
+    const toolsTop = stackBottom > banner.controlsTop ? stackBottom + 8 : base.toolsTop;
     return {
       ...base,
+      titleTop: banner.controlsTop,
+      zoomTop: banner.zoomTop,
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
@@ -214,7 +226,15 @@ export default function MapScreen() {
       zoomHeight: 96,
       controlRects: selectedId ? [] : controlBoxes,
     };
-  }, [controlBoxes, controlsRight, fontScale, insets.top, selectedId, sheetCover, stackBottom]);
+  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, selectedId, sheetCover, stackBottom, tilesIncomplete, windowSize.width]);
+  const bannerFrame = tileBannerLayout({
+    safeTop,
+    viewportWidth: windowSize.width,
+    bannerHeight: tilesIncomplete ? bannerHeight : 0,
+    controlsTop: chrome.titleTop,
+    zoomTop: chrome.zoomTop,
+    sheetHeight: sheetCover,
+  });
   const listPad = listBottomPad(insets.bottom);
   const fallbackLayout = mapFallbackLayout({
     fontScale,
@@ -576,8 +596,13 @@ export default function MapScreen() {
       {mapAvailable && tilesIncomplete ? (
         <View
           pointerEvents="none"
+          accessibilityRole="alert"
           accessibilityLiveRegion="polite"
-          style={[styles.tileBanner, { bottom: Math.max(12, sheetCover + 12) }]}
+          onLayout={(event) => {
+            const next = Math.round(event.nativeEvent.layout.height);
+            setBannerHeight((current) => (current === next ? current : next));
+          }}
+          style={[styles.tileBanner, { top: bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
         >
           <AppText kind="body" color={theme.colors.ink}>
             {TILE_BANNER}

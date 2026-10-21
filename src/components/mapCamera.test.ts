@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { chromeKeepsCamera } from "@/components/mapCamera";
+import { buildMapHtml } from "@/components/mapHtml";
+import { mapPadding } from "@/components/safeInset";
 
 describe("font scale camera", () => {
   it("keeps the camera when text size changes after the map has fitted", () => {
@@ -22,5 +24,55 @@ describe("font scale camera", () => {
     expect(chromeKeepsCamera({ fontScale: 1, toolsTop: 132 }, { fontScale: 1, toolsTop: 140 }, true, false, true)).toBe(
       false,
     );
+  });
+
+  it("R4-01 keeps the camera and recomputes padding after text size and a resize", () => {
+    const stale = mapPadding({
+      titleTop: 12,
+      zoomTop: 12,
+      rightInset: 8,
+      toolsTop: 132,
+      controlsRight: 227,
+      fontScale: 1,
+      sheetHeight: 0,
+    });
+    expect(stale).toEqual({ top: 164, left: 227, right: 88, bottom: 104 });
+
+    const fresh = mapPadding({
+      titleTop: 12,
+      zoomTop: 12,
+      rightInset: 8,
+      toolsTop: 300,
+      controlsRight: 227,
+      fontScale: 2,
+      sheetHeight: 0,
+    });
+    expect(fresh.top).toBe(332);
+    expect(
+      chromeKeepsCamera(
+        { fontScale: 1, toolsTop: 132, controlsRight: 227 },
+        { fontScale: 2, toolsTop: 300, controlsRight: 227, sheetHeight: 0 },
+        true,
+        false,
+        true,
+      ),
+    ).toBe(true);
+
+    const html = buildMapHtml([
+      {
+        id: "ocotillo",
+        name: "Ocotillo",
+        number: 1,
+        latitude: 31.89,
+        longitude: -110.94,
+        color: "#23402C",
+      },
+    ]);
+    const start = html.indexOf("if (chromeKeepsCamera(previousChrome");
+    const end = html.indexOf("window.__chromeApplied = true");
+    const held = html.slice(start, end);
+    expect(held).toContain("cameraPadding()");
+    expect(held).not.toContain("fitCamera(");
+    expect(held).not.toContain("easeCamera(");
   });
 });

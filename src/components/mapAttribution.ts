@@ -1,0 +1,21 @@
+/**
+ * OpenStreetMap credit, in pixels from the bottom of the map.
+ * An open plant card covers that many pixels, so the credit sits just above it.
+ */
+export function attributionBottom(sheetHeight: number): number {
+  const sheet = Math.max(0, Math.round(Number(sheetHeight) || 0));
+  return 8 + sheet;
+}
+
+export const placeAttributionSource = `function attributionBottom(sheetHeight) {
+  var sheet = Math.max(0, Math.round(Number(sheetHeight) || 0));
+  return 8 + sheet;
+}
+function placeAttribution(chrome) {
+  var bottom = attributionBottom(chrome && chrome.sheetHeight) + "px";
+  var nodes = document.querySelectorAll(".map-credit, .maplibregl-ctrl-attrib, .maplibregl-ctrl-bottom-right");
+  for (var i = 0; i < nodes.length; i += 1) {
+    nodes[i].style.bottom = bottom;
+    nodes[i].style.zIndex = "4";
+  }
+}`;
