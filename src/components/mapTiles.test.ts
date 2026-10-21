@@ -56,5 +56,8 @@ describe("tile and glyph failures after load", () => {
     expect(plantMap).toContain('accessibilityRole="alert"');
     const html = readFileSync("src/components/mapHtml.ts", "utf8");
     expect(html).toContain("placeAttribution");
+    const attribution = readFileSync("src/components/mapAttribution.ts", "utf8");
+    expect(attribution).toContain(".maplibregl-ctrl-bottom-right");
+    expect(attribution).not.toContain("maplibregl-ctrl-attrib");
   });
 });

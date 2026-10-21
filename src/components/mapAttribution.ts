@@ -13,7 +13,7 @@ export const placeAttributionSource = `function attributionBottom(sheetHeight) {
 }
 function placeAttribution(chrome) {
   var bottom = attributionBottom(chrome && chrome.sheetHeight) + "px";
-  var nodes = document.querySelectorAll(".map-credit, .maplibregl-ctrl-attrib, .maplibregl-ctrl-bottom-right");
+  var nodes = document.querySelectorAll(".map-credit, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left");
   for (var i = 0; i < nodes.length; i += 1) {
     nodes[i].style.bottom = bottom;
     nodes[i].style.zIndex = "4";
