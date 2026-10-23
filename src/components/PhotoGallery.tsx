@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type MutableRefObject } from "react";
 import {
   AccessibilityInfo,
   Modal,
@@ -12,7 +12,13 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { Gesture, GestureDetector, GestureHandlerRootView, ScrollView as GestureScrollView } from "react-native-gesture-handler";
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+  ScrollView as GestureScrollView,
+  type GestureType,
+} from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -29,13 +35,17 @@ import {
   PHOTO_DOUBLE_TAP_MAX_DELAY,
   PHOTO_DOUBLE_TAP_MAX_DISTANCE,
   PHOTO_FITTED_STYLE,
+  PHOTO_GESTURE_DEBUG,
   PHOTO_ZOOM_MAX,
   PHOTO_ZOOM_SPRING,
   applyFocalZoom,
+  commitPinchPointers,
   doubleTapPhotoZoom,
   focalFromCenter,
+  panDeltaAfterLift,
   panPhoto,
   photoFitControlsEnabled,
+  photoGestureDebugLine,
   photoPagingLocked,
   photoStepMotion,
   resetPhotoZoom,
@@ -357,6 +367,7 @@ function FullSizeViewer({
   const drag = useRef({ x: 0, scroll: 0 });
   const [scale, setScale] = useState(1);
   const [pinching, setPinching] = useState(false);
+  const [gestureDebug, setGestureDebug] = useState("gesture log");
   const scaleRef = useRef(1);
   const zoomTarget = useRef(resetPhotoZoom());
   const scaleSv = useSharedValue(1);
@@ -367,6 +378,13 @@ function FullSizeViewer({
   const originTy = useSharedValue(0);
   const originFocalX = useSharedValue(0);
   const originFocalY = useSharedValue(0);
+  const savedScale = useSharedValue(1);
+  const savedTx = useSharedValue(0);
+  const savedTy = useSharedValue(0);
+  const panBaseX = useSharedValue(0);
+  const panBaseY = useSharedValue(0);
+  const lastPointers = useSharedValue(0);
+  const doubleTapRef = useRef<GestureType | null>(null);
   const frameW = useSharedValue(320);
   const frameH = useSharedValue(420);
   const pagingLocked = useSharedValue(false);
@@ -398,11 +416,41 @@ function FullSizeViewer({
       txSv.value = next.translateX;
       tySv.value = next.translateY;
     }
+    savedScale.value = next.scale;
+    savedTx.value = next.translateX;
+    savedTy.value = next.translateY;
     syncScale(next.scale);
   }
 
   function announceZoom(nextScale: number) {
     AccessibilityInfo.announceForAccessibility(zoomLevelAnnouncement(nextScale));
+  }
+
+  function traceGesture(
+    gesture: string,
+    state: string,
+    pointers: number,
+    focalX: number,
+    focalY: number,
+    nextScale: number,
+    translateX: number,
+    translateY: number,
+    frozen: boolean,
+  ) {
+    if (!PHOTO_GESTURE_DEBUG) return;
+    const line = photoGestureDebugLine({
+      gesture,
+      state,
+      pointers,
+      focalX,
+      focalY,
+      scale: nextScale,
+      translateX,
+      translateY,
+      frozen,
+    });
+    console.log(line);
+    setGestureDebug(line);
   }
 
   function finishZoom(next: PhotoZoom) {
@@ -467,12 +515,47 @@ function FullSizeViewer({
       originTy.value = tySv.value;
       originFocalX.value = focal.x;
       originFocalY.value = focal.y;
+      savedScale.value = scaleSv.value;
+      savedTx.value = txSv.value;
+      savedTy.value = tySv.value;
+      lastPointers.value = event.numberOfPointers;
+      if (PHOTO_GESTURE_DEBUG) {
+        runOnJS(traceGesture)(
+          "pinch",
+          "begin",
+          event.numberOfPointers,
+          focal.x,
+          focal.y,
+          scaleSv.value,
+          txSv.value,
+          tySv.value,
+          false,
+        );
+      }
       runOnJS(setPinching)(true);
     })
     // Gesture worklets read shared values on the UI thread. The compiler sees that as a render-time ref read.
     // eslint-disable-next-line react-hooks/refs
     .onUpdate((event) => {
       const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
+      const pointersChanged = event.numberOfPointers !== lastPointers.value;
+      lastPointers.value = event.numberOfPointers;
+      if (event.numberOfPointers < 2) {
+        if (PHOTO_GESTURE_DEBUG && pointersChanged) {
+          runOnJS(traceGesture)(
+            "pinch",
+            "pointer",
+            event.numberOfPointers,
+            focal.x,
+            focal.y,
+            savedScale.value,
+            savedTx.value,
+            savedTy.value,
+            true,
+          );
+        }
+        return;
+      }
       const next = applyFocalZoom({
         startScale: originScale.value,
         startTranslateX: originTx.value,
@@ -485,45 +568,74 @@ function FullSizeViewer({
         frameWidth: frameW.value,
         frameHeight: frameH.value,
       });
-      scaleSv.value = next.scale;
-      txSv.value = next.translateX;
-      tySv.value = next.translateY;
-      const locked = photoPagingLocked(next.scale);
+      const kept = commitPinchPointers(null, { ...next, numberOfPointers: event.numberOfPointers });
+      if (!kept) return;
+      savedScale.value = kept.scale;
+      savedTx.value = kept.translateX;
+      savedTy.value = kept.translateY;
+      scaleSv.value = kept.scale;
+      txSv.value = kept.translateX;
+      tySv.value = kept.translateY;
+      const locked = photoPagingLocked(kept.scale);
       if (locked !== pagingLocked.value) {
         pagingLocked.value = locked;
-        runOnJS(syncScale)(next.scale);
+        runOnJS(syncScale)(kept.scale);
       }
     })
-    // eslint-disable-next-line react-hooks/refs -- pinch end commits the live scale and focal shift.
+    // eslint-disable-next-line react-hooks/refs -- pinch end commits the last two-finger sample, not the lifted pointer.
     .onFinalize(() => {
+      scaleSv.value = savedScale.value;
+      txSv.value = savedTx.value;
+      tySv.value = savedTy.value;
+      if (PHOTO_GESTURE_DEBUG) {
+        runOnJS(traceGesture)("pinch", "end", lastPointers.value, 0, 0, savedScale.value, savedTx.value, savedTy.value, false);
+      }
       runOnJS(finishPinch)({
-        scale: scaleSv.value,
-        translateX: txSv.value,
-        translateY: tySv.value,
+        scale: savedScale.value,
+        translateX: savedTx.value,
+        translateY: savedTy.value,
       });
     });
 
   const pan = Gesture.Pan()
     .maxPointers(1)
     .manualActivation(true)
-    .onTouchesMove((_event, manager) => {
+    .onTouchesMove((event, manager) => {
+      if (event.numberOfTouches !== 1) {
+        manager.fail();
+        return;
+      }
       if (photoPagingLocked(scaleSv.value)) manager.activate();
       else manager.fail();
     })
-    .onStart(() => {
-      originTx.value = txSv.value;
-      originTy.value = tySv.value;
+    .onStart((event) => {
+      if (event.numberOfPointers !== 1) return;
+      originTx.value = savedTx.value;
+      originTy.value = savedTy.value;
+      panBaseX.value = Number.NaN;
+      panBaseY.value = Number.NaN;
+      if (PHOTO_GESTURE_DEBUG) {
+        runOnJS(traceGesture)("pan", "start", event.numberOfPointers, 0, 0, savedScale.value, savedTx.value, savedTy.value, false);
+      }
     })
     .onUpdate((event) => {
+      if (event.numberOfPointers !== 1) return;
+      if (Number.isNaN(panBaseX.value)) {
+        panBaseX.value = event.translationX;
+        panBaseY.value = event.translationY;
+      }
+      const delta = panDeltaAfterLift(event.translationX, event.translationY, panBaseX.value, panBaseY.value);
       const next = panPhoto({
         startTranslateX: originTx.value,
         startTranslateY: originTy.value,
-        translationX: event.translationX,
-        translationY: event.translationY,
-        scale: scaleSv.value,
+        translationX: delta.translationX,
+        translationY: delta.translationY,
+        scale: savedScale.value,
         frameWidth: frameW.value,
         frameHeight: frameH.value,
       });
+      savedTx.value = next.translateX;
+      savedTy.value = next.translateY;
       txSv.value = next.translateX;
       tySv.value = next.translateY;
     });
@@ -532,31 +644,30 @@ function FullSizeViewer({
     .numberOfTaps(2)
     .maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)
     .maxDistance(PHOTO_DOUBLE_TAP_MAX_DISTANCE)
+    // The pager reads this ref after mount. withRef only stores it.
+    // eslint-disable-next-line react-hooks/refs
+    .withRef(doubleTapRef as MutableRefObject<GestureType | undefined>)
     // eslint-disable-next-line react-hooks/refs -- double-tap runs on the UI thread, then finishZoom updates React.
     .onEnd((event) => {
       const tap = focalFromCenter(event.x, event.y, frameW.value, frameH.value);
       const next = doubleTapPhotoZoom({
-        scale: scaleSv.value,
-        translateX: txSv.value,
-        translateY: tySv.value,
+        scale: savedScale.value,
+        translateX: savedTx.value,
+        translateY: savedTy.value,
         tapX: tap.x,
         tapY: tap.y,
         frameWidth: frameW.value,
         frameHeight: frameH.value,
       });
+      if (PHOTO_GESTURE_DEBUG) {
+        runOnJS(traceGesture)("tap", "end", event.numberOfPointers, tap.x, tap.y, next.scale, next.translateX, next.translateY, false);
+      }
       runOnJS(finishZoom)(next);
     });
 
   const singleTap = Gesture.Tap().numberOfTaps(1).maxDuration(250);
-  singleTap.requireExternalGestureToFail(doubleTap);
-  const nativeScroll = Gesture.Native();
-  nativeScroll.requireExternalGestureToFail(doubleTap);
-  const photoGesture = Gesture.Simultaneous(
-    pinch,
-    Gesture.Exclusive(doubleTap, pan),
-    singleTap,
-    nativeScroll,
-  );
+  const taps = Gesture.Exclusive(doubleTap, singleTap);
+  const photoGesture = Gesture.Simultaneous(pinch, pan, taps);
 
   useLayoutEffect(() => {
     indexRef.current = index;
@@ -567,11 +678,14 @@ function FullSizeViewer({
     txSv.value = identity.translateX;
     tySv.value = identity.translateY;
     pagingLocked.value = photoPagingLocked(identity.scale);
+    savedScale.value = identity.scale;
+    savedTx.value = identity.translateX;
+    savedTy.value = identity.translateY;
     const pending = stepScroll.current;
     if (!pending || pending.index !== index) return;
     stepScroll.current = null;
     scroller.current?.scrollTo({ x: frameWidth.current * index, animated: pending.animated });
-  }, [index, indexRef, pagingLocked, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
+  }, [index, indexRef, pagingLocked, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
 
   const zoomStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: txSv.value }, { translateY: tySv.value }, { scale: scaleSv.value }],
@@ -614,6 +728,10 @@ function FullSizeViewer({
           <GestureDetector gesture={photoGesture}>
           <GestureScrollView
             ref={scroller}
+            // The ScrollView is its own NativeViewGestureHandler. A Gesture.Native()
+            // on the detector is a different handler, so the pager must wait for the double tap.
+            waitFor={doubleTapRef}
+            disallowInterruption={false}
             horizontal
             pagingEnabled={!calmMotion && paging}
             scrollEnabled={paging && !pinching}
@@ -658,6 +776,13 @@ function FullSizeViewer({
             ))}
           </GestureScrollView>
           </GestureDetector>
+          {PHOTO_GESTURE_DEBUG ? (
+            <View pointerEvents="none" style={styles.gestureDebug}>
+              <AppText kind="button" color={theme.colors.onColor}>
+                {gestureDebug}
+              </AppText>
+            </View>
+          ) : null}
         </View>
   );
 
@@ -867,6 +992,16 @@ const styles = StyleSheet.create({
   },
   viewerPager: {
     flex: 1,
+  },
+  gestureDebug: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    right: 8,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: theme.colors.ink,
   },
   viewerBar: {
     flexDirection: "row",

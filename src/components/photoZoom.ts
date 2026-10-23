@@ -15,6 +15,12 @@ export const PHOTO_DOUBLE_TAP_MAX_DELAY = 500;
 /** How far the second tap may drift and still count. */
 export const PHOTO_DOUBLE_TAP_MAX_DISTANCE = 48;
 
+/**
+ * Phone-test log. On for this build so a release APK still prints the gesture trace.
+ * Set this to false to hide the overlay.
+ */
+export const PHOTO_GESTURE_DEBUG = true;
+
 /** View point as an offset from the center of the visible photo. */
 export function focalFromCenter(
   x: number,
@@ -189,6 +195,67 @@ export function releasePhotoZoom(state: PhotoZoom, frame: ZoomFrame): PhotoZoom 
   const scale = clampPhotoScale(state.scale);
   const pan = clampPhotoPan(state.translateX, state.translateY, scale, frame.width, frame.height);
   return { scale, translateX: pan.translateX, translateY: pan.translateY };
+}
+
+/**
+ * RNGH 2.32 PinchGestureHandler on Android sets numberOfPointers to pointerCount - 1
+ * on ACTION_POINTER_UP, and ScaleGestureDetector moves the focal point onto the
+ * remaining finger before onEnd. Keep the last sample that still had two pointers.
+ */
+export function commitPinchPointers(
+  saved: PhotoZoom | null,
+  sample: PhotoZoom & { numberOfPointers: number },
+): PhotoZoom | null {
+  "worklet";
+  if (sample.numberOfPointers >= 2) {
+    return { scale: sample.scale, translateX: sample.translateX, translateY: sample.translateY };
+  }
+  return saved;
+}
+
+/** Pan translation measured from the moment the leftover finger is adopted. */
+export function panDeltaAfterLift(
+  translationX: number,
+  translationY: number,
+  originX: number,
+  originY: number,
+): { translationX: number; translationY: number } {
+  "worklet";
+  return { translationX: translationX - originX, translationY: translationY - originY };
+}
+
+/**
+ * The modal has its own root view. The double tap is exclusive with a single tap
+ * and simultaneous with pinch and pan. The pager's own native handler waits for the double tap.
+ */
+export function viewerGestureWiring(): {
+  rootInsideModal: true;
+  exclusive: ["doubleTap", "singleTap"];
+  simultaneous: ["pinch", "pan", "taps"];
+  pagerWaitsFor: "doubleTap";
+} {
+  return {
+    rootInsideModal: true,
+    exclusive: ["doubleTap", "singleTap"],
+    simultaneous: ["pinch", "pan", "taps"],
+    pagerWaitsFor: "doubleTap",
+  };
+}
+
+/** One line for the phone log and the on-screen gesture overlay. */
+export function photoGestureDebugLine(event: {
+  gesture: string;
+  state: string;
+  pointers: number;
+  focalX: number;
+  focalY: number;
+  scale: number;
+  translateX: number;
+  translateY: number;
+  frozen: boolean;
+}): string {
+  const frozen = event.frozen ? " frozen" : "";
+  return `${event.gesture} ${event.state} pointers ${event.pointers} focal ${event.focalX.toFixed(1)},${event.focalY.toFixed(1)} scale ${event.scale.toFixed(2)} translate ${event.translateX.toFixed(1)},${event.translateY.toFixed(1)}${frozen}`;
 }
 
 /** Animate a pinch ending only when it has to come back inside the frame. */

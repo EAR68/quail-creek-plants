@@ -18,9 +18,14 @@ import {
   photoPagingLocked,
   photoPanLimit,
   PHOTO_FITTED_STYLE,
+  PHOTO_GESTURE_DEBUG,
+  commitPinchPointers,
+  panDeltaAfterLift,
   photoFitControlsEnabled,
+  photoGestureDebugLine,
   photoStepMotion,
   releasePhotoZoom,
+  viewerGestureWiring,
   resetPhotoZoom,
   settlePhotoZoom,
   stepPhotoWhileZoomed,
@@ -244,6 +249,82 @@ describe("photo zoom math", () => {
     });
   });
 
+  it("keeps the last two-finger pinch when Android drops to one pointer before onEnd", () => {
+    const twoFinger = applyFocalZoom({
+      startScale: 1,
+      startTranslateX: 0,
+      startTranslateY: 0,
+      nextScale: 2.4,
+      startFocalX: 30,
+      startFocalY: -8,
+      focalX: 36,
+      focalY: -14,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+    });
+    let saved = commitPinchPointers(null, { ...twoFinger, numberOfPointers: 2 });
+    expect(saved).toEqual(twoFinger);
+
+    const jumped = applyFocalZoom({
+      startScale: 1,
+      startTranslateX: 0,
+      startTranslateY: 0,
+      nextScale: 2.4,
+      startFocalX: 30,
+      startFocalY: -8,
+      focalX: 90,
+      focalY: 40,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+    });
+    expect(jumped).not.toEqual(twoFinger);
+    saved = commitPinchPointers(saved, { ...jumped, numberOfPointers: 1 });
+    expect(saved).toEqual(twoFinger);
+
+    const ended = settlePhotoZoom(saved ?? jumped, frame, false);
+    expect(ended).toEqual({ zoom: twoFinger, animated: false });
+    expect(settlePhotoZoom(saved ?? jumped, frame, true).animated).toBe(false);
+
+    const lift = panDeltaAfterLift(80, -50, 80, -50);
+    expect(lift).toEqual({ translationX: 0, translationY: 0 });
+    const held = panPhoto({
+      startTranslateX: twoFinger.translateX,
+      startTranslateY: twoFinger.translateY,
+      translationX: lift.translationX,
+      translationY: lift.translationY,
+      scale: twoFinger.scale,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+    });
+    expect(held.translateX).toBeCloseTo(twoFinger.translateX);
+    expect(held.translateY).toBeCloseTo(twoFinger.translateY);
+    const dragged = panDeltaAfterLift(95, -40, 80, -50);
+    expect(dragged).toEqual({ translationX: 15, translationY: 10 });
+  });
+
+  it("lets a double tap through the pager and logs the native gesture", () => {
+    expect(viewerGestureWiring()).toEqual({
+      rootInsideModal: true,
+      exclusive: ["doubleTap", "singleTap"],
+      simultaneous: ["pinch", "pan", "taps"],
+      pagerWaitsFor: "doubleTap",
+    });
+    expect(PHOTO_GESTURE_DEBUG).toBe(true);
+    expect(
+      photoGestureDebugLine({
+        gesture: "pinch",
+        state: "pointer",
+        pointers: 1,
+        focalX: 90,
+        focalY: 40,
+        scale: 2.4,
+        translateX: -36,
+        translateY: 5.2,
+        frozen: true,
+      }),
+    ).toBe("pinch pointer pointers 1 focal 90.0,40.0 scale 2.40 translate -36.0,5.2 frozen");
+  });
+
   it("announces a button zoom as a percent", () => {
     expect(zoomLevelAnnouncement(2)).toBe("Zoomed to 200 percent");
     expect(zoomLevelAnnouncement(2.5)).toBe("Zoomed to 250 percent");
@@ -279,11 +360,20 @@ describe("full-size photo zoom controls", () => {
   it("uses pinch, pan, and double-tap, and resets zoom when the photo changes", () => {
     expect(gallery).toContain("Gesture.Pinch()");
     expect(gallery).toContain("Gesture.Pan()");
-    expect(gallery).toContain("Gesture.Exclusive(");
-    expect(gallery).toContain("requireExternalGestureToFail");
-    expect(gallery).toContain("Gesture.Native()");
+    expect(gallery).toContain("Gesture.Exclusive(doubleTap, singleTap)");
+    expect(gallery).toContain("Gesture.Simultaneous(pinch, pan, taps)");
+    expect(gallery).toContain("waitFor={doubleTapRef}");
+    expect(gallery).toContain("disallowInterruption={false}");
     expect(gallery).toContain("numberOfTaps(2)");
+    expect(gallery).toContain("maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)");
     expect(gallery).toContain("maxDistance(PHOTO_DOUBLE_TAP_MAX_DISTANCE)");
+    expect(gallery).toContain("commitPinchPointers");
+    expect(gallery).toContain("panDeltaAfterLift");
+    expect(gallery).toContain("numberOfPointers");
+    expect(gallery).toContain("PHOTO_GESTURE_DEBUG");
+    expect(gallery).toContain("photoGestureDebugLine");
+    const modal = gallery.slice(gallery.indexOf("<Modal"), gallery.lastIndexOf("</Modal>"));
+    expect(modal.indexOf("<GestureHandlerRootView")).toBeGreaterThan(0);
     expect(gallery).toContain("settlePhotoZoom");
     expect(gallery).toContain("stepPhotoWhileZoomed");
     expect(gallery).toContain("photoStepMotion");
