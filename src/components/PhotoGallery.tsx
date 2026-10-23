@@ -28,13 +28,16 @@ import { readFontScale } from "@/components/fontScale";
 import {
   PHOTO_DOUBLE_TAP_MAX_DELAY,
   PHOTO_DOUBLE_TAP_MAX_DISTANCE,
+  PHOTO_FITTED_STYLE,
   PHOTO_ZOOM_MAX,
   PHOTO_ZOOM_SPRING,
   applyFocalZoom,
   doubleTapPhotoZoom,
   focalFromCenter,
   panPhoto,
+  photoFitControlsEnabled,
   photoPagingLocked,
+  photoStepMotion,
   resetPhotoZoom,
   settlePhotoZoom,
   stepPhotoWhileZoomed,
@@ -370,6 +373,7 @@ function FullSizeViewer({
   const [frame, setFrame] = useState({ width: 320, height: 420 });
   const frameWidth = useRef(320);
   const indexRef = useRef(index);
+  const stepScroll = useRef<{ index: number; animated: boolean } | null>(null);
   const [seenIndex, setSeenIndex] = useState(index);
   if (index !== seenIndex) {
     setSeenIndex(index);
@@ -437,9 +441,12 @@ function FullSizeViewer({
     const step = next < indexRef.current ? -1 : 1;
     const moved = stepPhotoWhileZoomed(indexRef.current, photos.length, step);
     if (!moved || moved.index !== next) return;
+    const motion = photoStepMotion(calmMotion);
+    assignZoom(moved.zoom, motion.zoomAnimated);
     indexRef.current = moved.index;
+    stepScroll.current = { index: moved.index, animated: motion.scrollAnimated };
     onIndexChange(moved.index);
-    align(moved.index, viewerScrollAnimated(calmMotion));
+    align(moved.index, motion.scrollAnimated);
   }
 
   function onViewerEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -560,7 +567,11 @@ function FullSizeViewer({
     txSv.value = identity.translateX;
     tySv.value = identity.translateY;
     pagingLocked.value = photoPagingLocked(identity.scale);
-  }, [index, indexRef, pagingLocked, scaleRef, scaleSv, txSv, tySv]);
+    const pending = stepScroll.current;
+    if (!pending || pending.index !== index) return;
+    stepScroll.current = null;
+    scroller.current?.scrollTo({ x: frameWidth.current * index, animated: pending.animated });
+  }, [index, indexRef, pagingLocked, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
 
   const zoomStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: txSv.value }, { translateY: tySv.value }, { scale: scaleSv.value }],
@@ -633,7 +644,7 @@ function FullSizeViewer({
             {photos.map((item, itemIndex) => (
               <Animated.View
                 key={item.file}
-                style={[{ width: frame.width, height: frame.height, overflow: "hidden" }, itemIndex === index ? zoomStyle : null]}
+                style={[{ width: frame.width, height: frame.height, overflow: "hidden" }, itemIndex === index ? zoomStyle : PHOTO_FITTED_STYLE]}
                 tabIndex={paging ? undefined : 0}
               >
                 <PlantImage
@@ -682,20 +693,20 @@ function FullSizeViewer({
           {zoomLayout === "pair" ? (
             <View style={styles.zoomPair}>
               <ZoomButton label="Zoom in" disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
-              <ZoomButton label="Zoom out" disabled={!photoPagingLocked(scale)} onPress={() => zoomBy(-0.5)} />
+              <ZoomButton label="Zoom out" disabled={!photoFitControlsEnabled(scale)} onPress={() => zoomBy(-0.5)} />
             </View>
           ) : zoomLayout === "row" ? (
             <>
               <ZoomButton label="Zoom in" disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
-              <ZoomButton label="Zoom out" disabled={!photoPagingLocked(scale)} onPress={() => zoomBy(-0.5)} />
+              <ZoomButton label="Zoom out" disabled={!photoFitControlsEnabled(scale)} onPress={() => zoomBy(-0.5)} />
             </>
           ) : (
             <>
               <ZoomButton label="Zoom in" fill={false} disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
-              <ZoomButton label="Zoom out" fill={false} disabled={!photoPagingLocked(scale)} onPress={() => zoomBy(-0.5)} />
+              <ZoomButton label="Zoom out" fill={false} disabled={!photoFitControlsEnabled(scale)} onPress={() => zoomBy(-0.5)} />
             </>
           )}
-          <ZoomButton label="Fit" fill={zoomLayout === "row"} disabled={!photoPagingLocked(scale)} onPress={fitZoom} />
+          <ZoomButton label="Fit" fill={zoomLayout === "row"} disabled={!photoFitControlsEnabled(scale)} onPress={fitZoom} />
         </View>
         <View
           style={[

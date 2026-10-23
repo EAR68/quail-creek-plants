@@ -1,4 +1,4 @@
-import { viewerCanPage } from "@/components/photoViewer";
+import { viewerCanPage, viewerScrollAnimated } from "@/components/photoViewer";
 
 /** Fitted photo. Pinching cannot shrink past this. */
 export const PHOTO_ZOOM_MIN = 1;
@@ -35,6 +35,11 @@ export const PHOTO_ZOOM_SPRING = {
   stiffness: 180,
   mass: 0.7,
   overshootClamping: true,
+};
+
+/** A photo that is not the current page. A live zoom must not stick to it. */
+export const PHOTO_FITTED_STYLE = {
+  transform: [{ translateX: 0 }, { translateY: 0 }, { scale: PHOTO_ZOOM_MIN }],
 };
 
 export type PhotoZoom = {
@@ -167,12 +172,20 @@ export function photoPagingLocked(scale: number): boolean {
   return !viewerCanPage(scale);
 }
 
+/** Fit and Zoom out follow the same 1.05x line as the pinch snap. */
+export function photoFitControlsEnabled(scale: number): boolean {
+  "worklet";
+  return photoPagingLocked(scale);
+}
+
 /**
- * Finger-up keeps the live scale and the focal shift.
- * Only a value past the frame or the 1x–4x limits changes, and only that far.
+ * Finger-up keeps the live scale and the focal shift above 1.05x.
+ * At 1.05x or below the photo snaps back to fitted.
+ * A value past the frame or past 4x moves only back to that limit.
  */
 export function releasePhotoZoom(state: PhotoZoom, frame: ZoomFrame): PhotoZoom {
   "worklet";
+  if (!photoFitControlsEnabled(state.scale)) return resetPhotoZoom();
   const scale = clampPhotoScale(state.scale);
   const pan = clampPhotoPan(state.translateX, state.translateY, scale, frame.width, frame.height);
   return { scale, translateX: pan.translateX, translateY: pan.translateY };
@@ -189,6 +202,14 @@ export function settlePhotoZoom(
   const changed =
     zoom.scale !== live.scale || zoom.translateX !== live.translateX || zoom.translateY !== live.translateY;
   return { zoom, animated: changed && !reduceMotion };
+}
+
+/**
+ * Previous and Next reset the zoom immediately.
+ * Reduce Motion changes the page scroll, not that reset.
+ */
+export function photoStepMotion(reduceMotion: boolean): { zoomAnimated: false; scrollAnimated: boolean } {
+  return { zoomAnimated: false, scrollAnimated: viewerScrollAnimated(reduceMotion) };
 }
 
 /** Previous and Next always move one photo and show it fitted. A swipe does not. */

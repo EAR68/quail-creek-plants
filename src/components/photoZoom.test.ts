@@ -17,6 +17,9 @@ import {
   panPhoto,
   photoPagingLocked,
   photoPanLimit,
+  PHOTO_FITTED_STYLE,
+  photoFitControlsEnabled,
+  photoStepMotion,
   releasePhotoZoom,
   resetPhotoZoom,
   settlePhotoZoom,
@@ -205,11 +208,18 @@ describe("photo zoom math", () => {
     expect(settlePhotoZoom(over, frame, false).zoom).toEqual(clamped);
     expect(settlePhotoZoom(over, frame, true)).toEqual({ zoom: clamped, animated: false });
 
-    const nearlyFitted = { scale: 1.04, translateX: 12, translateY: -4 };
-    const fitted = releasePhotoZoom(nearlyFitted, frame);
-    expect(fitted.scale).toBeCloseTo(1.04);
-    expect(fitted.translateX).toBeCloseTo(photoPanLimit(frame.width, 1.04));
-    expect(fitted.translateY).toBeCloseTo(-photoPanLimit(frame.height, 1.04));
+    for (const scale of [1.01, 1.04, 1.05]) {
+      const nearlyFitted = { scale, translateX: 12, translateY: -4 };
+      expect(releasePhotoZoom(nearlyFitted, frame)).toEqual(resetPhotoZoom());
+      expect(photoFitControlsEnabled(scale)).toBe(false);
+      expect(settlePhotoZoom(nearlyFitted, frame, false)).toEqual({ zoom: resetPhotoZoom(), animated: true });
+      expect(settlePhotoZoom(nearlyFitted, frame, true)).toEqual({ zoom: resetPhotoZoom(), animated: false });
+    }
+    const aboveSnap = { scale: 1.06, translateX: 0, translateY: 0 };
+    expect(releasePhotoZoom(aboveSnap, frame)).toEqual(aboveSnap);
+    expect(photoFitControlsEnabled(1)).toBe(false);
+    expect(photoFitControlsEnabled(1.06)).toBe(true);
+    expect(photoFitControlsEnabled(2)).toBe(true);
   });
 
   it("moves Previous and Next to the neighbor at 1x while a swipe stays locked", () => {
@@ -224,6 +234,14 @@ describe("photo zoom math", () => {
     expect(stepPhotoWhileZoomed(2, 3, 1)).toBeNull();
     expect(stepPhotoWhileZoomed(0, 1, 1)).toBeNull();
     expect(resetPhotoZoom()).not.toEqual(zoomed);
+
+    const previous = stepPhotoWhileZoomed(1, 6, -1);
+    expect(previous).toEqual({ index: 0, zoom: resetPhotoZoom() });
+    expect(photoStepMotion(true)).toEqual({ zoomAnimated: false, scrollAnimated: false });
+    expect(photoStepMotion(false)).toEqual({ zoomAnimated: false, scrollAnimated: true });
+    expect(PHOTO_FITTED_STYLE).toEqual({
+      transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
+    });
   });
 
   it("announces a button zoom as a percent", () => {
@@ -268,6 +286,14 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).toContain("maxDistance(PHOTO_DOUBLE_TAP_MAX_DISTANCE)");
     expect(gallery).toContain("settlePhotoZoom");
     expect(gallery).toContain("stepPhotoWhileZoomed");
+    expect(gallery).toContain("photoStepMotion");
+    expect(gallery).toContain("PHOTO_FITTED_STYLE");
+    expect(gallery).toContain("itemIndex === index ? zoomStyle : PHOTO_FITTED_STYLE");
+    expect(gallery).not.toContain("zoomStyle : null");
+    expect(gallery).toContain("disabled={!photoFitControlsEnabled(scale)}");
+    const pageTo = gallery.slice(gallery.indexOf("function pageTo"), gallery.indexOf("function onViewerEnd"));
+    expect(pageTo.indexOf("assignZoom(moved.zoom, motion.zoomAnimated)")).toBeGreaterThanOrEqual(0);
+    expect(pageTo.indexOf("assignZoom(moved.zoom, motion.zoomAnimated)")).toBeLessThan(pageTo.indexOf("onIndexChange"));
     expect(gallery).toContain("swipeMayChangePhoto");
     expect(gallery).toContain("scrollEnabled={paging && !pinching}");
     expect(gallery).not.toContain("|| !paging");
