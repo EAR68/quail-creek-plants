@@ -350,6 +350,7 @@ function FullSizeViewer({
   const [scale, setScale] = useState(1);
   const [pinching, setPinching] = useState(false);
   const scaleRef = useRef(1);
+  const zoomTarget = useRef(resetPhotoZoom());
   const scaleSv = useSharedValue(1);
   const txSv = useSharedValue(0);
   const tySv = useSharedValue(0);
@@ -378,6 +379,7 @@ function FullSizeViewer({
   }
 
   function assignZoom(next: { scale: number; translateX: number; translateY: number }, animated: boolean) {
+    zoomTarget.current = next;
     if (animated && !calmMotion) {
       scaleSv.value = withSpring(next.scale, PHOTO_ZOOM_SPRING);
       txSv.value = withSpring(next.translateX, PHOTO_ZOOM_SPRING);
@@ -400,11 +402,7 @@ function FullSizeViewer({
   }
 
   function zoomBy(delta: number) {
-    const next = zoomByStep(
-      { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
-      delta,
-      { width: frameW.value, height: frameH.value },
-    );
+    const next = zoomByStep(zoomTarget.current, delta, { width: frameW.value, height: frameH.value });
     assignZoom(next, true);
     announceZoom(next.scale);
   }
@@ -532,6 +530,7 @@ function FullSizeViewer({
   useLayoutEffect(() => {
     indexRef.current = index;
     const identity = resetPhotoZoom();
+    zoomTarget.current = identity;
     scaleRef.current = identity.scale;
     scaleSv.value = identity.scale;
     txSv.value = identity.translateX;

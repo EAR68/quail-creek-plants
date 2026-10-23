@@ -94,6 +94,11 @@ export function applyFocalZoom(input: {
   return { scale, translateX: pan.translateX, translateY: pan.translateY };
 }
 
+export function resetPhotoZoom(): PhotoZoom {
+  "worklet";
+  return { scale: PHOTO_ZOOM_MIN, translateX: 0, translateY: 0 };
+}
+
 /** One-finger drag while zoomed. The scale stays put and the edges stay covered. */
 export function panPhoto(input: {
   startTranslateX: number;
@@ -140,11 +145,6 @@ export function doubleTapPhotoZoom(input: {
     frameWidth: input.frameWidth,
     frameHeight: input.frameHeight,
   });
-}
-
-export function resetPhotoZoom(): PhotoZoom {
-  "worklet";
-  return { scale: PHOTO_ZOOM_MIN, translateX: 0, translateY: 0 };
 }
 
 /** True while a swipe must not change photos. */

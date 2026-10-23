@@ -205,6 +205,14 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).toContain("announceZoom");
   });
 
+  it("defines reset before the worklets that call it", () => {
+    const zoom = readFileSync("src/components/photoZoom.ts", "utf8");
+    const resetAt = zoom.indexOf("function resetPhotoZoom");
+    expect(resetAt).toBeGreaterThan(0);
+    expect(resetAt).toBeLessThan(zoom.indexOf("function doubleTapPhotoZoom"));
+    expect(resetAt).toBeLessThan(zoom.indexOf("function releasePhotoZoom"));
+  });
+
   it("uses pinch, pan, and double-tap, and resets zoom when the photo changes", () => {
     expect(gallery).toContain("Gesture.Pinch()");
     expect(gallery).toContain("Gesture.Pan()");
