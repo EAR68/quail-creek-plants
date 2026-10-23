@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { viewerCanPage } from "@/components/photoViewer";
 import {
   PHOTO_DOUBLE_TAP_MAX_DELAY,
+  PHOTO_DOUBLE_TAP_MAX_DISTANCE,
   PHOTO_ZOOM_DOUBLE,
   PHOTO_ZOOM_MAX,
   PHOTO_ZOOM_MIN,
@@ -18,6 +19,9 @@ import {
   photoPanLimit,
   releasePhotoZoom,
   resetPhotoZoom,
+  settlePhotoZoom,
+  stepPhotoWhileZoomed,
+  swipeMayChangePhoto,
   zoomByStep,
   zoomLevelAnnouncement,
 } from "@/components/photoZoom";
@@ -165,20 +169,61 @@ describe("photo zoom math", () => {
     expect(photoPagingLocked(resetPhotoZoom().scale)).toBe(false);
   });
 
-  it("snaps a nearly fitted pinch back to 1x and steps the buttons within the limits", () => {
-    expect(
-      releasePhotoZoom({ scale: 1.04, translateX: 12, translateY: -4 }, frame),
-    ).toEqual(resetPhotoZoom());
-    const held = releasePhotoZoom({ scale: 3.2, translateX: 999, translateY: -999 }, frame);
-    expect(held.scale).toBeCloseTo(3.2);
-    expect(held.translateX).toBeCloseTo(photoPanLimit(frame.width, 3.2));
-    expect(held.translateY).toBeCloseTo(-photoPanLimit(frame.height, 3.2));
-
+  it("steps the buttons within the limits and keeps a forgiving double-tap", () => {
     expect(zoomByStep({ scale: 1, translateX: 0, translateY: 0 }, 0.5, frame).scale).toBe(1.5);
     expect(zoomByStep({ scale: 1, translateX: 0, translateY: 0 }, -0.5, frame).scale).toBe(1);
     expect(zoomByStep({ scale: 3.7, translateX: 0, translateY: 0 }, 0.5, frame).scale).toBe(4);
     expect(PHOTO_ZOOM_SPRING.overshootClamping).toBe(true);
-    expect(PHOTO_DOUBLE_TAP_MAX_DELAY).toBeGreaterThanOrEqual(300);
+    expect(PHOTO_DOUBLE_TAP_MAX_DELAY).toBeGreaterThanOrEqual(400);
+    expect(PHOTO_DOUBLE_TAP_MAX_DISTANCE).toBeGreaterThanOrEqual(40);
+  });
+
+  it("keeps the live pinch when the fingers lift and clamps only past the edges", () => {
+    const live = applyFocalZoom({
+      startScale: 1,
+      startTranslateX: 0,
+      startTranslateY: 0,
+      nextScale: 2.4,
+      startFocalX: 30,
+      startFocalY: -8,
+      focalX: 36,
+      focalY: -14,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+    });
+    expect(releasePhotoZoom(live, frame)).toEqual(live);
+    expect(settlePhotoZoom(live, frame, false)).toEqual({ zoom: live, animated: false });
+    expect(settlePhotoZoom(live, frame, true)).toEqual({ zoom: live, animated: false });
+
+    const over = { scale: 3.2, translateX: 999, translateY: -999 };
+    const clamped = releasePhotoZoom(over, frame);
+    expect(clamped.scale).toBeCloseTo(3.2);
+    expect(clamped.translateX).toBeCloseTo(photoPanLimit(frame.width, 3.2));
+    expect(clamped.translateY).toBeCloseTo(-photoPanLimit(frame.height, 3.2));
+    expect(clamped).not.toEqual(over);
+    expect(settlePhotoZoom(over, frame, false).animated).toBe(true);
+    expect(settlePhotoZoom(over, frame, false).zoom).toEqual(clamped);
+    expect(settlePhotoZoom(over, frame, true)).toEqual({ zoom: clamped, animated: false });
+
+    const nearlyFitted = { scale: 1.04, translateX: 12, translateY: -4 };
+    const fitted = releasePhotoZoom(nearlyFitted, frame);
+    expect(fitted.scale).toBeCloseTo(1.04);
+    expect(fitted.translateX).toBeCloseTo(photoPanLimit(frame.width, 1.04));
+    expect(fitted.translateY).toBeCloseTo(-photoPanLimit(frame.height, 1.04));
+  });
+
+  it("moves Previous and Next to the neighbor at 1x while a swipe stays locked", () => {
+    const zoomed = { scale: 2.5, translateX: -40, translateY: 10 };
+    expect(swipeMayChangePhoto(zoomed.scale)).toBe(false);
+    expect(swipeMayChangePhoto(1)).toBe(true);
+    expect(swipeMayChangePhoto(1.05)).toBe(true);
+
+    expect(stepPhotoWhileZoomed(1, 3, 1)).toEqual({ index: 2, zoom: resetPhotoZoom() });
+    expect(stepPhotoWhileZoomed(1, 3, -1)).toEqual({ index: 0, zoom: resetPhotoZoom() });
+    expect(stepPhotoWhileZoomed(0, 3, -1)).toBeNull();
+    expect(stepPhotoWhileZoomed(2, 3, 1)).toBeNull();
+    expect(stepPhotoWhileZoomed(0, 1, 1)).toBeNull();
+    expect(resetPhotoZoom()).not.toEqual(zoomed);
   });
 
   it("announces a button zoom as a percent", () => {
@@ -216,7 +261,16 @@ describe("full-size photo zoom controls", () => {
   it("uses pinch, pan, and double-tap, and resets zoom when the photo changes", () => {
     expect(gallery).toContain("Gesture.Pinch()");
     expect(gallery).toContain("Gesture.Pan()");
+    expect(gallery).toContain("Gesture.Exclusive(");
+    expect(gallery).toContain("requireExternalGestureToFail");
+    expect(gallery).toContain("Gesture.Native()");
     expect(gallery).toContain("numberOfTaps(2)");
+    expect(gallery).toContain("maxDistance(PHOTO_DOUBLE_TAP_MAX_DISTANCE)");
+    expect(gallery).toContain("settlePhotoZoom");
+    expect(gallery).toContain("stepPhotoWhileZoomed");
+    expect(gallery).toContain("swipeMayChangePhoto");
+    expect(gallery).toContain("scrollEnabled={paging && !pinching}");
+    expect(gallery).not.toContain("|| !paging");
     expect(gallery).toContain("applyFocalZoom");
     expect(gallery).toContain("doubleTapPhotoZoom");
     expect(gallery).toContain("panPhoto");

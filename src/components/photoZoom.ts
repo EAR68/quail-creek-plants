@@ -10,7 +10,21 @@ export const PHOTO_ZOOM_MAX = 4;
 export const PHOTO_ZOOM_DOUBLE = 2.5;
 
 /** A second tap this long after the first still counts. */
-export const PHOTO_DOUBLE_TAP_MAX_DELAY = 400;
+export const PHOTO_DOUBLE_TAP_MAX_DELAY = 500;
+
+/** How far the second tap may drift and still count. */
+export const PHOTO_DOUBLE_TAP_MAX_DISTANCE = 48;
+
+/** View point as an offset from the center of the visible photo. */
+export function focalFromCenter(
+  x: number,
+  y: number,
+  frameWidth: number,
+  frameHeight: number,
+): { x: number; y: number } {
+  "worklet";
+  return { x: x - frameWidth / 2, y: y - frameHeight / 2 };
+}
 
 /**
  * Springs ease a button or double-tap zoom.
@@ -153,13 +167,46 @@ export function photoPagingLocked(scale: number): boolean {
   return !viewerCanPage(scale);
 }
 
-/** A pinch that ends almost fitted snaps back so paging can work again. */
+/**
+ * Finger-up keeps the live scale and the focal shift.
+ * Only a value past the frame or the 1x–4x limits changes, and only that far.
+ */
 export function releasePhotoZoom(state: PhotoZoom, frame: ZoomFrame): PhotoZoom {
   "worklet";
-  if (viewerCanPage(state.scale)) return resetPhotoZoom();
   const scale = clampPhotoScale(state.scale);
   const pan = clampPhotoPan(state.translateX, state.translateY, scale, frame.width, frame.height);
   return { scale, translateX: pan.translateX, translateY: pan.translateY };
+}
+
+/** Animate a pinch ending only when it has to come back inside the frame. */
+export function settlePhotoZoom(
+  live: PhotoZoom,
+  frame: ZoomFrame,
+  reduceMotion: boolean,
+): { zoom: PhotoZoom; animated: boolean } {
+  "worklet";
+  const zoom = releasePhotoZoom(live, frame);
+  const changed =
+    zoom.scale !== live.scale || zoom.translateX !== live.translateX || zoom.translateY !== live.translateY;
+  return { zoom, animated: changed && !reduceMotion };
+}
+
+/** Previous and Next always move one photo and show it fitted. A swipe does not. */
+export function stepPhotoWhileZoomed(
+  index: number,
+  count: number,
+  step: -1 | 1,
+): { index: number; zoom: PhotoZoom } | null {
+  "worklet";
+  const next = index + step;
+  if (!(count > 0) || next < 0 || next >= count) return null;
+  return { index: next, zoom: resetPhotoZoom() };
+}
+
+/** A finger swipe may change photos only while the photo is fitted. */
+export function swipeMayChangePhoto(scale: number): boolean {
+  "worklet";
+  return !photoPagingLocked(scale);
 }
 
 /** Zoom in and Zoom out move by a fixed step around the center of the frame. */

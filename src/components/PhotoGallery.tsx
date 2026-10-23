@@ -27,16 +27,21 @@ import { acceptPhotoIndex, photoIndexFromScroll } from "@/components/photoPager"
 import { readFontScale } from "@/components/fontScale";
 import {
   PHOTO_DOUBLE_TAP_MAX_DELAY,
+  PHOTO_DOUBLE_TAP_MAX_DISTANCE,
   PHOTO_ZOOM_MAX,
   PHOTO_ZOOM_SPRING,
   applyFocalZoom,
   doubleTapPhotoZoom,
+  focalFromCenter,
   panPhoto,
   photoPagingLocked,
-  releasePhotoZoom,
   resetPhotoZoom,
+  settlePhotoZoom,
+  stepPhotoWhileZoomed,
+  swipeMayChangePhoto,
   zoomByStep,
   zoomLevelAnnouncement,
+  type PhotoZoom,
 } from "@/components/photoZoom";
 import {
   photoOpenLabel,
@@ -396,9 +401,15 @@ function FullSizeViewer({
     AccessibilityInfo.announceForAccessibility(zoomLevelAnnouncement(nextScale));
   }
 
-  function finishZoom(next: { scale: number; translateX: number; translateY: number }) {
+  function finishZoom(next: PhotoZoom) {
     setPinching(false);
     assignZoom(next, true);
+  }
+
+  function finishPinch(live: PhotoZoom) {
+    setPinching(false);
+    const settled = settlePhotoZoom(live, { width: frame.width, height: frame.height }, calmMotion);
+    assignZoom(settled.zoom, settled.animated);
   }
 
   function zoomBy(delta: number) {
@@ -423,15 +434,16 @@ function FullSizeViewer({
   }
 
   function pageTo(next: number) {
-    if (photoPagingLocked(scaleRef.current)) return;
-    const clamped = Math.min(photos.length - 1, Math.max(0, next));
-    indexRef.current = clamped;
-    onIndexChange(clamped);
-    align(clamped, viewerScrollAnimated(calmMotion));
+    const step = next < indexRef.current ? -1 : 1;
+    const moved = stepPhotoWhileZoomed(indexRef.current, photos.length, step);
+    if (!moved || moved.index !== next) return;
+    indexRef.current = moved.index;
+    onIndexChange(moved.index);
+    align(moved.index, viewerScrollAnimated(calmMotion));
   }
 
   function onViewerEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (photoPagingLocked(scaleRef.current)) return;
+    if (!swipeMayChangePhoto(scaleRef.current)) return;
     const next = photoIndexFromScroll(event.nativeEvent.contentOffset.x, frameWidth.current, photos.length);
     if (calmMotion) align(next, viewerScrollAnimated(true));
     if (next !== indexRef.current) {
@@ -442,16 +454,18 @@ function FullSizeViewer({
 
   const pinch = Gesture.Pinch()
     .onBegin((event) => {
+      const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
       originScale.value = scaleSv.value;
       originTx.value = txSv.value;
       originTy.value = tySv.value;
-      originFocalX.value = event.focalX - frameW.value / 2;
-      originFocalY.value = event.focalY - frameH.value / 2;
+      originFocalX.value = focal.x;
+      originFocalY.value = focal.y;
       runOnJS(setPinching)(true);
     })
     // Gesture worklets read shared values on the UI thread. The compiler sees that as a render-time ref read.
     // eslint-disable-next-line react-hooks/refs
     .onUpdate((event) => {
+      const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
       const next = applyFocalZoom({
         startScale: originScale.value,
         startTranslateX: originTx.value,
@@ -459,8 +473,8 @@ function FullSizeViewer({
         nextScale: originScale.value * event.scale,
         startFocalX: originFocalX.value,
         startFocalY: originFocalY.value,
-        focalX: event.focalX - frameW.value / 2,
-        focalY: event.focalY - frameH.value / 2,
+        focalX: focal.x,
+        focalY: focal.y,
         frameWidth: frameW.value,
         frameHeight: frameH.value,
       });
@@ -473,13 +487,13 @@ function FullSizeViewer({
         runOnJS(syncScale)(next.scale);
       }
     })
-    // eslint-disable-next-line react-hooks/refs -- pinch end runs on the UI thread, then finishZoom updates React.
+    // eslint-disable-next-line react-hooks/refs -- pinch end commits the live scale and focal shift.
     .onFinalize(() => {
-      const next = releasePhotoZoom(
-        { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
-        { width: frameW.value, height: frameH.value },
-      );
-      runOnJS(finishZoom)(next);
+      runOnJS(finishPinch)({
+        scale: scaleSv.value,
+        translateX: txSv.value,
+        translateY: tySv.value,
+      });
     });
 
   const pan = Gesture.Pan()
@@ -510,22 +524,32 @@ function FullSizeViewer({
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
     .maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)
-    .maxDistance(28)
+    .maxDistance(PHOTO_DOUBLE_TAP_MAX_DISTANCE)
     // eslint-disable-next-line react-hooks/refs -- double-tap runs on the UI thread, then finishZoom updates React.
     .onEnd((event) => {
+      const tap = focalFromCenter(event.x, event.y, frameW.value, frameH.value);
       const next = doubleTapPhotoZoom({
         scale: scaleSv.value,
         translateX: txSv.value,
         translateY: tySv.value,
-        tapX: event.x - frameW.value / 2,
-        tapY: event.y - frameH.value / 2,
+        tapX: tap.x,
+        tapY: tap.y,
         frameWidth: frameW.value,
         frameHeight: frameH.value,
       });
       runOnJS(finishZoom)(next);
     });
 
-  const photoGesture = Gesture.Simultaneous(pinch, pan, doubleTap, Gesture.Native());
+  const singleTap = Gesture.Tap().numberOfTaps(1).maxDuration(250);
+  singleTap.requireExternalGestureToFail(doubleTap);
+  const nativeScroll = Gesture.Native();
+  nativeScroll.requireExternalGestureToFail(doubleTap);
+  const photoGesture = Gesture.Simultaneous(
+    pinch,
+    Gesture.Exclusive(doubleTap, pan),
+    singleTap,
+    nativeScroll,
+  );
 
   useLayoutEffect(() => {
     indexRef.current = index;
@@ -589,7 +613,7 @@ function FullSizeViewer({
                 drag.current = { x: touchPoint(event.nativeEvent).x, scroll: scrollLeft() };
               }}
               onTouchEnd={(event) => {
-                if (!viewerCanPage(scaleRef.current)) return;
+                if (!swipeMayChangePhoto(scaleRef.current)) return;
                 const dx = touchPoint(event.nativeEvent).x - drag.current.x;
                 const settled = photoIndexFromScroll(scrollLeft(), frameWidth.current, photos.length);
                 if (Math.abs(dx) >= 40 && settled === indexRef.current) {
@@ -686,12 +710,12 @@ function FullSizeViewer({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Previous photo"
-                accessibilityState={{ disabled: index === 0 || !paging }}
-                disabled={index === 0 || !paging}
+                accessibilityState={{ disabled: index === 0 }}
+                disabled={index === 0}
                 onPress={() => pageTo(indexRef.current - 1)}
                 style={styles.viewerStep}
               >
-                <AppText kind="button" color={index === 0 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Previous</AppText>
+                <AppText kind="button" color={index === 0 ? theme.colors.sandDeep : theme.colors.onColor}>Previous</AppText>
               </Pressable>
             ) : null}
             {barLayout.counterAbove ? null : counter}
@@ -699,12 +723,12 @@ function FullSizeViewer({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Next photo"
-                accessibilityState={{ disabled: index >= photos.length - 1 || !paging }}
-                disabled={index >= photos.length - 1 || !paging}
+                accessibilityState={{ disabled: index >= photos.length - 1 }}
+                disabled={index >= photos.length - 1}
                 onPress={() => pageTo(indexRef.current + 1)}
                 style={styles.viewerStep}
               >
-                <AppText kind="button" color={index >= photos.length - 1 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Next</AppText>
+                <AppText kind="button" color={index >= photos.length - 1 ? theme.colors.sandDeep : theme.colors.onColor}>Next</AppText>
               </Pressable>
             ) : null}
           </View>
