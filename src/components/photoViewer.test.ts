@@ -49,7 +49,7 @@ describe("inline photo tap", () => {
     expect(gallery).not.toContain("focusable");
     expect(gallery).toContain("accessibilityLabel={`Full size photo of ${plantName}`}");
     expect(gallery).toContain("tabIndex={paging ? 0 : undefined}");
-    expect(gallery).toContain("tabIndex={0}");
+    expect(gallery).toContain("tabIndex={paging ? undefined : 0}");
   });
 });
 

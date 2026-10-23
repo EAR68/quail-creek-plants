@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import {
   AccessibilityInfo,
   Modal,
@@ -12,13 +12,32 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { runOnJS, useSharedValue } from "react-native-reanimated";
+import { Gesture, GestureDetector, GestureHandlerRootView, ScrollView as GestureScrollView } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { OFFLINE_TEXT_BREAK } from "@/components/mapFallback";
 import { acceptPhotoIndex, photoIndexFromScroll } from "@/components/photoPager";
 import { readFontScale } from "@/components/fontScale";
+import {
+  PHOTO_DOUBLE_TAP_MAX_DELAY,
+  PHOTO_ZOOM_MAX,
+  PHOTO_ZOOM_SPRING,
+  applyFocalZoom,
+  doubleTapPhotoZoom,
+  panPhoto,
+  photoPagingLocked,
+  releasePhotoZoom,
+  resetPhotoZoom,
+  zoomByStep,
+  zoomLevelAnnouncement,
+} from "@/components/photoZoom";
 import {
   photoOpenLabel,
   shouldOpenPhotoOnRelease,
@@ -324,24 +343,76 @@ function FullSizeViewer({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const systemReducedMotion = useReducedMotion();
+  const calmMotion = reduceMotion || systemReducedMotion === true;
+  const scroller = useRef<ComponentRef<typeof GestureScrollView>>(null);
   const drag = useRef({ x: 0, scroll: 0 });
   const [scale, setScale] = useState(1);
+  const [pinching, setPinching] = useState(false);
   const scaleRef = useRef(1);
-  const scaleShared = useSharedValue(1);
-  const pinchStart = useSharedValue(1);
+  const scaleSv = useSharedValue(1);
+  const txSv = useSharedValue(0);
+  const tySv = useSharedValue(0);
+  const originScale = useSharedValue(1);
+  const originTx = useSharedValue(0);
+  const originTy = useSharedValue(0);
+  const originFocalX = useSharedValue(0);
+  const originFocalY = useSharedValue(0);
+  const frameW = useSharedValue(320);
+  const frameH = useSharedValue(420);
+  const pagingLocked = useSharedValue(false);
   const [frame, setFrame] = useState({ width: 320, height: 420 });
   const frameWidth = useRef(320);
   const indexRef = useRef(index);
-  useEffect(() => {
-    indexRef.current = index;
-  }, [index]);
+  const [seenIndex, setSeenIndex] = useState(index);
+  if (index !== seenIndex) {
+    setSeenIndex(index);
+    setScale(1);
+    setPinching(false);
+  }
 
-  function applyScale(next: number) {
-    const clamped = Math.min(4, Math.max(1, next));
-    scaleShared.value = clamped;
-    scaleRef.current = clamped;
-    setScale(clamped);
+  function syncScale(next: number) {
+    scaleRef.current = next;
+    pagingLocked.value = photoPagingLocked(next);
+    setScale(next);
+  }
+
+  function assignZoom(next: { scale: number; translateX: number; translateY: number }, animated: boolean) {
+    if (animated && !calmMotion) {
+      scaleSv.value = withSpring(next.scale, PHOTO_ZOOM_SPRING);
+      txSv.value = withSpring(next.translateX, PHOTO_ZOOM_SPRING);
+      tySv.value = withSpring(next.translateY, PHOTO_ZOOM_SPRING);
+    } else {
+      scaleSv.value = next.scale;
+      txSv.value = next.translateX;
+      tySv.value = next.translateY;
+    }
+    syncScale(next.scale);
+  }
+
+  function announceZoom(nextScale: number) {
+    AccessibilityInfo.announceForAccessibility(zoomLevelAnnouncement(nextScale));
+  }
+
+  function finishZoom(next: { scale: number; translateX: number; translateY: number }) {
+    setPinching(false);
+    assignZoom(next, true);
+  }
+
+  function zoomBy(delta: number) {
+    const next = zoomByStep(
+      { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
+      delta,
+      { width: frameW.value, height: frameH.value },
+    );
+    assignZoom(next, true);
+    announceZoom(next.scale);
+  }
+
+  function fitZoom() {
+    const next = resetPhotoZoom();
+    assignZoom(next, true);
+    announceZoom(next.scale);
   }
 
   function align(next: number, animated: boolean) {
@@ -354,35 +425,126 @@ function FullSizeViewer({
   }
 
   function pageTo(next: number) {
-    if (!viewerCanPage(scaleRef.current)) return;
+    if (photoPagingLocked(scaleRef.current)) return;
     const clamped = Math.min(photos.length - 1, Math.max(0, next));
+    indexRef.current = clamped;
     onIndexChange(clamped);
-    align(clamped, viewerScrollAnimated(reduceMotion));
+    align(clamped, viewerScrollAnimated(calmMotion));
   }
 
   function onViewerEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (!viewerCanPage(scaleRef.current)) return;
+    if (photoPagingLocked(scaleRef.current)) return;
     const next = photoIndexFromScroll(event.nativeEvent.contentOffset.x, frameWidth.current, photos.length);
-    if (reduceMotion) align(next, viewerScrollAnimated(true));
-    if (next !== indexRef.current) onIndexChange(next);
+    if (calmMotion) align(next, viewerScrollAnimated(true));
+    if (next !== indexRef.current) {
+      indexRef.current = next;
+      onIndexChange(next);
+    }
   }
 
   const pinch = Gesture.Pinch()
-    .onBegin(() => {
-      pinchStart.value = scaleShared.value;
+    .onBegin((event) => {
+      originScale.value = scaleSv.value;
+      originTx.value = txSv.value;
+      originTy.value = tySv.value;
+      originFocalX.value = event.focalX - frameW.value / 2;
+      originFocalY.value = event.focalY - frameH.value / 2;
+      runOnJS(setPinching)(true);
     })
-    // eslint-disable-next-line react-hooks/refs -- gesture callback runs after render
+    // Gesture worklets read shared values on the UI thread. The compiler sees that as a render-time ref read.
+    // eslint-disable-next-line react-hooks/refs
     .onUpdate((event) => {
-      const next = Math.min(4, Math.max(1, pinchStart.value * event.scale));
-      scaleShared.value = next;
-      runOnJS(applyScale)(next);
+      const next = applyFocalZoom({
+        startScale: originScale.value,
+        startTranslateX: originTx.value,
+        startTranslateY: originTy.value,
+        nextScale: originScale.value * event.scale,
+        startFocalX: originFocalX.value,
+        startFocalY: originFocalY.value,
+        focalX: event.focalX - frameW.value / 2,
+        focalY: event.focalY - frameH.value / 2,
+        frameWidth: frameW.value,
+        frameHeight: frameH.value,
+      });
+      scaleSv.value = next.scale;
+      txSv.value = next.translateX;
+      tySv.value = next.translateY;
+      const locked = photoPagingLocked(next.scale);
+      if (locked !== pagingLocked.value) {
+        pagingLocked.value = locked;
+        runOnJS(syncScale)(next.scale);
+      }
     })
+    // eslint-disable-next-line react-hooks/refs -- pinch end runs on the UI thread, then finishZoom updates React.
     .onFinalize(() => {
-      pinchStart.value = scaleShared.value;
+      const next = releasePhotoZoom(
+        { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
+        { width: frameW.value, height: frameH.value },
+      );
+      runOnJS(finishZoom)(next);
     });
 
+  const pan = Gesture.Pan()
+    .maxPointers(1)
+    .manualActivation(true)
+    .onTouchesMove((_event, manager) => {
+      if (photoPagingLocked(scaleSv.value)) manager.activate();
+      else manager.fail();
+    })
+    .onStart(() => {
+      originTx.value = txSv.value;
+      originTy.value = tySv.value;
+    })
+    .onUpdate((event) => {
+      const next = panPhoto({
+        startTranslateX: originTx.value,
+        startTranslateY: originTy.value,
+        translationX: event.translationX,
+        translationY: event.translationY,
+        scale: scaleSv.value,
+        frameWidth: frameW.value,
+        frameHeight: frameH.value,
+      });
+      txSv.value = next.translateX;
+      tySv.value = next.translateY;
+    });
+
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)
+    .maxDistance(28)
+    // eslint-disable-next-line react-hooks/refs -- double-tap runs on the UI thread, then finishZoom updates React.
+    .onEnd((event) => {
+      const next = doubleTapPhotoZoom({
+        scale: scaleSv.value,
+        translateX: txSv.value,
+        translateY: tySv.value,
+        tapX: event.x - frameW.value / 2,
+        tapY: event.y - frameH.value / 2,
+        frameWidth: frameW.value,
+        frameHeight: frameH.value,
+      });
+      runOnJS(finishZoom)(next);
+    });
+
+  const photoGesture = Gesture.Simultaneous(pinch, pan, doubleTap, Gesture.Native());
+
+  useLayoutEffect(() => {
+    indexRef.current = index;
+    const identity = resetPhotoZoom();
+    scaleRef.current = identity.scale;
+    scaleSv.value = identity.scale;
+    txSv.value = identity.translateX;
+    tySv.value = identity.translateY;
+    pagingLocked.value = photoPagingLocked(identity.scale);
+  }, [index, indexRef, pagingLocked, scaleRef, scaleSv, txSv, tySv]);
+
+  const zoomStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: txSv.value }, { translateY: tySv.value }, { scale: scaleSv.value }],
+  }));
+
   function close() {
-    applyScale(1);
+    assignZoom(resetPhotoZoom(), false);
     onClose();
   }
 
@@ -406,6 +568,8 @@ function FullSizeViewer({
             const nextWidth = Math.max(1, event.nativeEvent.layout.width);
             const nextHeight = Math.max(1, event.nativeEvent.layout.height);
             frameWidth.current = nextWidth;
+            frameW.value = nextWidth;
+            frameH.value = nextHeight;
             setFrame({ width: nextWidth, height: nextHeight });
             scroller.current?.scrollTo({
               x: nextWidth * indexRef.current,
@@ -413,11 +577,12 @@ function FullSizeViewer({
             });
           }}
         >
-          <ScrollView
+          <GestureDetector gesture={photoGesture}>
+          <GestureScrollView
             ref={scroller}
             horizontal
-            pagingEnabled={!reduceMotion && paging}
-            scrollEnabled={paging}
+            pagingEnabled={!calmMotion && paging}
+            scrollEnabled={paging && !pinching}
             showsHorizontalScrollIndicator={false}
               onMomentumScrollEnd={onViewerEnd}
               onScrollEndDrag={onViewerEnd}
@@ -433,44 +598,32 @@ function FullSizeViewer({
                   return;
                 }
                 if (settled !== indexRef.current) {
+                  indexRef.current = settled;
                   onIndexChange(settled);
-                  align(settled, viewerScrollAnimated(reduceMotion));
+                  align(settled, viewerScrollAnimated(calmMotion));
                 }
               }}
               scrollEventThrottle={32}
             style={styles.viewerPager}
             tabIndex={paging ? 0 : undefined}
           >
-            {photos.map((item) => (
-              <View key={item.file} style={{ width: frame.width, height: frame.height, overflow: "hidden" }}>
-                {paging ? (
-                  <PlantImage
-                    file={item.file}
-                    remoteUri={item.remoteUri}
-                    label={photoAccessLabel(item)}
-                    height={frame.height}
-                    width={frame.width}
-                  />
-                ) : (
-                  <ScrollView
-                    contentContainerStyle={styles.zoomContent}
-                    scrollEnabled
-                    maximumZoomScale={1}
-                    tabIndex={0}
-                  >
-                    <View style={{ width: frame.width * scale, height: frame.height * scale }}>
-                      <PlantImage
-                        file={item.file}
-                        remoteUri={item.remoteUri}
-                        label={photoAccessLabel(item)}
-                        height={frame.height * scale}
-                      />
-                    </View>
-                  </ScrollView>
-                )}
-              </View>
+            {photos.map((item, itemIndex) => (
+              <Animated.View
+                key={item.file}
+                style={[{ width: frame.width, height: frame.height, overflow: "hidden" }, itemIndex === index ? zoomStyle : null]}
+                tabIndex={paging ? undefined : 0}
+              >
+                <PlantImage
+                  file={item.file}
+                  remoteUri={item.remoteUri}
+                  label={photoAccessLabel(item)}
+                  height={frame.height}
+                  width={frame.width}
+                />
+              </Animated.View>
             ))}
-          </ScrollView>
+          </GestureScrollView>
+          </GestureDetector>
         </View>
   );
 
@@ -501,25 +654,25 @@ function FullSizeViewer({
             <AppText kind="button">✕ Close</AppText>
           </Pressable>
         </View>
-        {paging ? pager : <GestureDetector gesture={pinch}>{pager}</GestureDetector>}
+        {pager}
         <View style={zoomLayout === "row" ? styles.viewerControls : styles.viewerControlsStack}>
           {zoomLayout === "pair" ? (
             <View style={styles.zoomPair}>
-              <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
-              <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+              <ZoomButton label="Zoom in" disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
+              <ZoomButton label="Zoom out" disabled={!photoPagingLocked(scale)} onPress={() => zoomBy(-0.5)} />
             </View>
           ) : zoomLayout === "row" ? (
             <>
-              <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
-              <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+              <ZoomButton label="Zoom in" disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
+              <ZoomButton label="Zoom out" disabled={!photoPagingLocked(scale)} onPress={() => zoomBy(-0.5)} />
             </>
           ) : (
             <>
-              <ZoomButton label="Zoom in" fill={false} disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
-              <ZoomButton label="Zoom out" fill={false} disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+              <ZoomButton label="Zoom in" fill={false} disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
+              <ZoomButton label="Zoom out" fill={false} disabled={!photoPagingLocked(scale)} onPress={() => zoomBy(-0.5)} />
             </>
           )}
-          <ZoomButton label="Fit" fill={zoomLayout === "row"} disabled={scale <= 1.05} onPress={() => applyScale(1)} />
+          <ZoomButton label="Fit" fill={zoomLayout === "row"} disabled={!photoPagingLocked(scale)} onPress={fitZoom} />
         </View>
         <View
           style={[
@@ -660,10 +813,6 @@ const styles = StyleSheet.create({
     flex: 1,
     overflow: "hidden",
     backgroundColor: theme.colors.sandDeep,
-  },
-  zoomContent: {
-    alignItems: "center",
-    justifyContent: "center",
   },
   viewerControls: {
     flexDirection: "row",
