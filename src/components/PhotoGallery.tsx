@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type MutableRefObject } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   Modal,
@@ -98,6 +98,8 @@ export function PhotoGallery({
   const indexRef = useRef(0);
   const lockedIndex = useRef<number | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerEpoch, setViewerEpoch] = useState(0);
+  const viewerFailed = useRef(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const scrollX = useRef(0);
   const touchGeneration = useRef(0);
@@ -187,7 +189,24 @@ export function PhotoGallery({
     if (next !== indexRef.current) rememberIndex(next);
   }
 
+  function closeViewer() {
+    setViewerOpen(false);
+    scroller.current?.scrollTo({
+      x: frameWidth.current * indexRef.current,
+      animated: false,
+    });
+  }
+
+  function recoverViewer() {
+    viewerFailed.current = true;
+    closeViewer();
+  }
+
   function showViewer(itemIndex: number) {
+    if (viewerFailed.current) {
+      viewerFailed.current = false;
+      setViewerEpoch((epoch) => epoch + 1);
+    }
     const next = Math.min(photos.length - 1, Math.max(0, itemIndex));
     lockedIndex.current = next;
     rememberIndex(next);
@@ -296,21 +315,17 @@ export function PhotoGallery({
           accessibilityLabel={`View full size photo of ${plantName}`}
         />
       </View>
-      <FullSizeViewer
-        plantName={plantName}
-        visible={viewerOpen}
-        photos={photos}
-        index={index}
-        reduceMotion={reduceMotion}
-        onIndexChange={onViewerIndex}
-        onClose={() => {
-          setViewerOpen(false);
-          scroller.current?.scrollTo({
-            x: frameWidth.current * indexRef.current,
-            animated: false,
-          });
-        }}
-      />
+      <ViewerErrorBoundary key={viewerEpoch} debug={PHOTO_GESTURE_DEBUG} open={viewerOpen} onClose={recoverViewer}>
+        <FullSizeViewer
+          plantName={plantName}
+          visible={viewerOpen}
+          photos={photos}
+          index={index}
+          reduceMotion={reduceMotion}
+          onIndexChange={onViewerIndex}
+          onClose={closeViewer}
+        />
+      </ViewerErrorBoundary>
     </View>
   );
 }
@@ -344,6 +359,47 @@ function PagerButton({
       </AppText>
     </Pressable>
   );
+}
+
+/** A render error in the full-size viewer stays on screen when gesture debug is on. */
+class ViewerErrorBoundary extends Component<
+  { children: ReactNode; debug: boolean; open: boolean; onClose: () => void },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    if (this.props.debug) console.log(error.stack ?? error.message);
+    else this.props.onClose();
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    if (!this.props.debug) return null;
+    return (
+      <Modal visible={this.props.open} animationType="none" onRequestClose={this.props.onClose}>
+        <View style={styles.viewer}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close full size photo"
+            onPress={this.props.onClose}
+            style={styles.close}
+          >
+            <AppText kind="button">✕ Close</AppText>
+          </Pressable>
+          <View pointerEvents="none" style={styles.gestureDebug}>
+            <AppText kind="button" color={theme.colors.onColor}>
+              {this.state.error.message}
+            </AppText>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
 }
 
 function FullSizeViewer({
@@ -470,11 +526,6 @@ function FullSizeViewer({
     assignZoom(settled.zoom, settled.animated);
   }
 
-  const gestureBridge = useRef({ finishPinch, finishZoom, traceGesture, syncScale, setPinching });
-  // Gesture worklets call the latest JS callbacks. The ref is not read while rendering.
-  // eslint-disable-next-line react-hooks/refs
-  gestureBridge.current = { finishPinch, finishZoom, traceGesture, syncScale, setPinching };
-
   function zoomBy(delta: number) {
     const next = zoomByStep(zoomTarget.current, delta, { width: frameW.value, height: frameH.value });
     assignZoom(next, true);
@@ -543,13 +594,9 @@ function FullSizeViewer({
           frameHeight: frameH.value,
         });
         if (PHOTO_GESTURE_DEBUG) {
-          runOnJS((gesture: string, state: string, pointers: number, focalX: number, focalY: number, nextScale: number, translateX: number, translateY: number) => {
-            gestureBridge.current.traceGesture(gesture, state, pointers, focalX, focalY, nextScale, translateX, translateY, false);
-          })("tap", "end", event.numberOfPointers, tap.x, tap.y, next.scale, next.translateX, next.translateY);
+          runOnJS(traceGesture)("tap", "end", event.numberOfPointers, tap.x, tap.y, next.scale, next.translateX, next.translateY, false);
         }
-        runOnJS((zoom: PhotoZoom) => {
-          gestureBridge.current.finishZoom(zoom);
-        })(next);
+        runOnJS(finishZoom)(next);
       });
 
     const pinch = Gesture.Pinch()
@@ -578,17 +625,12 @@ function FullSizeViewer({
         savedTy.value = tySv.value;
         lastPointers.value = event.numberOfPointers;
       })
-      // eslint-disable-next-line react-hooks/refs -- activation runs on the UI thread, then paging locks in React.
       .onStart((event) => {
         pinchLive.value = true;
         if (PHOTO_GESTURE_DEBUG) {
-          runOnJS((pointers: number, focalX: number, focalY: number, nextScale: number, translateX: number, translateY: number) => {
-            gestureBridge.current.traceGesture("pinch", "begin", pointers, focalX, focalY, nextScale, translateX, translateY, false);
-          })(event.numberOfPointers, event.focalX, event.focalY, savedScale.value, savedTx.value, savedTy.value);
+          runOnJS(traceGesture)("pinch", "begin", event.numberOfPointers, event.focalX, event.focalY, savedScale.value, savedTx.value, savedTy.value, false);
         }
-        runOnJS((value: boolean) => {
-          gestureBridge.current.setPinching(value);
-        })(true);
+        runOnJS(setPinching)(true);
       })
       // Gesture worklets read shared values on the UI thread. The compiler sees that as a render-time ref read.
       // eslint-disable-next-line react-hooks/refs
@@ -598,9 +640,7 @@ function FullSizeViewer({
         lastPointers.value = event.numberOfPointers;
         if (event.numberOfPointers < 2) {
           if (PHOTO_GESTURE_DEBUG && pointersChanged) {
-            runOnJS((pointers: number, focalX: number, focalY: number, nextScale: number, translateX: number, translateY: number) => {
-              gestureBridge.current.traceGesture("pinch", "pointer", pointers, focalX, focalY, nextScale, translateX, translateY, true);
-            })(event.numberOfPointers, focal.x, focal.y, savedScale.value, savedTx.value, savedTy.value);
+            runOnJS(traceGesture)("pinch", "pointer", event.numberOfPointers, focal.x, focal.y, savedScale.value, savedTx.value, savedTy.value, true);
           }
           return;
         }
@@ -627,9 +667,7 @@ function FullSizeViewer({
         const locked = photoPagingLocked(kept.scale);
         if (locked !== pagingLocked.value) {
           pagingLocked.value = locked;
-          runOnJS((nextScale: number) => {
-            gestureBridge.current.syncScale(nextScale);
-          })(kept.scale);
+          runOnJS(syncScale)(kept.scale);
         }
       })
       // eslint-disable-next-line react-hooks/refs -- pinch end commits the last two-finger sample, not the lifted pointer.
@@ -641,13 +679,9 @@ function FullSizeViewer({
         txSv.value = savedTx.value;
         tySv.value = savedTy.value;
         if (PHOTO_GESTURE_DEBUG) {
-          runOnJS((pointers: number, nextScale: number, translateX: number, translateY: number) => {
-            gestureBridge.current.traceGesture("pinch", "end", pointers, 0, 0, nextScale, translateX, translateY, false);
-          })(lastPointers.value, savedScale.value, savedTx.value, savedTy.value);
+          runOnJS(traceGesture)("pinch", "end", lastPointers.value, 0, 0, savedScale.value, savedTx.value, savedTy.value, false);
         }
-        runOnJS((zoom: PhotoZoom) => {
-          gestureBridge.current.finishPinch(zoom);
-        })({
+        runOnJS(finishPinch)({
           scale: savedScale.value,
           translateX: savedTx.value,
           translateY: savedTy.value,
@@ -692,7 +726,6 @@ function FullSizeViewer({
         panPointers.value = event.numberOfTouches;
         if (decision === "activate") manager.activate();
       })
-      // eslint-disable-next-line react-hooks/refs -- pan start runs on the UI thread after the leftover finger is adopted.
       .onStart((event) => {
         if (event.numberOfPointers !== 1) return;
         originTx.value = savedTx.value;
@@ -700,9 +733,7 @@ function FullSizeViewer({
         panBaseX.value = Number.NaN;
         panBaseY.value = Number.NaN;
         if (PHOTO_GESTURE_DEBUG) {
-          runOnJS((pointers: number, nextScale: number, translateX: number, translateY: number) => {
-            gestureBridge.current.traceGesture("pan", "start", pointers, 0, 0, nextScale, translateX, translateY, false);
-          })(event.numberOfPointers, savedScale.value, savedTx.value, savedTy.value);
+          runOnJS(traceGesture)("pan", "start", event.numberOfPointers, 0, 0, savedScale.value, savedTx.value, savedTy.value, false);
         }
       })
       .onUpdate((event) => {

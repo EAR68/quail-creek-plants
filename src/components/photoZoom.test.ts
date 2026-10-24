@@ -543,4 +543,402 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).toContain("PHOTO_ZOOM_SPRING");
     expect(gallery).toContain("photoPagingLocked");
   });
+
+  it("keeps gesture-callback helpers on the UI thread or behind runOnJS", () => {
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    const zoom = readFileSync("src/components/photoZoom.ts", "utf8");
+    const worklets = workletDirectives(`${zoom}\n${gallery}`);
+    expect(worklets.get("pinchPointerDecision")).toBe(true);
+    expect(worklets.get("leftoverPanDecision")).toBe(true);
+    expect(worklets.get("panAfterPinchLift")).toBe(false);
+    expect(worklets.get("singlePointerPinchClaim")).toBe(false);
+    expect(worklets.get("photoGestureDebugLine")).toBe(false);
+
+    const callbacks = gestureCallbacks(gallery);
+    expect(callbacks.map((callback) => callback.name)).toEqual([
+      "onTouchesDown",
+      "onEnd",
+      "onTouchesDown",
+      "onTouchesMove",
+      "onTouchesUp",
+      "onBegin",
+      "onStart",
+      "onUpdate",
+      "onFinalize",
+      "onTouchesDown",
+      "onTouchesMove",
+      "onTouchesUp",
+      "onStart",
+      "onUpdate",
+    ]);
+
+    // ef7f17c passed an arrow defined inside the worklet. That arrow is itself a
+    // worklet, so setState still ran on the UI thread and the phone crashed.
+    const crashedOnDevice = `
+      .onStart((event) => {
+        runOnJS((value: boolean) => {
+          gestureBridge.current.setPinching(value);
+        })(true);
+      })
+      .onEnd((event) => {
+        runOnJS((zoom: PhotoZoom) => {
+          gestureBridge.current.finishZoom(zoom);
+        })(zoom);
+      })
+    `;
+    const deviceCrash = gestureThreadViolations(crashedOnDevice, worklets);
+    expect(deviceCrash.some((violation) => violation.includes("setPinching"))).toBe(true);
+    expect(deviceCrash.some((violation) => violation.includes("finishZoom"))).toBe(true);
+
+    expect(gestureThreadViolations(gallery, worklets)).toEqual([]);
+
+    const outside = galleryWithoutGestureCallbacks(gallery, callbacks);
+    expect(outside).not.toContain("manager.activate");
+    expect(outside).not.toContain("manager.fail");
+    for (const callback of callbacks) {
+      expect(callback.body).not.toMatch(/console\.log\s*\(/);
+      expect(callback.body).not.toMatch(/setGestureDebug\s*\(/);
+      expect(callback.body).not.toMatch(/setPinching\s*\(/);
+    }
+
+    expect(gallery).toContain("class ViewerErrorBoundary");
+    expect(gallery).toContain("componentDidCatch");
+    expect(gallery).toContain("this.state.error.message");
+    expect(gallery.indexOf("<ViewerErrorBoundary")).toBeGreaterThanOrEqual(0);
+    expect(gallery.indexOf("<ViewerErrorBoundary")).toBeLessThan(gallery.indexOf("<FullSizeViewer"));
+    const boundary = gallery.slice(gallery.indexOf("class ViewerErrorBoundary"), gallery.indexOf("function FullSizeViewer"));
+    expect(boundary).toContain("styles.gestureDebug");
+    expect(boundary).toContain("if (!this.props.debug) return null");
+  });
 });
+
+const GESTURE_CALLBACK_NAMES = new Set([
+  "onTouchesDown",
+  "onTouchesMove",
+  "onTouchesUp",
+  "onTouchesCancelled",
+  "onBegin",
+  "onStart",
+  "onUpdate",
+  "onEnd",
+  "onFinalize",
+  "onChange",
+]);
+
+const UI_THREAD_CALLS = new Set([
+  "runOnJS",
+  "scheduleOnRN",
+  "Math.sqrt",
+  "Math.abs",
+  "Math.min",
+  "Math.max",
+  "Math.round",
+  "Number.isNaN",
+  "Number.isFinite",
+  "manager.activate",
+  "manager.fail",
+  "manager.begin",
+  "manager.end",
+]);
+
+const STATEMENT_KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function", "typeof", "new"]);
+
+function workletDirectives(source: string): Map<string, boolean> {
+  const found = new Map<string, boolean>();
+  let i = 0;
+  while (i < source.length) {
+    const skipped = skipLiteralOrComment(source, i);
+    if (skipped !== i) {
+      i = skipped;
+      continue;
+    }
+    if (isIdentStart(source[i])) {
+      const ident = readIdent(source, i);
+      if (ident.name === "function") {
+        const nameAt = skipTrivia(source, ident.end);
+        if (isIdentStart(source[nameAt])) {
+          const name = readIdent(source, nameAt);
+          const open = functionBodyOpen(source, name.end);
+          if (open !== null) {
+            found.set(name.name, firstStatementIsWorklet(source, open));
+            i = open + 1;
+            continue;
+          }
+        }
+      }
+      i = ident.end;
+      continue;
+    }
+    i += 1;
+  }
+  return found;
+}
+
+function gestureCallbacks(source: string): { name: string; body: string; start: number; end: number }[] {
+  const found: { name: string; body: string; start: number; end: number }[] = [];
+  let i = 0;
+  while (i < source.length) {
+    const skipped = skipLiteralOrComment(source, i);
+    if (skipped !== i) {
+      i = skipped;
+      continue;
+    }
+    if (source[i] === "." && isIdentStart(source[i + 1])) {
+      const ident = readIdent(source, i + 1);
+      const open = skipTrivia(source, ident.end);
+      if (GESTURE_CALLBACK_NAMES.has(ident.name) && source[open] === "(") {
+        const paramsOpen = skipTrivia(source, open + 1);
+        const paramsClose = matchBracket(source, paramsOpen, "(", ")");
+        const arrow = skipTrivia(source, paramsClose + 1);
+        if (source.startsWith("=>", arrow)) {
+          const bodyOpen = skipTrivia(source, arrow + 2);
+          if (source[bodyOpen] === "{") {
+            const bodyClose = matchBracket(source, bodyOpen, "{", "}");
+            found.push({
+              name: ident.name,
+              body: source.slice(bodyOpen + 1, bodyClose),
+              start: bodyOpen,
+              end: bodyClose + 1,
+            });
+            i = bodyClose + 1;
+            continue;
+          }
+        }
+      }
+    }
+    i += 1;
+  }
+  return found;
+}
+
+function gestureThreadViolations(source: string, worklets: Map<string, boolean>): string[] {
+  const violations: string[] = [];
+  for (const callback of gestureCallbacks(source)) {
+    const calls = callsIn(callback.body);
+    for (const call of calls) {
+      if (call.callee === "runOnJS" || call.callee === "scheduleOnRN") {
+        if (call.jsFunction === null) {
+          violations.push(
+            `${callback.name}: ${call.callee} must take a JS function by name. An arrow written in the callback is a worklet, so it still calls React on the UI thread.`,
+          );
+        }
+        continue;
+      }
+      if (UI_THREAD_CALLS.has(call.callee)) continue;
+      const name = call.callee.includes(".") ? "" : call.callee;
+      if (name && worklets.get(name) === true) continue;
+      violations.push(
+        `${callback.name}: ${call.callee} is not a worklet and is not the function passed to runOnJS or scheduleOnRN.`,
+      );
+    }
+  }
+  return violations;
+}
+
+function galleryWithoutGestureCallbacks(
+  source: string,
+  callbacks: { start: number; end: number }[],
+): string {
+  let cursor = 0;
+  let outside = "";
+  for (const callback of callbacks) {
+    outside += source.slice(cursor, callback.start);
+    cursor = callback.end;
+  }
+  return outside + source.slice(cursor);
+}
+
+function callsIn(body: string): { callee: string; jsFunction: string | null }[] {
+  const calls: { callee: string; jsFunction: string | null }[] = [];
+  let i = 0;
+  while (i < body.length) {
+    const skipped = skipLiteralOrComment(body, i);
+    if (skipped !== i) {
+      i = skipped;
+      continue;
+    }
+    if (isIdentStart(body[i])) {
+      const ident = readIdent(body, i);
+      if (STATEMENT_KEYWORDS.has(ident.name)) {
+        i = ident.end;
+        continue;
+      }
+      let callee = ident.name;
+      let end = ident.end;
+      while (true) {
+        const dot = skipTrivia(body, end);
+        if (body[dot] !== ".") break;
+        const propAt = skipTrivia(body, dot + 1);
+        if (!isIdentStart(body[propAt])) break;
+        const prop = readIdent(body, propAt);
+        callee += `.${prop.name}`;
+        end = prop.end;
+      }
+      const open = skipTrivia(body, end);
+      if (body[open] === "(") {
+        calls.push({
+          callee,
+          jsFunction: callee === "runOnJS" || callee === "scheduleOnRN" ? jsFunctionArgument(body, open) : null,
+        });
+      }
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return calls;
+}
+
+/** The function named in runOnJS(fn). An inline arrow is not a JS function. */
+function jsFunctionArgument(source: string, openParen: number): string | null {
+  const start = skipTrivia(source, openParen + 1);
+  if (!isIdentStart(source[start])) return null;
+  const ident = readIdent(source, start);
+  const after = skipTrivia(source, ident.end);
+  if (source[after] === "." || source[after] === "(" || source.startsWith("=>", after)) return null;
+  if (source[after] !== "," && source[after] !== ")") return null;
+  return ident.name;
+}
+
+function functionBodyOpen(source: string, afterName: number): number | null {
+  let i = skipTrivia(source, afterName);
+  if (source[i] !== "(") return null;
+  const paramsClose = matchBracket(source, i, "(", ")");
+  i = skipTrivia(source, paramsClose + 1);
+  if (source[i] === ":") {
+    i = endOfReturnType(source, i + 1);
+  }
+  return source[i] === "{" ? i : null;
+}
+
+function endOfReturnType(source: string, start: number): number {
+  let i = skipTrivia(source, start);
+  let brace = 0;
+  let paren = 0;
+  let bracket = 0;
+  while (i < source.length) {
+    const skipped = skipLiteralOrComment(source, i);
+    if (skipped !== i) {
+      i = skipped;
+      continue;
+    }
+    if (brace === 0 && paren === 0 && bracket === 0 && source[i] === "{") {
+      const close = matchBracket(source, i, "{", "}");
+      const after = skipTrivia(source, close + 1);
+      return source[after] === "{" ? after : i;
+    }
+    if (source[i] === "{") brace += 1;
+    else if (source[i] === "}") brace -= 1;
+    else if (source[i] === "(") paren += 1;
+    else if (source[i] === ")") paren -= 1;
+    else if (source[i] === "[") bracket += 1;
+    else if (source[i] === "]") bracket -= 1;
+    i += 1;
+  }
+  return i;
+}
+
+function firstStatementIsWorklet(source: string, bodyOpen: number): boolean {
+  const i = skipTrivia(source, bodyOpen + 1);
+  const quote = source[i];
+  if (quote !== '"' && quote !== "'") return false;
+  const end = source.indexOf(quote, i + 1);
+  if (end < 0 || source.slice(i + 1, end) !== "worklet") return false;
+  return source[skipTrivia(source, end + 1)] === ";";
+}
+
+function matchBracket(source: string, open: number, openChar: string, closeChar: string): number {
+  let depth = 0;
+  let i = open;
+  while (i < source.length) {
+    const skipped = skipLiteralOrComment(source, i);
+    if (skipped !== i) {
+      i = skipped;
+      continue;
+    }
+    if (source[i] === openChar) depth += 1;
+    else if (source[i] === closeChar) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  throw new Error(`Unclosed ${openChar} at ${open}`);
+}
+
+function skipTrivia(source: string, index: number): number {
+  let i = index;
+  while (i < source.length) {
+    if (source[i] === " " || source[i] === "\n" || source[i] === "\r" || source[i] === "\t") {
+      i += 1;
+      continue;
+    }
+    if (source.startsWith("//", i) || source.startsWith("/*", i)) {
+      const skipped = skipLiteralOrComment(source, i);
+      if (skipped === i) break;
+      i = skipped;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function skipLiteralOrComment(source: string, index: number): number {
+  if (source.startsWith("//", index)) {
+    const next = source.indexOf("\n", index);
+    return next === -1 ? source.length : next + 1;
+  }
+  if (source.startsWith("/*", index)) {
+    const next = source.indexOf("*/", index + 2);
+    return next === -1 ? source.length : next + 2;
+  }
+  const quote = source[index];
+  if (quote === "'" || quote === '"') return skipQuoted(source, index, quote);
+  if (quote === "`") return skipTemplate(source, index);
+  return index;
+}
+
+function skipQuoted(source: string, index: number, quote: string): number {
+  let i = index + 1;
+  while (i < source.length) {
+    if (source[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (source[i] === quote) return i + 1;
+    i += 1;
+  }
+  return source.length;
+}
+
+function skipTemplate(source: string, index: number): number {
+  let i = index + 1;
+  while (i < source.length) {
+    if (source[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (source[i] === "`") return i + 1;
+    if (source[i] === "$" && source[i + 1] === "{") {
+      i = matchBracket(source, i + 1, "{", "}") + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return source.length;
+}
+
+function readIdent(source: string, index: number): { name: string; end: number } {
+  let i = index + 1;
+  while (i < source.length && isIdentPart(source[i])) i += 1;
+  return { name: source.slice(index, i), end: i };
+}
+
+function isIdentStart(char: string | undefined): boolean {
+  return char !== undefined && /[A-Za-z_$]/.test(char);
+}
+
+function isIdentPart(char: string): boolean {
+  return /[A-Za-z0-9_$]/.test(char);
+}
