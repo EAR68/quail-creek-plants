@@ -19,10 +19,19 @@ import {
   photoPanLimit,
   PHOTO_FITTED_STYLE,
   PHOTO_GESTURE_DEBUG,
+  PHOTO_PAN_ACTIVE_OFFSET,
   commitPinchPointers,
   panDeltaAfterLift,
   photoFitControlsEnabled,
+  photoGestureDebugEnabled,
   photoGestureDebugLine,
+  leftoverPanDecision,
+  panAfterPinchLift,
+  pinchPointerDecision,
+  pinchScaleRatio,
+  shouldRebasePinch,
+  singlePointerDoubleTap,
+  singlePointerPinchClaim,
   photoStepMotion,
   releasePhotoZoom,
   viewerGestureWiring,
@@ -307,9 +316,14 @@ describe("photo zoom math", () => {
       rootInsideModal: true,
       exclusive: ["doubleTap", "singleTap"],
       simultaneous: ["pinch", "pan", "taps"],
-      pagerWaitsFor: "doubleTap",
+      pagerSimultaneousWith: "doubleTap",
+      panWaitsFor: "doubleTap",
+      pinchWaitsFor: "doubleTap",
     });
-    expect(PHOTO_GESTURE_DEBUG).toBe(true);
+    expect(PHOTO_GESTURE_DEBUG).toBe(false);
+    expect(photoGestureDebugEnabled(undefined)).toBe(false);
+    expect(photoGestureDebugEnabled("1")).toBe(true);
+    expect(photoGestureDebugEnabled("true")).toBe(true);
     expect(
       photoGestureDebugLine({
         gesture: "pinch",
@@ -323,6 +337,126 @@ describe("photo zoom math", () => {
         frozen: true,
       }),
     ).toBe("pinch pointer pointers 1 focal 90.0,40.0 scale 2.40 translate -36.0,5.2 frozen");
+  });
+
+  it("does not let a one-pointer pinch begin hold the double tap", () => {
+    const oneFinger = [
+      { action: "down" as const, pointers: 1 },
+      { action: "up" as const, pointers: 1 },
+      { action: "down" as const, pointers: 1 },
+      { action: "up" as const, pointers: 1 },
+    ];
+    expect(singlePointerPinchClaim(oneFinger, "hold-until-lift")).toEqual({ pinch: "ended", tap: "blocked" });
+    expect(singlePointerPinchClaim(oneFinger, "release")).toEqual({ pinch: "failed", tap: "open" });
+    expect(pinchPointerDecision(1, false)).toBe("fail");
+    expect(pinchPointerDecision(2, false)).toBe("activate");
+    expect(pinchPointerDecision(1, true)).toBe("freeze");
+    expect(pinchPointerDecision(0, false)).toBe("fail");
+  });
+
+  it("recognizes a one-finger double-tap without a second pointer", () => {
+    const lone = singlePointerDoubleTap([
+      { action: "down", pointers: 1, distance: 0, zoomed: false },
+      { action: "up", pointers: 1, distance: 0, zoomed: false },
+      { action: "down", pointers: 1, distance: 2, zoomed: false },
+      { action: "up", pointers: 1, distance: 2, zoomed: false },
+    ]);
+    expect(lone).toEqual({ tap: "recognized", pan: "idle", pinch: "idle" });
+
+    const anchored = singlePointerDoubleTap([
+      { action: "down", pointers: 1, distance: 0, zoomed: false },
+      { action: "pointer-down", pointers: 2, distance: 4, zoomed: false },
+    ]);
+    expect(anchored.tap).toBe("failed");
+    expect(anchored.pinch).toBe("active");
+
+    const shortDrag = singlePointerDoubleTap([
+      { action: "down", pointers: 1, distance: 0, zoomed: true },
+      { action: "move", pointers: 1, distance: PHOTO_PAN_ACTIVE_OFFSET, zoomed: true },
+    ]);
+    expect(shortDrag).toEqual({ tap: "waiting", pan: "idle", pinch: "idle" });
+
+    const panAfterPinch = singlePointerDoubleTap([
+      { action: "down", pointers: 1, distance: 0, zoomed: true },
+      { action: "move", pointers: 1, distance: PHOTO_DOUBLE_TAP_MAX_DISTANCE + 1, zoomed: true },
+    ]);
+    expect(panAfterPinch).toEqual({ tap: "failed", pan: "active", pinch: "idle" });
+
+    const pageAtFit = singlePointerDoubleTap([
+      { action: "down", pointers: 1, distance: 0, zoomed: false },
+      { action: "move", pointers: 1, distance: 80, zoomed: false },
+    ]);
+    expect(pageAtFit).toEqual({ tap: "failed", pan: "idle", pinch: "idle" });
+  });
+
+  it("pans with the leftover finger as soon as the other one lifts", () => {
+    const liftThenDrag = [
+      { action: "pointer-down" as const, pointers: 2, drag: 0, zoomed: true },
+      { action: "pointer-up" as const, pointers: 1, drag: 0, zoomed: true },
+      { action: "move" as const, pointers: 1, drag: 3, zoomed: true },
+    ];
+    expect(panAfterPinchLift(liftThenDrag, "fail-second-pointer")).toEqual({ pan: "failed", translation: 0 });
+    expect(panAfterPinchLift(liftThenDrag)).toEqual({ pan: "active", translation: 3 });
+    expect(leftoverPanDecision({ touches: 1, previousTouches: 2, zoomed: true, drag: 0 })).toBe("activate");
+    expect(leftoverPanDecision({ touches: 1, previousTouches: 1, zoomed: true, drag: PHOTO_PAN_ACTIVE_OFFSET - 1 })).toBe("wait");
+    expect(leftoverPanDecision({ touches: 1, previousTouches: 1, zoomed: true, drag: PHOTO_PAN_ACTIVE_OFFSET })).toBe("activate");
+    expect(leftoverPanDecision({ touches: 2, previousTouches: 1, zoomed: false, drag: 12 })).toBe("ignore");
+    expect(leftoverPanDecision({ touches: 1, previousTouches: 1, zoomed: false, drag: 80 })).toBe("ignore");
+    expect(panAfterPinchLift([
+      { action: "move", pointers: 1, drag: 12, zoomed: false },
+      { action: "pointer-down", pointers: 2, drag: 0, zoomed: true },
+      { action: "pointer-up", pointers: 1, drag: 0, zoomed: true },
+      { action: "move", pointers: 1, drag: 4, zoomed: true },
+    ])).toEqual({ pan: "active", translation: 4 });
+  });
+
+  it("continues a pinch when the second finger comes back", () => {
+    const held = { scale: 2, translateX: -36, translateY: 5.2 };
+    const jumped = { scale: 2.8, translateX: 90, translateY: 40 };
+    let saved = commitPinchPointers(null, { ...held, numberOfPointers: 2 });
+    saved = commitPinchPointers(saved, { ...jumped, numberOfPointers: 1 });
+    expect(saved).toEqual(held);
+    saved = commitPinchPointers(saved, { ...held, numberOfPointers: 2 });
+    expect(saved).toEqual(held);
+    expect(pinchPointerDecision(1, true)).toBe("freeze");
+    expect(
+      singlePointerPinchClaim(
+        [
+          { action: "pointer-down", pointers: 2 },
+          { action: "pointer-up", pointers: 1 },
+          { action: "pointer-down", pointers: 2 },
+        ],
+        "release",
+      ).pinch,
+    ).toBe("active");
+  });
+
+  it("rebases the pinch when a second finger comes back", () => {
+    expect(shouldRebasePinch(1, 2)).toBe(true);
+    expect(shouldRebasePinch(0, 2)).toBe(true);
+    expect(shouldRebasePinch(2, 2)).toBe(false);
+    expect(shouldRebasePinch(2, 1)).toBe(false);
+    expect(pinchScaleRatio(2, 2)).toBe(1);
+    expect(pinchScaleRatio(3, 2)).toBe(1.5);
+    expect(pinchScaleRatio(0, 2)).toBe(1);
+
+    const saved = { scale: 2, translateX: -36, translateY: 5.2 };
+    const ratio = pinchScaleRatio(2, 2);
+    const rebased = applyFocalZoom({
+      startScale: saved.scale,
+      startTranslateX: saved.translateX,
+      startTranslateY: saved.translateY,
+      nextScale: saved.scale * ratio,
+      startFocalX: 80,
+      startFocalY: 20,
+      focalX: 80,
+      focalY: 20,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+    });
+    expect(rebased.scale).toBe(saved.scale);
+    expect(rebased.translateX).toBeCloseTo(saved.translateX);
+    expect(rebased.translateY).toBeCloseTo(saved.translateY);
   });
 
   it("announces a button zoom as a percent", () => {
@@ -362,7 +496,20 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).toContain("Gesture.Pan()");
     expect(gallery).toContain("Gesture.Exclusive(doubleTap, singleTap)");
     expect(gallery).toContain("Gesture.Simultaneous(pinch, pan, taps)");
-    expect(gallery).toContain("waitFor={doubleTapRef}");
+    expect(gallery).toContain("simultaneousHandlers={[doubleTapRef, panRef]}");
+    expect(gallery).not.toContain("waitFor={doubleTapRef}");
+    expect(gallery).toContain("requireExternalGestureToFail(doubleTap)");
+    expect(gallery).toContain("activeOffsetX([-PHOTO_PAN_ACTIVE_OFFSET, PHOTO_PAN_ACTIVE_OFFSET])");
+    expect(gallery).not.toContain("maxPointers(1)");
+    expect(gallery).toContain("pinchPointerDecision");
+    expect(gallery).toContain("leftoverPanDecision");
+    expect(gallery).toContain("originScale.value * event.scale");
+    expect(gallery).toContain("manualActivation(true)");
+    const pinchBegin = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
+    expect(pinchBegin).toContain('pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate"');
+    expect(pinchBegin).toContain('pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "fail"');
+    expect(pinchBegin.slice(pinchBegin.indexOf(".onBegin("), pinchBegin.indexOf(".onStart("))).not.toContain("setPinching");
+    expect(pinchBegin).toContain("if (event.numberOfPointers < 2)");
     expect(gallery).toContain("disallowInterruption={false}");
     expect(gallery).toContain("numberOfTaps(2)");
     expect(gallery).toContain("maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)");

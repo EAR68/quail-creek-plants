@@ -15,11 +15,17 @@ export const PHOTO_DOUBLE_TAP_MAX_DELAY = 500;
 /** How far the second tap may drift and still count. */
 export const PHOTO_DOUBLE_TAP_MAX_DISTANCE = 48;
 
-/**
- * Phone-test log. On for this build so a release APK still prints the gesture trace.
- * Set this to false to hide the overlay.
- */
-export const PHOTO_GESTURE_DEBUG = true;
+/** How far a zoomed one-finger drag must move before it pans. */
+export const PHOTO_PAN_ACTIVE_OFFSET = 24;
+
+/** Phone log. Off unless EXPO_PUBLIC_PHOTO_GESTURE_DEBUG is "1" or "true". */
+export function photoGestureDebugEnabled(
+  flag: string | undefined = process.env.EXPO_PUBLIC_PHOTO_GESTURE_DEBUG,
+): boolean {
+  return flag === "1" || flag === "true";
+}
+
+export const PHOTO_GESTURE_DEBUG = photoGestureDebugEnabled();
 
 /** View point as an offset from the center of the visible photo. */
 export function focalFromCenter(
@@ -225,20 +231,183 @@ export function panDeltaAfterLift(
 }
 
 /**
- * The modal has its own root view. The double tap is exclusive with a single tap
- * and simultaneous with pinch and pan. The pager's own native handler waits for the double tap.
+ * A second finger returning mid-pinch is a new pointer count.
+ * The live pinch stays frozen on one pointer and keeps its origin.
+ */
+export function shouldRebasePinch(previousPointers: number, pointers: number): boolean {
+  "worklet";
+  return pointers >= 2 && previousPointers < 2;
+}
+
+/**
+ * One pointer must not activate a pinch. An in-progress pinch freezes
+ * instead, so the second finger can come back on the same attempt.
+ * Failing that attempt on the first down would drop the second finger.
+ */
+export function pinchPointerDecision(touches: number, pinchActive: boolean): "activate" | "fail" | "freeze" {
+  "worklet";
+  if (touches >= 2) return "activate";
+  if (pinchActive) return "freeze";
+  return "fail";
+}
+
+/**
+ * afb8542 begins the pinch on the first pointer and holds it until that
+ * finger lifts, so the one-finger double tap never completes.
+ */
+export function singlePointerPinchClaim(
+  events: { action: "down" | "up" | "pointer-down" | "pointer-up"; pointers: number }[],
+  claim: "hold-until-lift" | "release",
+): { pinch: "began" | "ended" | "failed" | "active" | "frozen"; tap: "blocked" | "open" } {
+  let pinch: "began" | "ended" | "failed" | "active" | "frozen" = "failed";
+  let tap: "blocked" | "open" = "open";
+  let active = false;
+  for (const event of events) {
+    if (claim === "hold-until-lift") {
+      if (event.pointers >= 2) {
+        pinch = "active";
+        active = true;
+        continue;
+      }
+      if (event.action === "down") {
+        pinch = "began";
+        tap = "blocked";
+      } else if (event.action === "up" && pinch === "began") {
+        pinch = "ended";
+        tap = "blocked";
+      }
+      continue;
+    }
+    const decision = pinchPointerDecision(event.pointers, active);
+    if (decision === "activate") {
+      pinch = "active";
+      active = true;
+      tap = "open";
+    } else if (decision === "freeze") {
+      pinch = "frozen";
+    } else {
+      pinch = "failed";
+      tap = "open";
+    }
+  }
+  return { pinch, tap };
+}
+
+/** The finger left after a pinch. A fresh one-finger pan still waits for its own threshold. */
+export function leftoverPanDecision(input: {
+  touches: number;
+  previousTouches: number;
+  zoomed: boolean;
+  drag: number;
+}): "activate" | "wait" | "ignore" {
+  "worklet";
+  if (input.touches > 1) return "ignore";
+  if (!input.zoomed) return "ignore";
+  if (input.previousTouches > 1) return "activate";
+  if (input.drag >= PHOTO_PAN_ACTIVE_OFFSET) return "activate";
+  return "wait";
+}
+
+/** Pinch, lift one finger, drag. afb8542 fails the pan when the second finger lands. */
+export function panAfterPinchLift(
+  events: { action: "pointer-down" | "pointer-up" | "move"; pointers: number; drag: number; zoomed: boolean }[],
+  policy: "fail-second-pointer" | "follow-leftover" = "follow-leftover",
+): { pan: "active" | "idle" | "failed"; translation: number } {
+  let pan: "active" | "idle" | "failed" = "idle";
+  let previous = 0;
+  let translation = 0;
+  for (const event of events) {
+    if (policy === "fail-second-pointer" && event.pointers > 1) pan = "failed";
+    if (pan !== "failed") {
+      const decision = leftoverPanDecision({
+        touches: event.pointers,
+        previousTouches: previous,
+        zoomed: event.zoomed,
+        drag: event.drag,
+      });
+      if (decision === "activate") {
+        if (pan !== "active") translation = 0;
+        pan = "active";
+      }
+      if (pan === "active" && event.action === "move" && event.pointers === 1) translation = event.drag;
+    }
+    previous = event.pointers;
+  }
+  return { pan, translation };
+}
+
+/** Scale since the last rebase. A non-positive event scale keeps the current size. */
+export function pinchScaleRatio(eventScale: number, originEventScale: number): number {
+  "worklet";
+  if (!(eventScale > 0) || !(originEventScale > 0)) return 1;
+  return eventScale / originEventScale;
+}
+
+export type ViewerPointerEvent = {
+  action: "down" | "up" | "move" | "pointer-down" | "pointer-up";
+  pointers: number;
+  distance: number;
+  zoomed: boolean;
+};
+
+/**
+ * One finger down, up, down, up. Pan and pinch stay idle.
+ * A second pointer is what used to be required, and it must not be.
+ * A zoomed drag past the tap distance pans. At 1x that drag stays with the pager.
+ */
+export function singlePointerDoubleTap(events: ViewerPointerEvent[]): {
+  tap: "recognized" | "waiting" | "failed";
+  pan: "idle" | "active";
+  pinch: "idle" | "active";
+} {
+  let taps = 0;
+  let tap: "recognized" | "waiting" | "failed" = "waiting";
+  let pan: "idle" | "active" = "idle";
+  let pinch: "idle" | "active" = "idle";
+  for (const event of events) {
+    if (tap !== "recognized" && (event.pointers > 1 || event.distance > PHOTO_DOUBLE_TAP_MAX_DISTANCE)) {
+      tap = "failed";
+    }
+    if (event.action === "up" && event.pointers === 1 && tap === "waiting" && event.distance <= PHOTO_DOUBLE_TAP_MAX_DISTANCE) {
+      taps += 1;
+      if (taps >= 2) tap = "recognized";
+    }
+    if (event.pointers >= 2 && tap === "failed") pinch = "active";
+    else if (event.pointers < 2) pinch = "idle";
+    if (
+      (tap === "failed" || tap === "recognized") &&
+      event.zoomed &&
+      event.pointers === 1 &&
+      event.action === "move" &&
+      event.distance >= PHOTO_PAN_ACTIVE_OFFSET
+    ) {
+      pan = "active";
+    } else if (!event.zoomed || event.pointers !== 1) {
+      pan = "idle";
+    }
+  }
+  return { tap, pan, pinch };
+}
+
+/**
+ * The modal has its own root view. Pan and pinch wait for the double tap.
+ * The pager runs alongside the tap so a one-finger swipe is not held for the tap timeout.
  */
 export function viewerGestureWiring(): {
   rootInsideModal: true;
   exclusive: ["doubleTap", "singleTap"];
   simultaneous: ["pinch", "pan", "taps"];
-  pagerWaitsFor: "doubleTap";
+  pagerSimultaneousWith: "doubleTap";
+  panWaitsFor: "doubleTap";
+  pinchWaitsFor: "doubleTap";
 } {
   return {
     rootInsideModal: true,
     exclusive: ["doubleTap", "singleTap"],
     simultaneous: ["pinch", "pan", "taps"],
-    pagerWaitsFor: "doubleTap",
+    pagerSimultaneousWith: "doubleTap",
+    panWaitsFor: "doubleTap",
+    pinchWaitsFor: "doubleTap",
   };
 }
 
