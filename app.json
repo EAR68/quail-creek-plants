@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 12,
+      "versionCode": 13,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",

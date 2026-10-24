@@ -29,7 +29,12 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { OFFLINE_TEXT_BREAK } from "@/components/mapFallback";
-import { acceptPhotoIndex, photoIndexFromScroll } from "@/components/photoPager";
+import {
+  acceptPhotoIndex,
+  photoIndexFromScroll,
+  VIEWER_CAPTION_DRAG_FALLBACK_MS,
+  viewerCaptionIndex,
+} from "@/components/photoPager";
 import { readFontScale } from "@/components/fontScale";
 import {
   PHOTO_DOUBLE_TAP_MAX_DELAY,
@@ -475,6 +480,8 @@ function FullSizeViewer({
   const panAdopt = useSharedValue(false);
   const doubleTapRef = useRef<GestureType | null>(null);
   const panRef = useRef<GestureType | null>(null);
+  const viewerSettleGeneration = useRef(0);
+  const viewerSettleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameW = useSharedValue(320);
   const frameH = useSharedValue(420);
   const pagingLocked = useSharedValue(false);
@@ -624,10 +631,27 @@ function FullSizeViewer({
     return typeof node?.scrollLeft === "number" ? node.scrollLeft : frameWidth.current * indexRef.current;
   }
 
+  function cancelViewerDrag() {
+    viewerSettleGeneration.current += 1;
+    if (viewerSettleTimer.current) {
+      clearTimeout(viewerSettleTimer.current);
+      viewerSettleTimer.current = null;
+    }
+  }
+
+  function adoptViewerPage(offset: number) {
+    const next = viewerCaptionIndex(indexRef.current, offset, frameWidth.current, photos.length);
+    if (calmMotion) align(next, viewerScrollAnimated(true));
+    if (next === indexRef.current) return;
+    indexRef.current = next;
+    onIndexChange(next);
+  }
+
   function pageTo(next: number) {
     const step = next < indexRef.current ? -1 : 1;
     const moved = stepPhotoWhileZoomed(indexRef.current, photos.length, step);
     if (!moved || moved.index !== next) return;
+    cancelViewerDrag();
     const motion = photoStepMotion(calmMotion);
     assignZoom(moved.zoom, motion.zoomAnimated);
     indexRef.current = moved.index;
@@ -636,14 +660,27 @@ function FullSizeViewer({
     align(moved.index, motion.scrollAnimated);
   }
 
+  function onViewerDragEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (!swipeMayChangePhoto(scaleRef.current)) return;
+    const offset = event.nativeEvent.contentOffset.x;
+    const generation = viewerSettleGeneration.current + 1;
+    viewerSettleGeneration.current = generation;
+    if (viewerSettleTimer.current) clearTimeout(viewerSettleTimer.current);
+    viewerSettleTimer.current = setTimeout(() => {
+      if (viewerSettleGeneration.current !== generation) return;
+      viewerSettleTimer.current = null;
+      adoptViewerPage(offset);
+    }, VIEWER_CAPTION_DRAG_FALLBACK_MS);
+  }
+
+  function forgetViewerDrag() {
+    cancelViewerDrag();
+  }
+
   function onViewerEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
     if (!swipeMayChangePhoto(scaleRef.current)) return;
-    const next = photoIndexFromScroll(event.nativeEvent.contentOffset.x, frameWidth.current, photos.length);
-    if (calmMotion) align(next, viewerScrollAnimated(true));
-    if (next !== indexRef.current) {
-      indexRef.current = next;
-      onIndexChange(next);
-    }
+    cancelViewerDrag();
+    adoptViewerPage(event.nativeEvent.contentOffset.x);
   }
 
   const photoGesture = (() => {
@@ -920,6 +957,12 @@ function FullSizeViewer({
     return Gesture.Simultaneous(pinch, pan, taps);
   })();
 
+  useEffect(() => {
+    return () => {
+      if (viewerSettleTimer.current) clearTimeout(viewerSettleTimer.current);
+    };
+  }, []);
+
   useLayoutEffect(() => {
     indexRef.current = index;
     const identity = resetPhotoZoom();
@@ -991,24 +1034,17 @@ function FullSizeViewer({
             pagingEnabled={!calmMotion && paging}
             scrollEnabled={paging && !pinching}
             showsHorizontalScrollIndicator={false}
+              onMomentumScrollBegin={forgetViewerDrag}
               onMomentumScrollEnd={onViewerEnd}
-              onScrollEndDrag={onViewerEnd}
+              onScrollEndDrag={onViewerDragEnd}
               onTouchStart={(event) => {
                 drag.current = { x: touchPoint(event.nativeEvent).x, scroll: scrollLeft() };
               }}
               onTouchEnd={(event) => {
                 if (!swipeMayChangePhoto(scaleRef.current)) return;
                 const dx = touchPoint(event.nativeEvent).x - drag.current.x;
-                const settled = photoIndexFromScroll(scrollLeft(), frameWidth.current, photos.length);
-                if (Math.abs(dx) >= 40 && settled === indexRef.current) {
-                  pageTo(indexRef.current + (dx < 0 ? 1 : -1));
-                  return;
-                }
-                if (settled !== indexRef.current) {
-                  indexRef.current = settled;
-                  onIndexChange(settled);
-                  align(settled, viewerScrollAnimated(calmMotion));
-                }
+                const stayed = viewerCaptionIndex(indexRef.current, scrollLeft(), frameWidth.current, photos.length) === indexRef.current;
+                if (Math.abs(dx) >= 40 && stayed) pageTo(indexRef.current + (dx < 0 ? 1 : -1));
               }}
               scrollEventThrottle={32}
             style={styles.viewerPager}
