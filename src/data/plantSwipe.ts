@@ -126,3 +126,20 @@ export function plantReturnOffset(listTop: number, rowY: number | undefined): nu
   if (typeof rowY !== "number") return null;
   return Math.max(0, listTop + rowY - 8);
 }
+
+/** A return that arrives before the row is measured stays queued. A later empty read does not clear it. */
+export function queuePlantReturn(queued: string | null, id: string | null): string | null {
+  return id ?? queued;
+}
+
+/** Scroll only once the ended plant's row has a y. Until then the same plant stays queued. */
+export function plantReturnScroll(
+  id: string | null,
+  listTop: number,
+  rows: Readonly<Record<string, number | undefined>>,
+): { id: string | null; y: number | null } {
+  if (!id) return { id: null, y: null };
+  const y = plantReturnOffset(listTop, rows[id]);
+  if (y === null) return { id, y: null };
+  return { id: null, y };
+}

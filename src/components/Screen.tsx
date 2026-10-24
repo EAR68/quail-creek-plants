@@ -1,9 +1,37 @@
-import { ReactNode, useState, type RefObject } from "react";
-import { Platform, RefreshControl, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
-import { ScrollView } from "react-native-gesture-handler";
+import { ReactNode, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
+import {
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
+import { NativeViewGestureHandler } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { theme } from "@/theme/theme";
+
+function GestureScroll({
+  scrollRef,
+  ...props
+}: ComponentProps<typeof ScrollView> & { scrollRef?: RefObject<ScrollView | null> }) {
+  const inner = useRef<ScrollView>(null);
+  const handler = useRef<{ handlerTag?: number } | null>(null);
+  useLayoutEffect(() => {
+    const node = inner.current;
+    if (!node || !scrollRef) return;
+    const tag = handler.current?.handlerTag;
+    if (typeof tag === "number") (node as ScrollView & { handlerTag?: number }).handlerTag = tag;
+    scrollRef.current = node;
+  });
+  return (
+    <NativeViewGestureHandler ref={handler} disallowInterruption={false}>
+      <ScrollView {...props} ref={inner} />
+    </NativeViewGestureHandler>
+  );
+}
 
 function topInsetPx(insetTop: number): number {
   const fallback = Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0;
@@ -51,8 +79,8 @@ export function Screen({
       ]}
     >
       {scroll ? (
-        <ScrollView
-          ref={scrollRef}
+        <GestureScroll
+          scrollRef={scrollRef}
           style={styles.scroll}
           contentContainerStyle={[
             styles.content,
@@ -69,7 +97,7 @@ export function Screen({
           }
         >
           <View style={styles.column}>{children}</View>
-        </ScrollView>
+        </GestureScroll>
       ) : (
         <View
           style={[
@@ -105,10 +133,12 @@ export function Screen({
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: theme.colors.sand,
   },
   scroll: {
     flex: 1,
+    minHeight: 0,
   },
   header: {
     position: "absolute",
@@ -123,6 +153,11 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.line,
   },
   footer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2,
     backgroundColor: theme.colors.sand,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.colors.line,

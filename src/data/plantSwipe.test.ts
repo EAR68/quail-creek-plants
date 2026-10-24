@@ -10,7 +10,9 @@ import {
   plantNeighborLabel,
   plantPlaceLabel,
   plantReturnOffset,
+  plantReturnScroll,
   plantSwipeDecision,
+  queuePlantReturn,
   plantSwipeEnabled,
   plantSwipeFromMoves,
   plantSwipeSlides,
@@ -89,6 +91,27 @@ describe("plant to plant swipe", () => {
     expect(plantReturnOffset(140, undefined)).toBeNull();
   });
 
+  it("scrolls back to the ended plant only after that row has a position", () => {
+    let queued = queuePlantReturn(null, null);
+    queued = queuePlantReturn(queued, "slipper-plant");
+    expect(queued).toBe("slipper-plant");
+    expect(queuePlantReturn(queued, null)).toBe("slipper-plant");
+    expect(plantReturnScroll(queued, 180, {})).toEqual({ id: "slipper-plant", y: null });
+    expect(plantReturnScroll("slipper-plant", 180, { "slipper-plant": 980 })).toEqual({
+      id: null,
+      y: plantReturnOffset(180, 980),
+    });
+    expect(plantReturnScroll(null, 180, { "slipper-plant": 980 })).toEqual({ id: null, y: null });
+    const hook = readFileSync("src/components/usePlantListReturn.ts", "utf8");
+    expect(hook).toContain("queuePlantReturn");
+    const place = hook.slice(hook.indexOf("function placeReturn"), hook.indexOf("function onListLayout"));
+    const list = hook.slice(hook.indexOf("function onListLayout"), hook.indexOf("function onRowLayout"));
+    const row = hook.slice(hook.indexOf("function onRowLayout"), hook.indexOf("return {"));
+    expect(place).toContain("plantReturnScroll");
+    expect(list).toContain("placeReturn()");
+    expect(row).toContain("placeReturn()");
+  });
+
   it("wires the detail page without changing the photo viewer", () => {
     const detail = readFileSync("src/app/plant/[id].tsx", "utf8");
     const pane = readFileSync("src/components/PlantSwipePane.tsx", "utf8");
@@ -120,5 +143,9 @@ describe("plant to plant swipe", () => {
     expect(home).toContain("usePlantListReturn");
     expect(browse).toContain("usePlantListReturn");
     expect(favorites).toContain("usePlantListReturn");
+    const screen = readFileSync("src/components/Screen.tsx", "utf8");
+    const footerStyle = screen.slice(screen.indexOf("footer: {"), screen.indexOf("footerInner:"));
+    expect(footerStyle).toContain('position: "absolute"');
+    expect(footerStyle).toContain("bottom: 0");
   });
 });

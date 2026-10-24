@@ -77,7 +77,7 @@ export function PlantRow({
   );
 
   return (
-    <View onLayout={onLayout} style={[styles.row, compact ? styles.rowCompact : null]}>
+    <View testID={`plant-row-${plant.id}`} onLayout={onLayout} style={[styles.row, compact ? styles.rowCompact : null]}>
       {onPress ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.main}>
           {body}
