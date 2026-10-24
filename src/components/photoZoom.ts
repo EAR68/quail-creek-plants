@@ -230,6 +230,162 @@ export function panDeltaAfterLift(
   return { translationX: translationX - originX, translationY: translationY - originY };
 }
 
+/** The pinch origin, the last two-finger sample, and the frozen sample from that pinch. */
+export type PinchTrack = {
+  originScale: number;
+  originTranslateX: number;
+  originTranslateY: number;
+  originFocalX: number;
+  originFocalY: number;
+  originEventScale: number;
+  savedScale: number;
+  savedTranslateX: number;
+  savedTranslateY: number;
+  anchored: boolean;
+  lastPointers: number;
+};
+
+/** Copy the zoom on screen into the pinch base, the last sample, and the frozen sample. */
+export function seedPinchTrack(current: PhotoZoom, focalX: number, focalY: number, pointers: number): PinchTrack {
+  "worklet";
+  return {
+    originScale: current.scale,
+    originTranslateX: current.translateX,
+    originTranslateY: current.translateY,
+    originFocalX: focalX,
+    originFocalY: focalY,
+    originEventScale: 1,
+    savedScale: current.scale,
+    savedTranslateX: current.translateX,
+    savedTranslateY: current.translateY,
+    anchored: false,
+    lastPointers: pointers,
+  };
+}
+
+/**
+ * One pinch sample.
+ * A scale that is not positive is the native handler's 0 default, not a pinch.
+ * The first sample of a new pinch must not shrink a zoom that is already on screen.
+ */
+export function pinchTrackZoom(
+  track: PinchTrack,
+  sample: { pointers: number; eventScale: number; focalX: number; focalY: number },
+  frame: ZoomFrame,
+): { track: PinchTrack; zoom: PhotoZoom; commit: boolean } {
+  "worklet";
+  const held: PhotoZoom = {
+    scale: track.savedScale,
+    translateX: track.savedTranslateX,
+    translateY: track.savedTranslateY,
+  };
+  if (sample.pointers < 2 || !(sample.eventScale > 0)) {
+    return { track: { ...track, lastPointers: sample.pointers }, zoom: held, commit: false };
+  }
+  const starting = !track.anchored || shouldRebasePinch(track.lastPointers, sample.pointers);
+  const originScale = starting ? held.scale : track.originScale;
+  const originTranslateX = starting ? held.translateX : track.originTranslateX;
+  const originTranslateY = starting ? held.translateY : track.originTranslateY;
+  const originFocalX = starting ? sample.focalX : track.originFocalX;
+  const originFocalY = starting ? sample.focalY : track.originFocalY;
+  const originEventScale = starting ? sample.eventScale : track.originEventScale;
+  const nextScale =
+    originEventScale === 1 ? originScale * sample.eventScale : originScale * pinchScaleRatio(sample.eventScale, originEventScale);
+  const applied = applyFocalZoom({
+    startScale: originScale,
+    startTranslateX: originTranslateX,
+    startTranslateY: originTranslateY,
+    nextScale,
+    startFocalX: originFocalX,
+    startFocalY: originFocalY,
+    focalX: sample.focalX,
+    focalY: sample.focalY,
+    frameWidth: frame.width,
+    frameHeight: frame.height,
+  });
+  if (starting && held.scale > PHOTO_ZOOM_MIN && applied.scale < held.scale && sample.eventScale <= 1) {
+    return {
+      track: {
+        originScale: held.scale,
+        originTranslateX: held.translateX,
+        originTranslateY: held.translateY,
+        originFocalX: sample.focalX,
+        originFocalY: sample.focalY,
+        originEventScale: sample.eventScale,
+        savedScale: held.scale,
+        savedTranslateX: held.translateX,
+        savedTranslateY: held.translateY,
+        anchored: true,
+        lastPointers: sample.pointers,
+      },
+      zoom: held,
+      commit: false,
+    };
+  }
+  const kept = commitPinchPointers(held, { ...applied, numberOfPointers: sample.pointers });
+  const zoom = kept ?? held;
+  return {
+    track: {
+      originScale,
+      originTranslateX,
+      originTranslateY,
+      originFocalX,
+      originFocalY,
+      originEventScale,
+      savedScale: zoom.scale,
+      savedTranslateX: zoom.translateX,
+      savedTranslateY: zoom.translateY,
+      anchored: kept != null,
+      lastPointers: sample.pointers,
+    },
+    zoom,
+    commit: kept != null,
+  };
+}
+
+/** Finger-up keeps the last zoom. A fitted photo is a real reset, not the end of a pinch. */
+export function finalizePinchTrack(track: PinchTrack): PhotoZoom {
+  "worklet";
+  return {
+    scale: track.savedScale,
+    translateX: track.savedTranslateX,
+    translateY: track.savedTranslateY,
+  };
+}
+
+export type RepeatPinchEvent = {
+  action: "begin" | "activate" | "update" | "freeze" | "finalize";
+  pointers: number;
+  eventScale: number;
+  focalX: number;
+  focalY: number;
+};
+
+/** Pinch, lift both fingers, then pinch again. Begin and the one-pointer freeze stay where they were. */
+export function repeatPinchZoom(start: PhotoZoom, events: readonly RepeatPinchEvent[], frame: ZoomFrame): PhotoZoom[] {
+  let rendered = start;
+  let track = seedPinchTrack(start, 0, 0, 0);
+  const frames: PhotoZoom[] = [];
+  for (const event of events) {
+    if (event.action === "begin" || event.action === "activate") {
+      track = seedPinchTrack(rendered, event.focalX, event.focalY, event.pointers);
+      rendered = finalizePinchTrack(track);
+    } else if (event.action === "finalize") {
+      rendered = finalizePinchTrack(track);
+    } else {
+      const step = pinchTrackZoom(
+        track,
+        { pointers: event.pointers, eventScale: event.eventScale, focalX: event.focalX, focalY: event.focalY },
+        frame,
+      );
+      track = step.track;
+      if (step.commit) rendered = step.zoom;
+    }
+    frames.push({ scale: rendered.scale, translateX: rendered.translateX, translateY: rendered.translateY });
+  }
+  return frames;
+}
+
 /**
  * A second finger returning after a one-finger gap is a new pinch span.
  * Rebase onto the photo as it is now so the pan in between is kept.

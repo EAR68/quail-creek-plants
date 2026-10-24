@@ -44,17 +44,17 @@ import {
   PHOTO_PAN_ACTIVE_OFFSET,
   PHOTO_ZOOM_MAX,
   PHOTO_ZOOM_SPRING,
-  applyFocalZoom,
-  commitPinchPointers,
   doubleTapPhotoZoom,
+  finalizePinchTrack,
   focalFromCenter,
   leftoverPanDecision,
   panDeltaAfterLift,
   panPhoto,
   photoFitControlsEnabled,
   pinchPointerDecision,
-  pinchScaleRatio,
-  shouldRebasePinch,
+  pinchTrackZoom,
+  seedPinchTrack,
+  type PinchTrack,
   photoGestureDebugHistory,
   photoGestureDebugLine,
   photoPagingLocked,
@@ -683,6 +683,51 @@ function FullSizeViewer({
     adoptViewerPage(event.nativeEvent.contentOffset.x);
   }
 
+  function readPinchTrack(): PinchTrack {
+    "worklet";
+    return {
+      originScale: originScale.value,
+      originTranslateX: originTx.value,
+      originTranslateY: originTy.value,
+      originFocalX: originFocalX.value,
+      originFocalY: originFocalY.value,
+      originEventScale: originEventScale.value,
+      savedScale: savedScale.value,
+      savedTranslateX: savedTx.value,
+      savedTranslateY: savedTy.value,
+      anchored: pinchAnchored.value,
+      lastPointers: lastPointers.value,
+    };
+  }
+
+  function writePinchTrack(track: PinchTrack) {
+    "worklet";
+    originScale.value = track.originScale;
+    originTx.value = track.originTranslateX;
+    originTy.value = track.originTranslateY;
+    originFocalX.value = track.originFocalX;
+    originFocalY.value = track.originFocalY;
+    originEventScale.value = track.originEventScale;
+    savedScale.value = track.savedScale;
+    savedTx.value = track.savedTranslateX;
+    savedTy.value = track.savedTranslateY;
+    pinchAnchored.value = track.anchored;
+    lastPointers.value = track.lastPointers;
+  }
+
+  function seedPinchFromCurrent(focalX: number, focalY: number, pointers: number) {
+    "worklet";
+    const focal = focalFromCenter(focalX, focalY, frameW.value, frameH.value);
+    writePinchTrack(
+      seedPinchTrack(
+        { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
+        focal.x,
+        focal.y,
+        pointers,
+      ),
+    );
+  }
+
   const photoGesture = (() => {
     const doubleTap = Gesture.Tap()
       .numberOfTaps(2)
@@ -717,10 +762,22 @@ function FullSizeViewer({
       .manualActivation(true)
       .requireExternalGestureToFail(doubleTap)
       .onTouchesDown((event, manager) => {
-        if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate") manager.activate();
+        if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate") {
+          if (!pinchLive.value) {
+            const touch = event.allTouches[0];
+            seedPinchFromCurrent(touch ? touch.x : 0, touch ? touch.y : 0, event.numberOfTouches);
+          }
+          manager.activate();
+        }
       })
       .onTouchesMove((event, manager) => {
-        if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate") manager.activate();
+        if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate") {
+          if (!pinchLive.value) {
+            const touch = event.allTouches[0];
+            seedPinchFromCurrent(touch ? touch.x : 0, touch ? touch.y : 0, event.numberOfTouches);
+          }
+          manager.activate();
+        }
       })
       .onTouchesUp((event, manager) => {
         // A lone pointer fails when it lifts. Failing it on the way down would drop
@@ -728,20 +785,10 @@ function FullSizeViewer({
         if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "fail") manager.fail();
       })
       .onBegin((event) => {
-        const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
-        originScale.value = scaleSv.value;
-        originTx.value = txSv.value;
-        originTy.value = tySv.value;
-        originFocalX.value = focal.x;
-        originFocalY.value = focal.y;
-        savedScale.value = scaleSv.value;
-        savedTx.value = txSv.value;
-        savedTy.value = tySv.value;
-        lastPointers.value = event.numberOfPointers;
-        originEventScale.value = 1;
-        pinchAnchored.value = false;
+        seedPinchFromCurrent(event.focalX, event.focalY, event.numberOfPointers);
       })
       .onStart((event) => {
+        seedPinchFromCurrent(event.focalX, event.focalY, event.numberOfPointers);
         pinchLive.value = true;
         if (PHOTO_GESTURE_DEBUG) {
           runOnJS(traceGesture)("pinch", "begin", event.numberOfPointers, event.focalX, event.focalY, savedScale.value, savedTx.value, savedTy.value, false);
@@ -752,51 +799,28 @@ function FullSizeViewer({
       // eslint-disable-next-line react-hooks/refs
       .onUpdate((event) => {
         const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
-        const previousPointers = lastPointers.value;
-        const pointersChanged = event.numberOfPointers !== previousPointers;
-        lastPointers.value = event.numberOfPointers;
+        const pointersChanged = event.numberOfPointers !== lastPointers.value;
+        const step = pinchTrackZoom(
+          readPinchTrack(),
+          { pointers: event.numberOfPointers, eventScale: event.scale, focalX: focal.x, focalY: focal.y },
+          { width: frameW.value, height: frameH.value },
+        );
         if (event.numberOfPointers < 2) {
+          lastPointers.value = event.numberOfPointers;
           if (PHOTO_GESTURE_DEBUG && pointersChanged) {
-            runOnJS(traceGesture)("pinch", "pointer", event.numberOfPointers, focal.x, focal.y, savedScale.value, savedTx.value, savedTy.value, true);
+            runOnJS(traceGesture)("pinch", "pointer", event.numberOfPointers, focal.x, focal.y, step.zoom.scale, step.zoom.translateX, step.zoom.translateY, true);
           }
           return;
         }
-        const rebasing = pinchAnchored.value && shouldRebasePinch(previousPointers, event.numberOfPointers);
-        if (rebasing) {
-          originScale.value = savedScale.value;
-          originTx.value = savedTx.value;
-          originTy.value = savedTy.value;
-          originFocalX.value = focal.x;
-          originFocalY.value = focal.y;
-          originEventScale.value = event.scale > 0 ? event.scale : 1;
-        }
-        const next = applyFocalZoom({
-          startScale: originScale.value,
-          startTranslateX: originTx.value,
-          startTranslateY: originTy.value,
-          nextScale: originEventScale.value === 1
-            ? originScale.value * event.scale
-            : originScale.value * pinchScaleRatio(event.scale, originEventScale.value),
-          startFocalX: originFocalX.value,
-          startFocalY: originFocalY.value,
-          focalX: focal.x,
-          focalY: focal.y,
-          frameWidth: frameW.value,
-          frameHeight: frameH.value,
-        });
-        const kept = commitPinchPointers(null, { ...next, numberOfPointers: event.numberOfPointers });
-        if (!kept) return;
-        pinchAnchored.value = true;
-        savedScale.value = kept.scale;
-        savedTx.value = kept.translateX;
-        savedTy.value = kept.translateY;
-        scaleSv.value = kept.scale;
-        txSv.value = kept.translateX;
-        tySv.value = kept.translateY;
-        const locked = photoPagingLocked(kept.scale);
+        writePinchTrack(step.track);
+        if (!step.commit) return;
+        scaleSv.value = step.zoom.scale;
+        txSv.value = step.zoom.translateX;
+        tySv.value = step.zoom.translateY;
+        const locked = photoPagingLocked(step.zoom.scale);
         if (locked !== pagingLocked.value) {
           pagingLocked.value = locked;
-          runOnJS(syncScale)(kept.scale);
+          runOnJS(syncScale)(step.zoom.scale);
         }
       })
       // eslint-disable-next-line react-hooks/refs -- pinch end commits the last two-finger sample, not the lifted pointer.
@@ -804,17 +828,17 @@ function FullSizeViewer({
         const wasPinch = pinchLive.value;
         pinchLive.value = false;
         if (!wasPinch) return;
-        scaleSv.value = savedScale.value;
-        txSv.value = savedTx.value;
-        tySv.value = savedTy.value;
+        const settled = finalizePinchTrack(readPinchTrack());
+        scaleSv.value = settled.scale;
+        txSv.value = settled.translateX;
+        tySv.value = settled.translateY;
+        savedScale.value = settled.scale;
+        savedTx.value = settled.translateX;
+        savedTy.value = settled.translateY;
         if (PHOTO_GESTURE_DEBUG) {
-          runOnJS(traceGesture)("pinch", "end", lastPointers.value, 0, 0, savedScale.value, savedTx.value, savedTy.value, false);
+          runOnJS(traceGesture)("pinch", "end", lastPointers.value, 0, 0, settled.scale, settled.translateX, settled.translateY, false);
         }
-        runOnJS(finishPinch)({
-          scale: savedScale.value,
-          translateX: savedTx.value,
-          translateY: savedTy.value,
-        });
+        runOnJS(finishPinch)(settled);
       });
 
     const pan = Gesture.Pan()

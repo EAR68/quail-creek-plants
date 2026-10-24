@@ -29,6 +29,7 @@ import {
   leftoverPanDecision,
   panAfterPinchLift,
   photoPointerHandoff,
+  repeatPinchZoom,
   pinchPointerDecision,
   pinchScaleRatio,
   shouldRebasePinch,
@@ -505,8 +506,8 @@ describe("photo zoom math", () => {
     const pinchGesture = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
     const panGesture = gallery.slice(gallery.indexOf("const pan = Gesture.Pan()"), gallery.indexOf("const singleTap"));
     const panStart = panGesture.slice(panGesture.indexOf(".onStart("), panGesture.indexOf(".onUpdate("));
-    expect(pinchGesture).toContain("shouldRebasePinch");
-    expect(pinchGesture).toContain("originScale.value * event.scale");
+    expect(pinchGesture).toContain("pinchTrackZoom");
+    expect(pinchGesture).toContain("seedPinchFromCurrent");
     expect(panStart).not.toContain("!== 1");
     expect(panGesture).toContain("panAnchorX");
     expect(panGesture).not.toContain("panBaseX.value = touch.x");
@@ -540,6 +541,63 @@ describe("photo zoom math", () => {
     expect(panUpdate).toContain("scaleSv.value");
     expect(panUpdate).toContain("txSv.value");
     expect(panUpdate).toContain("tySv.value");
+  });
+
+  it("keeps an already zoomed photo still when a second pinch starts after a full lift", () => {
+    const zoomed = { scale: 2.36, translateX: 95.6, translateY: -146.3 };
+    const tall = { width: 400, height: 500 };
+    const frames = repeatPinchZoom(
+      zoomed,
+      [
+        { action: "begin", pointers: 2, eventScale: 1, focalX: 12, focalY: -8 },
+        { action: "update", pointers: 2, eventScale: 1, focalX: 12, focalY: -8 },
+        { action: "finalize", pointers: 0, eventScale: 1, focalX: 0, focalY: 0 },
+        { action: "begin", pointers: 2, eventScale: 0, focalX: 20, focalY: 6 },
+        { action: "activate", pointers: 2, eventScale: 0, focalX: 20, focalY: 6 },
+        { action: "update", pointers: 2, eventScale: 0, focalX: 20, focalY: 6 },
+        { action: "freeze", pointers: 1, eventScale: 0, focalX: -37.3, focalY: 171.9 },
+        { action: "finalize", pointers: 0, eventScale: 0, focalX: 0, focalY: 0 },
+      ],
+      tall,
+    );
+    const secondBegin = frames[3];
+    const frozen = frames[6];
+    const ended = frames[7];
+    expect(secondBegin.scale).toBeCloseTo(zoomed.scale);
+    expect(secondBegin.translateX).toBeCloseTo(zoomed.translateX);
+    expect(secondBegin.translateY).toBeCloseTo(zoomed.translateY);
+    expect(frozen.scale).toBeCloseTo(zoomed.scale);
+    expect(frozen.translateX).toBeCloseTo(zoomed.translateX);
+    expect(frozen.translateY).toBeCloseTo(zoomed.translateY);
+    expect(ended.scale).toBeCloseTo(zoomed.scale);
+    expect(ended.translateX).toBeCloseTo(zoomed.translateX);
+    expect(ended.translateY).toBeCloseTo(zoomed.translateY);
+    expect(ended).not.toEqual(resetPhotoZoom());
+
+    const grown = repeatPinchZoom(
+      zoomed,
+      [
+        { action: "begin", pointers: 2, eventScale: 1, focalX: 0, focalY: 0 },
+        { action: "update", pointers: 2, eventScale: 1, focalX: 0, focalY: 0 },
+        { action: "update", pointers: 2, eventScale: 1.25, focalX: 0, focalY: 0 },
+      ],
+      tall,
+    );
+    expect(grown[1].scale).toBeCloseTo(zoomed.scale);
+    expect(grown[2].scale).toBeCloseTo(zoomed.scale * 1.25);
+
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    const pinch = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
+    const begin = pinch.slice(pinch.indexOf(".onBegin("), pinch.indexOf(".onStart("));
+    const start = pinch.slice(pinch.indexOf(".onStart("), pinch.indexOf(".onUpdate("));
+    const activate = pinch.slice(pinch.indexOf(".onTouchesDown("), pinch.indexOf(".onTouchesMove("));
+    const finalize = pinch.slice(pinch.indexOf(".onFinalize("));
+    expect(begin).toContain("seedPinchFromCurrent");
+    expect(start).toContain("seedPinchFromCurrent");
+    expect(activate).toContain("seedPinchFromCurrent");
+    expect(finalize).not.toContain("resetPhotoZoom");
+    expect(pinch).toContain("pinchTrackZoom");
+    expect(pinch).toContain("if (event.numberOfPointers < 2)");
   });
 
   it("rebases the pinch when a second finger comes back", () => {
@@ -614,7 +672,8 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).not.toContain("maxPointers(1)");
     expect(gallery).toContain("pinchPointerDecision");
     expect(gallery).toContain("leftoverPanDecision");
-    expect(gallery).toContain("originScale.value * event.scale");
+    expect(gallery).toContain("pinchTrackZoom");
+    expect(gallery).toContain("seedPinchFromCurrent");
     expect(gallery).toContain("manualActivation(true)");
     const pinchBegin = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
     expect(pinchBegin).toContain('pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate"');
@@ -625,7 +684,7 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).toContain("numberOfTaps(2)");
     expect(gallery).toContain("maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)");
     expect(gallery).toContain("maxDistance(PHOTO_DOUBLE_TAP_MAX_DISTANCE)");
-    expect(gallery).toContain("commitPinchPointers");
+    expect(readFileSync("src/components/photoZoom.ts", "utf8")).toContain("commitPinchPointers");
     expect(gallery).toContain("panDeltaAfterLift");
     expect(gallery).toContain("numberOfPointers");
     expect(gallery).toContain("PHOTO_GESTURE_DEBUG");
@@ -645,7 +704,7 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).toContain("swipeMayChangePhoto");
     expect(gallery).toContain("scrollEnabled={paging && !pinching}");
     expect(gallery).not.toContain("|| !paging");
-    expect(gallery).toContain("applyFocalZoom");
+    expect(readFileSync("src/components/photoZoom.ts", "utf8")).toContain("applyFocalZoom");
     expect(gallery).toContain("doubleTapPhotoZoom");
     expect(gallery).toContain("panPhoto");
     expect(gallery).toContain("resetPhotoZoom");
