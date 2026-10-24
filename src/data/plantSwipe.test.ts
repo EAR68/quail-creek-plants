@@ -83,11 +83,15 @@ describe("plant to plant swipe", () => {
   });
 
   it("names the neighbor, the place, and the announcement", () => {
-    expect(plantButtonLabel("previous")).toBe("‹ Previous plant");
-    expect(plantButtonLabel("next")).toBe("Next plant ›");
+    expect(plantButtonLabel("previous")).toBe("‹\u00A0Previous plant");
+    expect(plantButtonLabel("next")).toBe("Next plant\u00A0›");
+    expect(plantButtonLabel("previous").charCodeAt(1)).toBe(0x00a0);
+    expect(plantButtonLabel("next").charCodeAt("Next plant".length)).toBe(0x00a0);
     expect(plantButtonAccessLabel("previous", "Lantana")).toBe("Previous plant, Lantana");
     expect(plantButtonAccessLabel("next", "Red Yucca")).toBe("Next plant, Red Yucca");
     expect(plantButtonAccessLabel("next", null)).toBe("Next plant");
+    expect(plantButtonAccessLabel("previous", "Lantana")).not.toMatch(/[‹›]/);
+    expect(plantButtonAccessLabel("next", "Red Yucca")).not.toMatch(/[‹›]/);
     expect(plantFooterLayout(1).counterAbove).toBe(false);
     expect(plantFooterLayout(1.49).counterAbove).toBe(false);
     expect(plantFooterLayout(1.5).counterAbove).toBe(true);

@@ -97,8 +97,9 @@ export function plantPlaceLabel(index: number, count: number): string {
   return `${place} of ${count}`;
 }
 
+/** A non-breaking space keeps the arrow on the same line as its word. */
 export function plantButtonLabel(direction: "previous" | "next"): string {
-  return direction === "previous" ? "‹ Previous plant" : "Next plant ›";
+  return direction === "previous" ? "‹\u00A0Previous plant" : "Next plant\u00A0›";
 }
 
 /** The neighbor's name stays in the accessibility name, not on the button face. */
