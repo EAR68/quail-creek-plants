@@ -78,8 +78,9 @@ export function plantSwipeTarget(
   return { index: index + (move === "next" ? 1 : -1), edge: null };
 }
 
-export function plantEdgeNote(edge: "first" | "last"): string {
-  return edge === "first" ? "First plant in this list" : "Last plant in this list";
+/** Spoken on the disabled end button. The list does not print this on screen. */
+export function plantEdgeHint(edge: "first" | "last"): string {
+  return edge === "first" ? "This is the first plant in the list" : "This is the last plant in the list";
 }
 
 /** Pulling past the first or last plant moves a little, then stops. */
@@ -96,8 +97,20 @@ export function plantPlaceLabel(index: number, count: number): string {
   return `${place} of ${count}`;
 }
 
-export function plantNeighborLabel(direction: "previous" | "next", name: string): string {
-  return direction === "previous" ? `< ${name}` : `${name} >`;
+export function plantButtonLabel(direction: "previous" | "next"): string {
+  return direction === "previous" ? "‹ Previous plant" : "Next plant ›";
+}
+
+/** The neighbor's name stays in the accessibility name, not on the button face. */
+export function plantButtonAccessLabel(direction: "previous" | "next", name: string | null): string {
+  const action = direction === "previous" ? "Previous plant" : "Next plant";
+  return name ? `${action}, ${name}` : action;
+}
+
+/** At 1.5x the place sits on its own line and the two buttons split the row. */
+export function plantFooterLayout(fontScale = 1): { counterAbove: boolean } {
+  const scale = Math.max(0.1, Number(fontScale) || 1);
+  return { counterAbove: scale >= 1.5 };
 }
 
 export function plantChangeAnnouncement(name: string, index: number, count: number): string {

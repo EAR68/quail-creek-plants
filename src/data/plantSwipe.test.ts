@@ -5,9 +5,11 @@ import { describe, expect, it } from "vitest";
 import {
   beginPlantSession,
   plantChangeAnnouncement,
-  plantEdgeNote,
+  plantButtonAccessLabel,
+  plantButtonLabel,
+  plantEdgeHint,
   plantEdgeOffset,
-  plantNeighborLabel,
+  plantFooterLayout,
   plantPlaceLabel,
   plantReturnOffset,
   plantReturnScroll,
@@ -70,8 +72,8 @@ describe("plant to plant swipe", () => {
     expect(plantSwipeTarget(0, 11, "previous")).toEqual({ index: 0, edge: "first" });
     expect(plantSwipeTarget(10, 11, "next")).toEqual({ index: 10, edge: "last" });
     expect(plantSwipeTarget(2, 11, "next")).toEqual({ index: 3, edge: null });
-    expect(plantEdgeNote("first")).toBe("First plant in this list");
-    expect(plantEdgeNote("last")).toBe("Last plant in this list");
+    expect(plantEdgeHint("first")).toBe("This is the first plant in the list");
+    expect(plantEdgeHint("last")).toBe("This is the last plant in the list");
     const resisted = plantEdgeOffset(120, true, false);
     expect(resisted).toBeGreaterThan(0);
     expect(resisted).toBeLessThan(120);
@@ -81,8 +83,15 @@ describe("plant to plant swipe", () => {
   });
 
   it("names the neighbor, the place, and the announcement", () => {
-    expect(plantNeighborLabel("previous", "Lantana")).toBe("< Lantana");
-    expect(plantNeighborLabel("next", "Ocotillo")).toBe("Ocotillo >");
+    expect(plantButtonLabel("previous")).toBe("‹ Previous plant");
+    expect(plantButtonLabel("next")).toBe("Next plant ›");
+    expect(plantButtonAccessLabel("previous", "Lantana")).toBe("Previous plant, Lantana");
+    expect(plantButtonAccessLabel("next", "Red Yucca")).toBe("Next plant, Red Yucca");
+    expect(plantButtonAccessLabel("next", null)).toBe("Next plant");
+    expect(plantFooterLayout(1).counterAbove).toBe(false);
+    expect(plantFooterLayout(1.49).counterAbove).toBe(false);
+    expect(plantFooterLayout(1.5).counterAbove).toBe(true);
+    expect(plantFooterLayout(1.8).counterAbove).toBe(true);
     expect(plantPlaceLabel(2, 11)).toBe("3 of 11");
     expect(plantChangeAnnouncement("Ocotillo", 2, 11)).toBe("Ocotillo, 3 of 11");
     expect(plantSwipeSlides(true)).toBe(false);
@@ -143,6 +152,19 @@ describe("plant to plant swipe", () => {
     expect(home).toContain("usePlantListReturn");
     expect(browse).toContain("usePlantListReturn");
     expect(favorites).toContain("usePlantListReturn");
+    const footer = readFileSync("src/components/PlantSwipeFooter.tsx", "utf8");
+    expect(footer).toContain("plantButtonLabel");
+    expect(footer).toContain("plantButtonAccessLabel");
+    expect(footer).toContain("plantEdgeHint");
+    expect(footer).toContain("plantFooterLayout");
+    expect(footer).not.toContain("edgeNote");
+    expect(footer).not.toContain("numberOfLines");
+    expect(footer).toContain('minHeight: theme.size.button');
+    expect(footer).not.toMatch(/height:\s*theme\.size\.button/);
+    expect(footer).toContain('width: "50%"');
+    expect(footer).toContain('alignItems: "center"');
+    expect(detail).not.toContain("First plant in this list");
+    expect(detail).not.toContain("edgeNote");
     const screen = readFileSync("src/components/Screen.tsx", "utf8");
     const footerStyle = screen.slice(screen.indexOf("footer: {"), screen.indexOf("footerInner:"));
     expect(footerStyle).toContain('position: "absolute"');

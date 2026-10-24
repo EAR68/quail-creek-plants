@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 
@@ -18,7 +18,7 @@ import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import {
   plantChangeAnnouncement,
-  plantEdgeNote,
+  plantEdgeHint,
   plantSwipeEnabled,
   plantSwipeTarget,
   readPlantSession,
@@ -48,8 +48,6 @@ export default function PlantDetailScreen() {
   const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
   const catalog = useCatalog();
   const [trail] = useState<PlantSession | null>(() => readPlantSession());
-  const [edgeNote, setEdgeNote] = useState<string | null>(null);
-  const edgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loaded = id ? catalog.getPlant(id) : undefined;
   const plant =
     loaded && __DEV__ && yard === "1"
@@ -59,12 +57,6 @@ export default function PlantDetailScreen() {
   const count = trail?.ids.length ?? 0;
   const enabled = index >= 0 && plantSwipeEnabled(count);
 
-  useEffect(() => {
-    return () => {
-      if (edgeTimer.current) clearTimeout(edgeTimer.current);
-    };
-  }, []);
-
   function neighborName(offset: number): string | null {
     if (!trail || index < 0) return null;
     const nextIndex = index + offset;
@@ -73,11 +65,7 @@ export default function PlantDetailScreen() {
   }
 
   function showEdge(edge: "first" | "last") {
-    const note = plantEdgeNote(edge);
-    setEdgeNote(note);
-    AccessibilityInfo.announceForAccessibility(note);
-    if (edgeTimer.current) clearTimeout(edgeTimer.current);
-    edgeTimer.current = setTimeout(() => setEdgeNote(null), 2500);
+    AccessibilityInfo.announceForAccessibility(plantEdgeHint(edge));
   }
 
   function finish(move: PlantSwipeMove) {
@@ -90,7 +78,6 @@ export default function PlantDetailScreen() {
     if (move === "none" || target.index === index) return;
     const nextId = trail.ids[target.index];
     const next = catalog.getPlant(nextId);
-    setEdgeNote(null);
     rememberReturnPlant(nextId);
     router.setParams({ id: nextId, yard: "" });
     if (next) {
@@ -116,7 +103,6 @@ export default function PlantDetailScreen() {
         count={count}
         previousName={neighborName(-1)}
         nextName={neighborName(1)}
-        edgeNote={edgeNote}
         onPrevious={() => finish("previous")}
         onNext={() => finish("next")}
       />

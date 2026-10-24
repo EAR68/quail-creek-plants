@@ -56,6 +56,17 @@ export function viewerCounterLabel(index: number, count: number): string {
   return `${place} of ${count}`;
 }
 
+export function photoPagerLabel(index: number, count: number): string {
+  const place = Math.min(Math.max(count, 1), Math.max(1, index + 1));
+  return `Photo ${place} of ${count}`;
+}
+
+/** At 1.5x the photo counter sits on its own line above Previous and Next. */
+export function photoPagerLayout(fontScale = 1): { counterAbove: boolean } {
+  const scale = Math.max(0.1, Number(fontScale) || 1);
+  return { counterAbove: scale >= 1.5 };
+}
+
 export function viewerAnnouncement(index: number, count: number): string {
   return `Photo ${viewerCounterLabel(index, count)}`;
 }
