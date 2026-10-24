@@ -231,8 +231,8 @@ export function panDeltaAfterLift(
 }
 
 /**
- * A second finger returning mid-pinch is a new pointer count.
- * The live pinch stays frozen on one pointer and keeps its origin.
+ * A second finger returning after a one-finger gap is a new pinch span.
+ * Rebase onto the photo as it is now so the pan in between is kept.
  */
 export function shouldRebasePinch(previousPointers: number, pointers: number): boolean {
   "worklet";
@@ -334,6 +334,107 @@ export function panAfterPinchLift(
     previous = event.pointers;
   }
   return { pan, translation };
+}
+
+export type PointerHandoffEvent = {
+  action: "pinch" | "lift" | "move" | "retouch";
+  pointers: number;
+  eventScale: number;
+  focalX: number;
+  focalY: number;
+  panX: number;
+  panY: number;
+  fingerX: number;
+  fingerY: number;
+};
+
+/**
+ * Pinch, lift one finger, drag, put the finger back.
+ * aea55f5 leaves the pan baseline at the finger's screen position: onStart runs
+ * before the handler reports one pointer, so it skips the reset. The returning
+ * pinch then applies the original origin and wipes the pan.
+ * The continuous handoff is unchanged at the lift and at the re-touch.
+ */
+export function photoPointerHandoff(
+  events: PointerHandoffEvent[],
+  frame: ZoomFrame,
+  policy: "aea55f5" | "continuous" = "continuous",
+): PhotoZoom[] {
+  let originScale = 1;
+  let originTx = 0;
+  let originTy = 0;
+  let originFocalX = 0;
+  let originFocalY = 0;
+  let originEventScale = 1;
+  let saved: PhotoZoom = resetPhotoZoom();
+  let anchored = false;
+  let lastPointers = 0;
+  let panBaseX = Number.NaN;
+  let panBaseY = Number.NaN;
+  let panOriginX = 0;
+  let panOriginY = 0;
+  const fingerBaseX = events[0]?.fingerX ?? 0;
+  const fingerBaseY = events[0]?.fingerY ?? 0;
+  const frames: PhotoZoom[] = [];
+
+  for (const event of events) {
+    if (event.pointers >= 2) {
+      const returning = anchored && shouldRebasePinch(lastPointers, event.pointers);
+      if (policy === "continuous" && returning) {
+        originScale = saved.scale;
+        originTx = saved.translateX;
+        originTy = saved.translateY;
+        originFocalX = event.focalX;
+        originFocalY = event.focalY;
+        originEventScale = event.eventScale > 0 ? event.eventScale : 1;
+      }
+      const nextScale =
+        policy === "continuous" && originEventScale !== 1
+          ? originScale * pinchScaleRatio(event.eventScale, originEventScale)
+          : originScale * event.eventScale;
+      const next = applyFocalZoom({
+        startScale: originScale,
+        startTranslateX: originTx,
+        startTranslateY: originTy,
+        nextScale,
+        startFocalX: originFocalX,
+        startFocalY: originFocalY,
+        focalX: event.focalX,
+        focalY: event.focalY,
+        frameWidth: frame.width,
+        frameHeight: frame.height,
+      });
+      const kept = commitPinchPointers(saved, { ...next, numberOfPointers: event.pointers });
+      if (kept) saved = kept;
+      anchored = true;
+    } else if (event.action === "lift" || event.action === "move") {
+      const adopt = event.action === "lift" || Number.isNaN(panBaseX);
+      if (policy === "continuous" && adopt) {
+        panOriginX = saved.translateX;
+        panOriginY = saved.translateY;
+        panBaseX = event.panX;
+        panBaseY = event.panY;
+      } else if (policy === "aea55f5" && adopt) {
+        panOriginX = originTx;
+        panOriginY = originTy;
+        panBaseX = fingerBaseX;
+        panBaseY = fingerBaseY;
+      }
+      const delta = panDeltaAfterLift(event.panX, event.panY, panBaseX, panBaseY);
+      saved = panPhoto({
+        startTranslateX: panOriginX,
+        startTranslateY: panOriginY,
+        translationX: delta.translationX,
+        translationY: delta.translationY,
+        scale: saved.scale,
+        frameWidth: frame.width,
+        frameHeight: frame.height,
+      });
+    }
+    lastPointers = event.pointers;
+    frames.push(saved);
+  }
+  return frames;
 }
 
 /** Scale since the last rebase. A non-positive event scale keeps the current size. */

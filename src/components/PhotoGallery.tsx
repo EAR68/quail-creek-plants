@@ -48,6 +48,8 @@ import {
   panPhoto,
   photoFitControlsEnabled,
   pinchPointerDecision,
+  pinchScaleRatio,
+  shouldRebasePinch,
   photoGestureDebugLine,
   photoPagingLocked,
   photoStepMotion,
@@ -445,6 +447,11 @@ function FullSizeViewer({
   const lastPointers = useSharedValue(0);
   const panPointers = useSharedValue(0);
   const pinchLive = useSharedValue(false);
+  const pinchAnchored = useSharedValue(false);
+  const originEventScale = useSharedValue(1);
+  const panAnchorX = useSharedValue(0);
+  const panAnchorY = useSharedValue(0);
+  const panAdopt = useSharedValue(false);
   const doubleTapRef = useRef<GestureType | null>(null);
   const panRef = useRef<GestureType | null>(null);
   const frameW = useSharedValue(320);
@@ -624,6 +631,8 @@ function FullSizeViewer({
         savedTx.value = txSv.value;
         savedTy.value = tySv.value;
         lastPointers.value = event.numberOfPointers;
+        originEventScale.value = 1;
+        pinchAnchored.value = false;
       })
       .onStart((event) => {
         pinchLive.value = true;
@@ -636,7 +645,8 @@ function FullSizeViewer({
       // eslint-disable-next-line react-hooks/refs
       .onUpdate((event) => {
         const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
-        const pointersChanged = event.numberOfPointers !== lastPointers.value;
+        const previousPointers = lastPointers.value;
+        const pointersChanged = event.numberOfPointers !== previousPointers;
         lastPointers.value = event.numberOfPointers;
         if (event.numberOfPointers < 2) {
           if (PHOTO_GESTURE_DEBUG && pointersChanged) {
@@ -644,11 +654,22 @@ function FullSizeViewer({
           }
           return;
         }
+        const rebasing = pinchAnchored.value && shouldRebasePinch(previousPointers, event.numberOfPointers);
+        if (rebasing) {
+          originScale.value = savedScale.value;
+          originTx.value = savedTx.value;
+          originTy.value = savedTy.value;
+          originFocalX.value = focal.x;
+          originFocalY.value = focal.y;
+          originEventScale.value = event.scale > 0 ? event.scale : 1;
+        }
         const next = applyFocalZoom({
           startScale: originScale.value,
           startTranslateX: originTx.value,
           startTranslateY: originTy.value,
-          nextScale: originScale.value * event.scale,
+          nextScale: originEventScale.value === 1
+            ? originScale.value * event.scale
+            : originScale.value * pinchScaleRatio(event.scale, originEventScale.value),
           startFocalX: originFocalX.value,
           startFocalY: originFocalY.value,
           focalX: focal.x,
@@ -658,6 +679,7 @@ function FullSizeViewer({
         });
         const kept = commitPinchPointers(null, { ...next, numberOfPointers: event.numberOfPointers });
         if (!kept) return;
+        pinchAnchored.value = true;
         savedScale.value = kept.scale;
         savedTx.value = kept.translateX;
         savedTy.value = kept.translateY;
@@ -698,47 +720,58 @@ function FullSizeViewer({
       .onTouchesDown((event) => {
         const touch = event.allTouches[0];
         if (touch) {
-          panBaseX.value = touch.x;
-          panBaseY.value = touch.y;
+          panAnchorX.value = touch.x;
+          panAnchorY.value = touch.y;
         }
         panPointers.value = event.numberOfTouches;
       })
       .onTouchesMove((event, manager) => {
         const touch = event.allTouches[0];
-        const dx = touch ? touch.x - panBaseX.value : 0;
-        const dy = touch ? touch.y - panBaseY.value : 0;
+        const dx = touch ? touch.x - panAnchorX.value : 0;
+        const dy = touch ? touch.y - panAnchorY.value : 0;
+        const previous = panPointers.value;
         const decision = leftoverPanDecision({
           touches: event.numberOfTouches,
-          previousTouches: panPointers.value,
+          previousTouches: previous,
           zoomed: photoPagingLocked(scaleSv.value),
           drag: Math.sqrt(dx * dx + dy * dy),
         });
         panPointers.value = event.numberOfTouches;
-        if (decision === "activate") manager.activate();
+        if (decision === "activate") {
+          if (previous > 1) panAdopt.value = true;
+          manager.activate();
+        }
       })
       .onTouchesUp((event, manager) => {
+        const previous = panPointers.value;
         const decision = leftoverPanDecision({
           touches: event.numberOfTouches,
-          previousTouches: panPointers.value,
+          previousTouches: previous,
           zoomed: photoPagingLocked(scaleSv.value),
           drag: 0,
         });
         panPointers.value = event.numberOfTouches;
-        if (decision === "activate") manager.activate();
+        if (decision === "activate") {
+          if (previous > 1) panAdopt.value = true;
+          manager.activate();
+        }
       })
       .onStart((event) => {
-        if (event.numberOfPointers !== 1) return;
         originTx.value = savedTx.value;
         originTy.value = savedTy.value;
         panBaseX.value = Number.NaN;
         panBaseY.value = Number.NaN;
+        panAdopt.value = true;
         if (PHOTO_GESTURE_DEBUG) {
           runOnJS(traceGesture)("pan", "start", event.numberOfPointers, 0, 0, savedScale.value, savedTx.value, savedTy.value, false);
         }
       })
       .onUpdate((event) => {
         if (event.numberOfPointers !== 1) return;
-        if (Number.isNaN(panBaseX.value)) {
+        if (panAdopt.value || Number.isNaN(panBaseX.value)) {
+          panAdopt.value = false;
+          originTx.value = savedTx.value;
+          originTy.value = savedTy.value;
           panBaseX.value = event.translationX;
           panBaseY.value = event.translationY;
         }
@@ -776,11 +809,14 @@ function FullSizeViewer({
     savedTx.value = identity.translateX;
     savedTy.value = identity.translateY;
     pinchLive.value = false;
+    pinchAnchored.value = false;
+    originEventScale.value = 1;
+    panAdopt.value = false;
     const pending = stepScroll.current;
     if (!pending || pending.index !== index) return;
     stepScroll.current = null;
     scroller.current?.scrollTo({ x: frameWidth.current * index, animated: pending.animated });
-  }, [index, indexRef, pagingLocked, pinchLive, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
+  }, [index, indexRef, originEventScale, pagingLocked, panAdopt, pinchAnchored, pinchLive, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
 
   const zoomStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: txSv.value }, { translateY: tySv.value }, { scale: scaleSv.value }],

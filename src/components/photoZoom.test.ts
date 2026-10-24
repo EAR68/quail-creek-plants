@@ -27,6 +27,7 @@ import {
   photoGestureDebugLine,
   leftoverPanDecision,
   panAfterPinchLift,
+  photoPointerHandoff,
   pinchPointerDecision,
   pinchScaleRatio,
   shouldRebasePinch,
@@ -429,6 +430,60 @@ describe("photo zoom math", () => {
         "release",
       ).pinch,
     ).toBe("active");
+  });
+
+  it("holds the translation when one finger lifts and when it returns", () => {
+    const pinch = applyFocalZoom({
+      startScale: 1,
+      startTranslateX: 0,
+      startTranslateY: 0,
+      nextScale: 2,
+      startFocalX: 0,
+      startFocalY: 0,
+      focalX: 10,
+      focalY: 4,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+    });
+    const events = [
+      { action: "pinch" as const, pointers: 2, eventScale: 2, focalX: 10, focalY: 4, panX: 36, panY: -12, fingerX: 160, fingerY: 90 },
+      { action: "lift" as const, pointers: 1, eventScale: 2, focalX: 90, focalY: 40, panX: 36, panY: -12, fingerX: 160, fingerY: 90 },
+      { action: "move" as const, pointers: 1, eventScale: 2, focalX: 90, focalY: 40, panX: 54, panY: -6, fingerX: 178, fingerY: 96 },
+      { action: "retouch" as const, pointers: 2, eventScale: 2, focalX: 16, focalY: 8, panX: 54, panY: -6, fingerX: 178, fingerY: 96 },
+      { action: "pinch" as const, pointers: 2, eventScale: 2.5, focalX: 16, focalY: 8, panX: 54, panY: -6, fingerX: 178, fingerY: 96 },
+    ];
+    // aea55f5 keeps the finger's screen position as the pan baseline, because onStart
+    // still sees two pointers and skips the reset. The returning pinch then writes
+    // the old origin over the pan.
+    const stale = photoPointerHandoff(events, frame, "aea55f5");
+    expect(stale[0]).toEqual(pinch);
+    expect(stale[1].translateX).not.toBeCloseTo(pinch.translateX);
+    expect(stale[3].translateX).not.toBeCloseTo(stale[2].translateX);
+
+    const held = photoPointerHandoff(events, frame);
+    expect(held[0]).toEqual(pinch);
+    expect(held[1].translateX).toBeCloseTo(held[0].translateX);
+    expect(held[1].translateY).toBeCloseTo(held[0].translateY);
+    expect(held[1].scale).toBeCloseTo(held[0].scale);
+    expect(held[2].translateX - held[1].translateX).toBeCloseTo(18);
+    expect(held[2].translateY - held[1].translateY).toBeCloseTo(6);
+    expect(held[2].scale).toBeCloseTo(held[1].scale);
+    expect(held[3].translateX).toBeCloseTo(held[2].translateX);
+    expect(held[3].translateY).toBeCloseTo(held[2].translateY);
+    expect(held[3].scale).toBeCloseTo(held[2].scale);
+    expect(held[4].scale).toBeCloseTo(2.5);
+    expect(held[4].translateX).toBeCloseTo(31);
+    expect(held[4].translateY).toBeCloseTo(10.5);
+
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    const pinchGesture = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
+    const panGesture = gallery.slice(gallery.indexOf("const pan = Gesture.Pan()"), gallery.indexOf("const singleTap"));
+    const panStart = panGesture.slice(panGesture.indexOf(".onStart("), panGesture.indexOf(".onUpdate("));
+    expect(pinchGesture).toContain("shouldRebasePinch");
+    expect(pinchGesture).toContain("originScale.value * event.scale");
+    expect(panStart).not.toContain("!== 1");
+    expect(panGesture).toContain("panAnchorX");
+    expect(panGesture).not.toContain("panBaseX.value = touch.x");
   });
 
   it("rebases the pinch when a second finger comes back", () => {
