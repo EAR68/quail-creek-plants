@@ -1,0 +1,124 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  beginPlantSession,
+  plantChangeAnnouncement,
+  plantEdgeNote,
+  plantEdgeOffset,
+  plantNeighborLabel,
+  plantPlaceLabel,
+  plantReturnOffset,
+  plantSwipeDecision,
+  plantSwipeEnabled,
+  plantSwipeFromMoves,
+  plantSwipeSlides,
+  plantSwipeTarget,
+  readPlantSession,
+  PLANT_SWIPE_DISTANCE,
+  PLANT_SWIPE_FLING,
+} from "@/data/plantSwipe";
+
+describe("plant to plant swipe", () => {
+  it("keeps the order from the moment the page opens", () => {
+    beginPlantSession(["ocotillo", "lantana", "yucca"], "list");
+    const opened = readPlantSession();
+    beginPlantSession(["yucca", "ocotillo", "lantana"], "map");
+    expect(opened?.ids).toEqual(["ocotillo", "lantana", "yucca"]);
+    expect(opened?.source).toBe("list");
+    expect(readPlantSession()?.ids).toEqual(["yucca", "ocotillo", "lantana"]);
+    expect(readPlantSession()?.ids).not.toBe(opened?.ids);
+  });
+
+  it("locks the first direction and ignores a later vertical drift", () => {
+    expect(
+      plantSwipeFromMoves([
+        { dx: 4, dy: 2, velocityX: 0 },
+        { dx: 24, dy: 8, velocityX: -100 },
+        { dx: -70, dy: 30, velocityX: -200 },
+      ]),
+    ).toBe("next");
+    expect(
+      plantSwipeFromMoves([
+        { dx: 3, dy: 20, velocityX: 0 },
+        { dx: -90, dy: 24, velocityX: -PLANT_SWIPE_FLING },
+      ]),
+    ).toBe("none");
+  });
+
+  it("changes plants on a sideways drag or a fast fling, and not on a tap", () => {
+    expect(
+      plantSwipeDecision({ lock: "horizontal", dx: -(PLANT_SWIPE_DISTANCE + 8), dy: 10, velocityX: -50 }),
+    ).toBe("next");
+    expect(
+      plantSwipeDecision({ lock: "horizontal", dx: PLANT_SWIPE_DISTANCE + 8, dy: 10, velocityX: 50 }),
+    ).toBe("previous");
+    expect(
+      plantSwipeDecision({ lock: "horizontal", dx: -18, dy: 4, velocityX: -PLANT_SWIPE_FLING }),
+    ).toBe("next");
+    expect(plantSwipeDecision({ lock: "horizontal", dx: -50, dy: 30, velocityX: 0 })).toBe("none");
+    expect(plantSwipeDecision({ lock: "undecided", dx: 6, dy: 2, velocityX: 0 })).toBe("none");
+    expect(plantSwipeDecision({ lock: "vertical", dx: -80, dy: 10, velocityX: -2000 })).toBe("none");
+  });
+
+  it("stops at the ends without wrapping", () => {
+    expect(plantSwipeEnabled(1)).toBe(false);
+    expect(plantSwipeEnabled(2)).toBe(true);
+    expect(plantSwipeTarget(0, 11, "previous")).toEqual({ index: 0, edge: "first" });
+    expect(plantSwipeTarget(10, 11, "next")).toEqual({ index: 10, edge: "last" });
+    expect(plantSwipeTarget(2, 11, "next")).toEqual({ index: 3, edge: null });
+    expect(plantEdgeNote("first")).toBe("First plant in this list");
+    expect(plantEdgeNote("last")).toBe("Last plant in this list");
+    const resisted = plantEdgeOffset(120, true, false);
+    expect(resisted).toBeGreaterThan(0);
+    expect(resisted).toBeLessThan(120);
+    expect(plantEdgeOffset(-80, false, true)).toBeGreaterThan(-80);
+    expect(plantEdgeOffset(-80, false, true)).toBeLessThan(0);
+    expect(plantEdgeOffset(-80, true, false)).toBe(-80);
+  });
+
+  it("names the neighbor, the place, and the announcement", () => {
+    expect(plantNeighborLabel("previous", "Lantana")).toBe("< Lantana");
+    expect(plantNeighborLabel("next", "Ocotillo")).toBe("Ocotillo >");
+    expect(plantPlaceLabel(2, 11)).toBe("3 of 11");
+    expect(plantChangeAnnouncement("Ocotillo", 2, 11)).toBe("Ocotillo, 3 of 11");
+    expect(plantSwipeSlides(true)).toBe(false);
+    expect(plantSwipeSlides(false)).toBe(true);
+    expect(plantReturnOffset(140, 80)).toBe(212);
+    expect(plantReturnOffset(140, undefined)).toBeNull();
+  });
+
+  it("wires the detail page without changing the photo viewer", () => {
+    const detail = readFileSync("src/app/plant/[id].tsx", "utf8");
+    const pane = readFileSync("src/components/PlantSwipePane.tsx", "utf8");
+    const swipe = readFileSync("src/data/plantSwipe.ts", "utf8");
+    expect(detail.indexOf("<PhotoGallery")).toBeLessThan(detail.indexOf("<PlantSwipePane"));
+    expect(detail).toContain("PlantSwipeFooter");
+    expect(detail).toContain("router.setParams");
+    expect(detail).toContain("plantChangeAnnouncement");
+    expect(detail).toContain("accessibilityActions");
+    expect(detail).not.toContain("versionCode");
+    expect(pane).toContain("runOnJS(reportSwipe)");
+    expect(pane).not.toMatch(/runOnJS\(\s*\(/);
+    expect(pane).toContain("plantSwipeLock");
+    expect(pane).toContain("plantEdgeOffset");
+    for (const name of ["plantSwipeLock", "plantSwipeDecision", "plantEdgeOffset"]) {
+      const at = swipe.indexOf(`function ${name}`);
+      const body = swipe.slice(at, swipe.indexOf("}", at));
+      expect(body).toContain('"worklet"');
+    }
+    const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
+    const browse = readFileSync("src/app/(tabs)/browse.tsx", "utf8");
+    const favorites = readFileSync("src/app/(tabs)/favorites.tsx", "utf8");
+    const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(home).toContain('openPlantFromList(plant.id, order, "list")');
+    expect(browse).toContain('openPlantFromList(plant.id, order, "list")');
+    expect(favorites).toContain('openPlantFromList(plant.id, order, "favorites")');
+    expect(map).toContain('openPlantFromList');
+    expect(map).toContain('"map"');
+    expect(home).toContain("usePlantListReturn");
+    expect(browse).toContain("usePlantListReturn");
+    expect(favorites).toContain("usePlantListReturn");
+  });
+});

@@ -8,9 +8,11 @@ import { theme } from "@/theme/theme";
 export function FactOfTheDay({
   fact,
   onAnother,
+  onOpen,
 }: {
   fact: DailyFact;
   onAnother: () => void;
+  onOpen?: () => void;
 }) {
   return (
     <View style={styles.card}>
@@ -19,17 +21,30 @@ export function FactOfTheDay({
       <AppText>{fact.text}</AppText>
       <AppText style={styles.name}>{fact.commonName}</AppText>
       <View style={styles.actions}>
-        <Link href={{ pathname: "/plant/[id]", params: { id: fact.plantId } }} asChild>
+        {onOpen ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`See this plant, ${fact.commonName}`}
+            onPress={onOpen}
             style={styles.primary}
           >
             <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
               See this plant
             </AppText>
           </Pressable>
-        </Link>
+        ) : (
+          <Link href={{ pathname: "/plant/[id]", params: { id: fact.plantId } }} asChild>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`See this plant, ${fact.commonName}`}
+              style={styles.primary}
+            >
+              <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
+                See this plant
+              </AppText>
+            </Pressable>
+          </Link>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Another fact"

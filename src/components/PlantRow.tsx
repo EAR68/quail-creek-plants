@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 
 import { PlantImage } from "@/components/PlantImage";
 import { AppText, FavoriteButton } from "@/components/ui";
@@ -21,11 +21,15 @@ export function PlantRow({
   plant,
   meters,
   onPress,
+  onOpen,
+  onLayout,
   compact = false,
 }: {
   plant: PlantView;
   meters?: number;
   onPress?: () => void;
+  onOpen?: () => void;
+  onLayout?: (event: LayoutChangeEvent) => void;
   compact?: boolean;
 }) {
   const favorites = useFavorites();
@@ -73,9 +77,13 @@ export function PlantRow({
   );
 
   return (
-    <View style={[styles.row, compact ? styles.rowCompact : null]}>
+    <View onLayout={onLayout} style={[styles.row, compact ? styles.rowCompact : null]}>
       {onPress ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.main}>
+          {body}
+        </Pressable>
+      ) : onOpen ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onOpen} style={styles.main}>
           {body}
         </Pressable>
       ) : (

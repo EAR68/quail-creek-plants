@@ -1,5 +1,6 @@
-import { ReactNode, useState } from "react";
-import { Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { ReactNode, useState, type RefObject } from "react";
+import { Platform, RefreshControl, StatusBar, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { theme } from "@/theme/theme";
@@ -12,23 +13,28 @@ function topInsetPx(insetTop: number): number {
 export function Screen({
   children,
   header,
+  footer,
   scroll = true,
   topInset = true,
   landmark = "Main",
   refreshing = false,
   onRefresh,
+  scrollRef,
 }: {
   children: ReactNode;
   header?: ReactNode;
+  footer?: ReactNode;
   scroll?: boolean;
   topInset?: boolean;
   landmark?: string;
   refreshing?: boolean;
   onRefresh?: () => void;
+  scrollRef?: RefObject<ScrollView | null>;
 }) {
   const insets = useSafeAreaInsets();
   const topPad = (topInset ? topInsetPx(insets.top) : 0) + theme.space.md;
   const [headerHeight, setHeaderHeight] = useState(topPad + theme.size.minTap + theme.space.md);
+  const [footerHeight, setFooterHeight] = useState(0);
 
   function onHeaderLayout(event: LayoutChangeEvent) {
     const next = Math.ceil(event.nativeEvent.layout.height);
@@ -46,12 +52,13 @@ export function Screen({
     >
       {scroll ? (
         <ScrollView
+          ref={scrollRef}
           style={styles.scroll}
           contentContainerStyle={[
             styles.content,
             {
               paddingTop: header ? headerHeight + theme.space.sm : theme.space.sm,
-              paddingBottom: Math.max(insets.bottom, theme.space.lg) + theme.space.xl,
+              paddingBottom: Math.max(insets.bottom, theme.space.lg) + theme.space.xl + footerHeight,
             },
           ]}
           keyboardShouldPersistTaps="handled"
@@ -80,6 +87,17 @@ export function Screen({
           {header}
         </View>
       ) : null}
+      {footer ? (
+        <View
+          onLayout={(event) => {
+            const next = Math.ceil(event.nativeEvent.layout.height);
+            setFooterHeight((current) => (current === next ? current : next));
+          }}
+          style={[styles.footer, { paddingBottom: Math.max(insets.bottom, theme.space.md) }]}
+        >
+          <View style={styles.footerInner}>{footer}</View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -103,6 +121,18 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.sand,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.colors.line,
+  },
+  footer: {
+    backgroundColor: theme.colors.sand,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.line,
+    paddingHorizontal: theme.space.lg,
+    paddingTop: theme.space.sm,
+  },
+  footerInner: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
   },
   content: {
     paddingHorizontal: theme.space.lg,

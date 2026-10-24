@@ -1,5 +1,6 @@
-import { Stack, useLocalSearchParams } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 
 import { calloutBody } from "@/components/calloutText";
 import { Disclosure } from "@/components/Disclosure";
@@ -7,12 +8,24 @@ import { FormattedText, openLink } from "@/components/FormattedText";
 import { LookCloserCard } from "@/components/LookCloserCard";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { PlantMap } from "@/components/PlantMap";
+import { PlantSwipeFooter } from "@/components/PlantSwipeFooter";
+import { PlantSwipePane } from "@/components/PlantSwipePane";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
 import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
+import {
+  plantChangeAnnouncement,
+  plantEdgeNote,
+  plantSwipeEnabled,
+  plantSwipeTarget,
+  readPlantSession,
+  rememberReturnPlant,
+  type PlantSession,
+  type PlantSwipeMove,
+} from "@/data/plantSwipe";
 import { shortScientificName } from "@/data/text";
 import type { PlantView, SectionGroup } from "@/data/types";
 import { useCatalog, useFavorites } from "@/state/AppState";
@@ -34,22 +47,105 @@ export default function PlantDetailScreen() {
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
   const catalog = useCatalog();
+  const [trail] = useState<PlantSession | null>(() => readPlantSession());
+  const [edgeNote, setEdgeNote] = useState<string | null>(null);
+  const edgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loaded = id ? catalog.getPlant(id) : undefined;
   const plant =
     loaded && __DEV__ && yard === "1"
       ? { ...loaded, locations: loaded.locations.map((spot) => ({ ...spot, privateYard: true })) }
       : loaded;
+  const index = trail && id ? trail.ids.indexOf(id) : -1;
+  const count = trail?.ids.length ?? 0;
+  const enabled = index >= 0 && plantSwipeEnabled(count);
+
+  useEffect(() => {
+    return () => {
+      if (edgeTimer.current) clearTimeout(edgeTimer.current);
+    };
+  }, []);
+
+  function neighborName(offset: number): string | null {
+    if (!trail || index < 0) return null;
+    const nextIndex = index + offset;
+    if (nextIndex < 0 || nextIndex >= trail.ids.length) return null;
+    return catalog.getPlant(trail.ids[nextIndex])?.commonName ?? "Plant";
+  }
+
+  function showEdge(edge: "first" | "last") {
+    const note = plantEdgeNote(edge);
+    setEdgeNote(note);
+    AccessibilityInfo.announceForAccessibility(note);
+    if (edgeTimer.current) clearTimeout(edgeTimer.current);
+    edgeTimer.current = setTimeout(() => setEdgeNote(null), 2500);
+  }
+
+  function finish(move: PlantSwipeMove) {
+    if (!trail || index < 0) return;
+    const target = plantSwipeTarget(index, trail.ids.length, move);
+    if (target.edge) {
+      showEdge(target.edge);
+      return;
+    }
+    if (move === "none" || target.index === index) return;
+    const nextId = trail.ids[target.index];
+    const next = catalog.getPlant(nextId);
+    setEdgeNote(null);
+    rememberReturnPlant(nextId);
+    router.setParams({ id: nextId, yard: "" });
+    if (next) {
+      AccessibilityInfo.announceForAccessibility(plantChangeAnnouncement(next.commonName, target.index, trail.ids.length));
+    }
+  }
+
+  function onPlantSwipeAction(event: { nativeEvent: { actionName: string } }) {
+    if (event.nativeEvent.actionName === "decrement") finish("previous");
+    if (event.nativeEvent.actionName === "increment") finish("next");
+  }
+
+  const footer = enabled ? (
+    <View
+      accessibilityActions={[
+        { name: "decrement", label: "Previous plant" },
+        { name: "increment", label: "Next plant" },
+      ]}
+      onAccessibilityAction={onPlantSwipeAction}
+    >
+      <PlantSwipeFooter
+        index={index}
+        count={count}
+        previousName={neighborName(-1)}
+        nextName={neighborName(1)}
+        edgeNote={edgeNote}
+        onPrevious={() => finish("previous")}
+        onNext={() => finish("next")}
+      />
+    </View>
+  ) : null;
 
   return (
     <Screen
       header={<View style={styles.headerBar}><BackBar /></View>}
+      footer={footer}
       landmark={plant?.commonName ?? "Plant"}
       refreshing={catalog.refreshing}
       onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
     >
       <SavedPlantsNote />
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
-      {plant ? <PlantBody plant={plant} /> : <Missing />}
+      {plant ? (
+        <PlantBody
+          plant={plant}
+          swipe={{
+            enabled,
+            atFirst: index <= 0,
+            atLast: index < 0 || index >= count - 1,
+            onSwipe: finish,
+          }}
+        />
+      ) : (
+        <Missing />
+      )}
     </Screen>
   );
 }
@@ -65,7 +161,18 @@ function Missing() {
   );
 }
 
-function PlantBody({ plant }: { plant: PlantView }) {
+function PlantBody({
+  plant,
+  swipe,
+}: {
+  plant: PlantView;
+  swipe: {
+    enabled: boolean;
+    atFirst: boolean;
+    atLast: boolean;
+    onSwipe: (move: PlantSwipeMove) => void;
+  };
+}) {
   const favorites = useFavorites();
   const month = new Date().getMonth() + 1;
   const prompts = lookCloserForMonth(plant.lookCloser, month);
@@ -84,6 +191,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
   return (
     <View style={styles.column}>
       <PhotoGallery photos={plant.photos} plantName={plant.commonName} />
+      <PlantSwipePane enabled={swipe.enabled} atFirst={swipe.atFirst} atLast={swipe.atLast} onSwipe={swipe.onSwipe} style={styles.column}>
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
@@ -170,6 +278,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
           ))}
         </Disclosure>
       ) : null}
+      </PlantSwipePane>
     </View>
   );
 }
