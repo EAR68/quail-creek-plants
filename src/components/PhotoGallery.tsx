@@ -50,6 +50,7 @@ import {
   pinchPointerDecision,
   pinchScaleRatio,
   shouldRebasePinch,
+  photoGestureDebugHistory,
   photoGestureDebugLine,
   photoPagingLocked,
   photoStepMotion,
@@ -404,6 +405,27 @@ class ViewerErrorBoundary extends Component<
   }
 }
 
+let publishGestureDebug: (line: string) => void = () => {};
+
+function PhotoGestureDebugOverlay() {
+  const [text, setText] = useState("gesture log");
+  useEffect(() => {
+    publishGestureDebug = (line: string) => {
+      setText((current) => photoGestureDebugHistory(current, line));
+    };
+    return () => {
+      publishGestureDebug = () => {};
+    };
+  }, []);
+  return (
+    <View pointerEvents="none" style={styles.gestureDebug}>
+      <AppText kind="button" color={theme.colors.onColor} style={styles.gestureDebugText}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
 function FullSizeViewer({
   plantName,
   visible,
@@ -428,7 +450,6 @@ function FullSizeViewer({
   const drag = useRef({ x: 0, scroll: 0 });
   const [scale, setScale] = useState(1);
   const [pinching, setPinching] = useState(false);
-  const [gestureDebug, setGestureDebug] = useState("gesture log");
   const scaleRef = useRef(1);
   const zoomTarget = useRef(resetPhotoZoom());
   const scaleSv = useSharedValue(1);
@@ -505,6 +526,14 @@ function FullSizeViewer({
     translateX: number,
     translateY: number,
     frozen: boolean,
+    baseScale?: number,
+    baseTranslateX?: number,
+    baseTranslateY?: number,
+    appliedX?: number,
+    appliedY?: number,
+    renderedScale?: number,
+    renderedX?: number,
+    renderedY?: number,
   ) {
     if (!PHOTO_GESTURE_DEBUG) return;
     const line = photoGestureDebugLine({
@@ -517,9 +546,50 @@ function FullSizeViewer({
       translateX,
       translateY,
       frozen,
+      baseScale,
+      baseTranslateX,
+      baseTranslateY,
+      appliedX,
+      appliedY,
+      renderedScale,
+      renderedX,
+      renderedY,
     });
     console.log(line);
-    setGestureDebug(line);
+    publishGestureDebug(line);
+  }
+
+  function tracePan(
+    state: string,
+    pointers: number,
+    baseScale: number,
+    baseX: number,
+    baseY: number,
+    appliedX: number,
+    appliedY: number,
+    renderedScale: number,
+    renderedX: number,
+    renderedY: number,
+  ) {
+    traceGesture(
+      "pan",
+      state,
+      pointers,
+      0,
+      0,
+      baseScale,
+      baseX,
+      baseY,
+      false,
+      baseScale,
+      baseX,
+      baseY,
+      appliedX,
+      appliedY,
+      renderedScale,
+      renderedX,
+      renderedY,
+    );
   }
 
   function finishZoom(next: PhotoZoom) {
@@ -740,6 +810,20 @@ function FullSizeViewer({
         if (decision === "activate") {
           if (previous > 1) panAdopt.value = true;
           manager.activate();
+          if (PHOTO_GESTURE_DEBUG) {
+            runOnJS(tracePan)(
+              "activate",
+              event.numberOfTouches,
+              savedScale.value,
+              savedTx.value,
+              savedTy.value,
+              0,
+              0,
+              scaleSv.value,
+              txSv.value,
+              tySv.value,
+            );
+          }
         }
       })
       .onTouchesUp((event, manager) => {
@@ -754,6 +838,20 @@ function FullSizeViewer({
         if (decision === "activate") {
           if (previous > 1) panAdopt.value = true;
           manager.activate();
+          if (PHOTO_GESTURE_DEBUG) {
+            runOnJS(tracePan)(
+              "activate",
+              event.numberOfTouches,
+              savedScale.value,
+              savedTx.value,
+              savedTy.value,
+              0,
+              0,
+              scaleSv.value,
+              txSv.value,
+              tySv.value,
+            );
+          }
         }
       })
       .onStart((event) => {
@@ -763,7 +861,18 @@ function FullSizeViewer({
         panBaseY.value = Number.NaN;
         panAdopt.value = true;
         if (PHOTO_GESTURE_DEBUG) {
-          runOnJS(traceGesture)("pan", "start", event.numberOfPointers, 0, 0, savedScale.value, savedTx.value, savedTy.value, false);
+          runOnJS(tracePan)(
+            "rebase",
+            event.numberOfPointers,
+            savedScale.value,
+            originTx.value,
+            originTy.value,
+            0,
+            0,
+            scaleSv.value,
+            txSv.value,
+            tySv.value,
+          );
         }
       })
       .onUpdate((event) => {
@@ -785,10 +894,25 @@ function FullSizeViewer({
           frameWidth: frameW.value,
           frameHeight: frameH.value,
         });
+        // Pan moves the photo. The scale on screen stays the frozen pinch scale.
         savedTx.value = next.translateX;
         savedTy.value = next.translateY;
         txSv.value = next.translateX;
         tySv.value = next.translateY;
+        if (PHOTO_GESTURE_DEBUG) {
+          runOnJS(tracePan)(
+            "move",
+            event.numberOfPointers,
+            savedScale.value,
+            originTx.value,
+            originTy.value,
+            delta.translationX,
+            delta.translationY,
+            scaleSv.value,
+            txSv.value,
+            tySv.value,
+          );
+        }
       });
 
     const singleTap = Gesture.Tap().numberOfTaps(1).maxDuration(250);
@@ -907,13 +1031,7 @@ function FullSizeViewer({
             ))}
           </GestureScrollView>
           </GestureDetector>
-          {PHOTO_GESTURE_DEBUG ? (
-            <View pointerEvents="none" style={styles.gestureDebug}>
-              <AppText kind="button" color={theme.colors.onColor}>
-                {gestureDebug}
-              </AppText>
-            </View>
-          ) : null}
+          {PHOTO_GESTURE_DEBUG ? <PhotoGestureDebugOverlay /> : null}
         </View>
   );
 
@@ -1133,6 +1251,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     backgroundColor: theme.colors.ink,
+  },
+  gestureDebugText: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   viewerBar: {
     flexDirection: "row",

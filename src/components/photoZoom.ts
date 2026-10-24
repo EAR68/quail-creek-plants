@@ -353,12 +353,14 @@ export type PointerHandoffEvent = {
  * aea55f5 leaves the pan baseline at the finger's screen position: onStart runs
  * before the handler reports one pointer, so it skips the reset. The returning
  * pinch then applies the original origin and wipes the pan.
- * The continuous handoff is unchanged at the lift and at the re-touch.
+ * The continuous handoff keeps the rendered scale and translation at the lift
+ * and at the re-touch. stale-base-scale paints the pinch-begin scale (1x) onto
+ * the pan, which is the jump Eric's second screenshot looked like.
  */
 export function photoPointerHandoff(
   events: PointerHandoffEvent[],
   frame: ZoomFrame,
-  policy: "aea55f5" | "continuous" = "continuous",
+  policy: "aea55f5" | "continuous" | "stale-base-scale" = "continuous",
 ): PhotoZoom[] {
   let originScale = 1;
   let originTx = 0;
@@ -409,7 +411,7 @@ export function photoPointerHandoff(
       anchored = true;
     } else if (event.action === "lift" || event.action === "move") {
       const adopt = event.action === "lift" || Number.isNaN(panBaseX);
-      if (policy === "continuous" && adopt) {
+      if ((policy === "continuous" || policy === "stale-base-scale") && adopt) {
         panOriginX = saved.translateX;
         panOriginY = saved.translateY;
         panBaseX = event.panX;
@@ -421,12 +423,15 @@ export function photoPointerHandoff(
         panBaseY = fingerBaseY;
       }
       const delta = panDeltaAfterLift(event.panX, event.panY, panBaseX, panBaseY);
+      // The pan keeps the frozen pinch scale. originScale is the size at pinch
+      // begin, and writing it here snaps a 2.59x photo back to 1x.
+      const panScale = policy === "stale-base-scale" ? originScale : saved.scale;
       saved = panPhoto({
         startTranslateX: panOriginX,
         startTranslateY: panOriginY,
         translationX: delta.translationX,
         translationY: delta.translationY,
-        scale: saved.scale,
+        scale: panScale,
         frameWidth: frame.width,
         frameHeight: frame.height,
       });
@@ -523,9 +528,33 @@ export function photoGestureDebugLine(event: {
   translateX: number;
   translateY: number;
   frozen: boolean;
+  baseScale?: number;
+  baseTranslateX?: number;
+  baseTranslateY?: number;
+  appliedX?: number;
+  appliedY?: number;
+  renderedScale?: number;
+  renderedX?: number;
+  renderedY?: number;
 }): string {
   const frozen = event.frozen ? " frozen" : "";
-  return `${event.gesture} ${event.state} pointers ${event.pointers} focal ${event.focalX.toFixed(1)},${event.focalY.toFixed(1)} scale ${event.scale.toFixed(2)} translate ${event.translateX.toFixed(1)},${event.translateY.toFixed(1)}${frozen}`;
+  const core = `${event.gesture} ${event.state} pointers ${event.pointers} focal ${event.focalX.toFixed(1)},${event.focalY.toFixed(1)} scale ${event.scale.toFixed(2)} translate ${event.translateX.toFixed(1)},${event.translateY.toFixed(1)}${frozen}`;
+  if (event.renderedScale === undefined) return core;
+  const baseScale = event.baseScale ?? event.scale;
+  const baseX = event.baseTranslateX ?? event.translateX;
+  const baseY = event.baseTranslateY ?? event.translateY;
+  const appliedX = event.appliedX ?? 0;
+  const appliedY = event.appliedY ?? 0;
+  const renderedX = event.renderedX ?? event.translateX;
+  const renderedY = event.renderedY ?? event.translateY;
+  return `${core} base scale ${baseScale.toFixed(2)} translate ${baseX.toFixed(1)},${baseY.toFixed(1)} applied ${appliedX.toFixed(1)},${appliedY.toFixed(1)} rendered scale ${event.renderedScale.toFixed(2)} translate ${renderedX.toFixed(1)},${renderedY.toFixed(1)}`;
+}
+
+/** The overlay keeps the latest lines so one screenshot shows the lift and the pan. */
+export function photoGestureDebugHistory(current: string, line: string, limit = 8): string {
+  const lines = current === "gesture log" || current.length === 0 ? [] : current.split("\n");
+  lines.push(line);
+  return lines.slice(-limit).join("\n");
 }
 
 /** Animate a pinch ending only when it has to come back inside the frame. */

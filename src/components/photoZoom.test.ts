@@ -24,6 +24,7 @@ import {
   panDeltaAfterLift,
   photoFitControlsEnabled,
   photoGestureDebugEnabled,
+  photoGestureDebugHistory,
   photoGestureDebugLine,
   leftoverPanDecision,
   panAfterPinchLift,
@@ -338,6 +339,31 @@ describe("photo zoom math", () => {
         frozen: true,
       }),
     ).toBe("pinch pointer pointers 1 focal 90.0,40.0 scale 2.40 translate -36.0,5.2 frozen");
+    expect(
+      photoGestureDebugLine({
+        gesture: "pan",
+        state: "move",
+        pointers: 1,
+        focalX: 0,
+        focalY: 0,
+        scale: 2.59,
+        translateX: 131.2,
+        translateY: -52,
+        frozen: false,
+        baseScale: 2.59,
+        baseTranslateX: 131.2,
+        baseTranslateY: -52,
+        appliedX: 18,
+        appliedY: -6,
+        renderedScale: 2.59,
+        renderedX: 149.2,
+        renderedY: -58,
+      }),
+    ).toBe(
+      "pan move pointers 1 focal 0.0,0.0 scale 2.59 translate 131.2,-52.0 base scale 2.59 translate 131.2,-52.0 applied 18.0,-6.0 rendered scale 2.59 translate 149.2,-58.0",
+    );
+    expect(photoGestureDebugHistory("gesture log", "pinch pointer")).toBe("pinch pointer");
+    expect(photoGestureDebugHistory("pinch pointer\npan activate", "pan move", 2)).toBe("pan activate\npan move");
   });
 
   it("does not let a one-pointer pinch begin hold the double tap", () => {
@@ -484,6 +510,36 @@ describe("photo zoom math", () => {
     expect(panStart).not.toContain("!== 1");
     expect(panGesture).toContain("panAnchorX");
     expect(panGesture).not.toContain("panBaseX.value = touch.x");
+  });
+
+  it("keeps the rendered scale and translate equal to the frozen pinch across the lift", () => {
+    const events = [
+      { action: "pinch" as const, pointers: 2, eventScale: 2.59, focalX: 10, focalY: 4, panX: 36, panY: -12, fingerX: 160, fingerY: 90 },
+      { action: "lift" as const, pointers: 1, eventScale: 2.59, focalX: -53.8, focalY: 309.8, panX: 36, panY: -12, fingerX: 160, fingerY: 90 },
+    ];
+    const handed = photoPointerHandoff(events, frame);
+    const frozen = handed[0];
+    const rendered = handed[1];
+    expect(rendered.scale).toBeCloseTo(frozen.scale);
+    expect(rendered.scale).toBeCloseTo(2.59);
+    expect(rendered.translateX).toBeCloseTo(frozen.translateX);
+    expect(rendered.translateY).toBeCloseTo(frozen.translateY);
+
+    const reset = photoPointerHandoff(events, frame, "stale-base-scale");
+    expect(reset[1].scale).toBeCloseTo(1);
+    expect(reset[1].scale).not.toBeCloseTo(frozen.scale);
+
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    const panGesture = gallery.slice(gallery.indexOf("const pan = Gesture.Pan()"), gallery.indexOf("const singleTap"));
+    const panUpdate = panGesture.slice(panGesture.indexOf(".onUpdate("));
+    expect(panUpdate).not.toMatch(/scaleSv\.value\s*=/);
+    expect(panUpdate).not.toMatch(/savedScale\.value\s*=/);
+    expect(panUpdate).toContain("scale: savedScale.value");
+    expect(panGesture).not.toContain("originScale");
+    expect(panGesture).toContain('runOnJS(tracePan)');
+    expect(panUpdate).toContain("scaleSv.value");
+    expect(panUpdate).toContain("txSv.value");
+    expect(panUpdate).toContain("tySv.value");
   });
 
   it("rebases the pinch when a second finger comes back", () => {
