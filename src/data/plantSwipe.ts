@@ -1,9 +1,4 @@
-export const PLANT_SWIPE_LOCK_DP = 12;
-export const PLANT_SWIPE_DISTANCE = 40;
-export const PLANT_SWIPE_FLING = 800;
-
 export type PlantTrailSource = "list" | "map" | "favorites";
-export type PlantSwipeAxis = "undecided" | "horizontal" | "vertical";
 export type PlantSwipeMove = "next" | "previous" | "none";
 
 export type PlantSession = {
@@ -39,34 +34,6 @@ export function plantSwipeEnabled(count: number): boolean {
   return count > 1;
 }
 
-/** First movement wins. A later vertical drift does not turn a sideways swipe into a scroll. */
-export function plantSwipeLock(dx: number, dy: number, previous: PlantSwipeAxis): PlantSwipeAxis {
-  "worklet";
-  if (previous !== "undecided") return previous;
-  if (Math.hypot(dx, dy) < PLANT_SWIPE_LOCK_DP) return "undecided";
-  return Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
-}
-
-type PlantSwipeSample = {
-  lock: PlantSwipeAxis;
-  dx: number;
-  dy: number;
-  velocityX: number;
-};
-
-/** Left goes to the next plant. Right goes to the previous plant. */
-export function plantSwipeDecision(input: PlantSwipeSample): PlantSwipeMove {
-  "worklet";
-  if (input.lock !== "horizontal") return "none";
-  const horizontal = Math.abs(input.dx);
-  const vertical = Math.abs(input.dy);
-  const fling = Math.abs(input.velocityX) >= PLANT_SWIPE_FLING && horizontal > vertical;
-  const drag = horizontal >= PLANT_SWIPE_DISTANCE && horizontal > vertical * 2;
-  if (!fling && !drag) return "none";
-  const towardNext = input.dx < 0 || (input.dx === 0 && input.velocityX < 0);
-  return towardNext ? "next" : "previous";
-}
-
 export function plantSwipeTarget(
   index: number,
   count: number,
@@ -81,15 +48,6 @@ export function plantSwipeTarget(
 /** Spoken on the disabled end button. The list does not print this on screen. */
 export function plantEdgeHint(edge: "first" | "last"): string {
   return edge === "first" ? "This is the first plant in the list" : "This is the last plant in the list";
-}
-
-/** Pulling past the first or last plant moves a little, then stops. */
-export function plantEdgeOffset(dx: number, atFirst: boolean, atLast: boolean): number {
-  "worklet";
-  const pushingOut = (atFirst && dx > 0) || (atLast && dx < 0);
-  if (!pushingOut) return dx;
-  const sign = dx < 0 ? -1 : 1;
-  return sign * Math.min(Math.sqrt(Math.abs(dx)) * 4, 48);
 }
 
 export function plantPlaceLabel(index: number, count: number): string {
@@ -116,24 +74,6 @@ export function plantFooterLayout(fontScale = 1): { counterAbove: boolean } {
 
 export function plantChangeAnnouncement(name: string, index: number, count: number): string {
   return `${name}, ${plantPlaceLabel(index, count)}`;
-}
-
-export function plantSwipeSlides(reduceMotion: boolean): boolean {
-  return !reduceMotion;
-}
-
-/** Replay a finger path. The first real movement locks the axis for the rest of the gesture. */
-export function plantSwipeFromMoves(
-  samples: readonly { dx: number; dy: number; velocityX: number }[],
-): PlantSwipeMove {
-  let lock: PlantSwipeAxis = "undecided";
-  let last = samples[0];
-  for (const sample of samples) {
-    lock = plantSwipeLock(sample.dx, sample.dy, lock);
-    last = sample;
-  }
-  if (!last) return "none";
-  return plantSwipeDecision({ lock, dx: last.dx, dy: last.dy, velocityX: last.velocityX });
 }
 
 export function plantReturnOffset(listTop: number, rowY: number | undefined): number | null {

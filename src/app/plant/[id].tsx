@@ -9,7 +9,6 @@ import { LookCloserCard } from "@/components/LookCloserCard";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { PlantMap } from "@/components/PlantMap";
 import { PlantSwipeFooter } from "@/components/PlantSwipeFooter";
-import { PlantSwipePane } from "@/components/PlantSwipePane";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar, FavoriteButton } from "@/components/ui";
@@ -119,19 +118,7 @@ export default function PlantDetailScreen() {
     >
       <SavedPlantsNote />
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
-      {plant ? (
-        <PlantBody
-          plant={plant}
-          swipe={{
-            enabled,
-            atFirst: index <= 0,
-            atLast: index < 0 || index >= count - 1,
-            onSwipe: finish,
-          }}
-        />
-      ) : (
-        <Missing />
-      )}
+      {plant ? <PlantBody plant={plant} /> : <Missing />}
     </Screen>
   );
 }
@@ -147,18 +134,7 @@ function Missing() {
   );
 }
 
-function PlantBody({
-  plant,
-  swipe,
-}: {
-  plant: PlantView;
-  swipe: {
-    enabled: boolean;
-    atFirst: boolean;
-    atLast: boolean;
-    onSwipe: (move: PlantSwipeMove) => void;
-  };
-}) {
+function PlantBody({ plant }: { plant: PlantView }) {
   const favorites = useFavorites();
   const month = new Date().getMonth() + 1;
   const prompts = lookCloserForMonth(plant.lookCloser, month);
@@ -177,7 +153,6 @@ function PlantBody({
   return (
     <View style={styles.column}>
       <PhotoGallery photos={plant.photos} plantName={plant.commonName} />
-      <PlantSwipePane enabled={swipe.enabled} atFirst={swipe.atFirst} atLast={swipe.atLast} onSwipe={swipe.onSwipe} style={styles.column}>
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
@@ -264,7 +239,6 @@ function PlantBody({
           ))}
         </Disclosure>
       ) : null}
-      </PlantSwipePane>
     </View>
   );
 }
