@@ -50,7 +50,7 @@ describe("filters and nearby", () => {
 
     const none = applyFilters(plants, { ...emptyFilters(), categories: ["Grass"] });
     expect(none).toEqual([]);
-    expect(categoryOptions(plants)).not.toContain("Tree");
+    expect(categoryOptions(plants)).toContain("Tree");
     expect(categoryOptions(plants)).not.toContain("Grass");
     expect(categoryOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })])).toEqual([
       "Shrub",
@@ -58,7 +58,7 @@ describe("filters and nearby", () => {
     expect(
       traitOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })]),
     ).toEqual(["edible"]);
-    expect(traitOptions(plants)).not.toContain("edible");
+    expect(traitOptions(plants)).toEqual(["edible", "wildlife"]);
   });
 
   it("keeps every plant when every option in each filter group is on", () => {
@@ -73,9 +73,11 @@ describe("filters and nearby", () => {
       categories: categoryOptions(plants),
       families: familyOptions(plants),
       habits,
-      traits: traitOptions(plants),
     });
     expect(allOn.map((plant) => plant.id).sort()).toEqual(plants.map((plant) => plant.id).sort());
+
+    const everyTrait = applyFilters(plants, { ...emptyFilters(), traits: traitOptions(plants) });
+    expect(everyTrait.map((plant) => plant.id)).toEqual(["velvet-mesquite"]);
   });
 
   it("does not change chip width when a filter turns on", () => {

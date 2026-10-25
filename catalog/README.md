@@ -30,7 +30,7 @@ Audience: older adults in Quail Creek (Green Valley, AZ). Use large type and pla
 | fun_facts | string[] | 1-3 short facts |
 | daily_facts | string[] | 2-3 quirky "Did you know?" facts for the random Fact of the Day card ("Another fact" button), each 140 characters or less, drawn only from sourced content already in the entry. In CSV: joined by ` \| ` |
 | description | string | 2-4 plain sentences |
-| locations | {lat,lon,accuracy,date,note,pathName,pathName_note}[] | One per distinct plant; lat/lon decimal degrees (WGS84) from photo GPS, averaged over a burst. In CSV: `lat,lon (accuracy, date, note)` |
+| locations | {id,lat,lon,accuracy,date,note,pathName,pathName_note,species_unconfirmed}[] | One per distinct plant; lat/lon decimal degrees (WGS84) from photo GPS, averaged over a burst. In CSV: `lat,lon (accuracy, date, note)` |
 | photos | {file,caption}[] | file = filename in photos/ (`<slug>_<n>_<shot>.jpg`); caption = short plain label. In CSV: `file (caption)` |
 | sources | {title,url}[] | References every fact came from |
 
@@ -41,6 +41,9 @@ Audience: older adults in Quail Creek (Green Valley, AZ). Use large type and pla
 | look_closer | {months:int[1-12],prompt}[] | Seasonal "what to notice now and why" prompts, based only on sourced seasonal_calendar/wildlife facts. In CSV: `[months] prompt` joined by ` \| ` |
 
 locations[].pathName is the nearest named road from OpenStreetMap Nominatim reverse geocoding (not field-checked; null if none found). pathName_note explains the source.
+
+### locations[].species_unconfirmed (added Oct 25, 2026)
+Boolean on each location. True when the plant's `id_confidence` is not "high" (the exact species still needs confirming); false otherwise. Recompute it whenever `id_confidence` changes. The bundled catalog leaves out private notes, owner approval, and pending spots.
 
 ## Mapping to App Product Lead (camelCase) names
 

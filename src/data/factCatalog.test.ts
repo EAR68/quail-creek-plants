@@ -26,21 +26,25 @@ describe("bundled facts and See this plant", () => {
     });
     expect(missing).toEqual([]);
     expect(plants.map((plant) => plant.id).sort()).toEqual([
+      "creosote-bush",
       "lantana",
       "ocotillo",
+      "palo-verde",
       "red-bird-of-paradise",
       "red-yucca",
       "sacred-datura",
       "slipper-plant",
       "tecoma-orange-jubilee",
+      "texas-sage",
+      "velvet-mesquite",
     ]);
   });
 
   it("resolves every real fact to that plant and keeps its id in the route", () => {
     const today = factOfTheDay(plants, new Date(2026, 9, 25));
-    expect(today?.plantId).toBe("tecoma-orange-jubilee");
-    expect(today?.commonName).toBe("Orange Jubilee (Orange Bells)");
-    expect(today?.text).toMatch(/plebeian sphinx moth/);
+    expect(today?.plantId).toBe("lantana");
+    expect(today?.commonName).toBe("Lantana");
+    expect(today?.text).toMatch(/little berries/);
 
     for (const fact of facts) {
       const opened = plantNamedOnCard(fact, plants);

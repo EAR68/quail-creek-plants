@@ -19,8 +19,8 @@ describe("bundled plant photos", () => {
       expect(manifest).toContain(`require("../../assets/plants/${file}")`);
       expect(bundled).toContain(file);
     }
-    expect(files).toHaveLength(22);
-    expect(bundled).toHaveLength(22);
+    expect(files).toHaveLength(54);
+    expect(bundled).toHaveLength(54);
     expect(bundled).toEqual([...new Set(files)].sort());
     const yucca = catalog.find((plant) => plant.id === "red-yucca");
     expect(yucca?.photos.map((photo) => photo.file)).toEqual([
@@ -29,7 +29,14 @@ describe("bundled plant photos", () => {
       "red-yucca_3_seedpods.jpg",
       "red-yucca_4_flowers.jpg",
       "red-yucca_7_flower-stalk.jpg",
+      "red-yucca_8_habit.jpg",
+      "red-yucca_9_seedpods.jpg",
+      "red-yucca_10_leaves.jpg",
+      "red-yucca_11_seed-stalk.jpg",
+      "red-yucca_12_seeds.jpg",
     ]);
+    expect(yucca?.photos.map((photo) => photo.file)).not.toContain("red-yucca_5_flowers.jpg");
+    expect(yucca?.photos.map((photo) => photo.file)).not.toContain("red-yucca_6_flowers.jpg");
     for (const plant of catalog) {
       for (const photo of plant.photos) {
         expect(photo.caption.trim().length).toBeGreaterThan(0);

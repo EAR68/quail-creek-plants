@@ -79,13 +79,14 @@ describe("fact card opens the plant it names", () => {
     expect(plantNamedOnCard({ plantId: "missing", commonName: "" }, saved)).toBeUndefined();
   });
 
-  it("keeps today's bundled fact on Orange Jubilee, with Lantana as the next fact", () => {
+  it("keeps today's bundled fact on Lantana, with Ocotillo as the next fact", () => {
     const date = new Date(2026, 9, 25, 8, 0);
     const shown = factOfTheDay(bundled, date, 0);
     const rotated = factOfTheDay(bundled, date, nextFactOffset(0, dailyFactEntries(bundled).length));
-    expect(shown?.plantId).toBe("tecoma-orange-jubilee");
-    expect(shown?.commonName).toBe("Orange Jubilee (Orange Bells)");
-    expect(rotated?.plantId).toBe("lantana");
-    expect(rotated?.commonName).toBe("Lantana");
+    expect(shown?.plantId).toBe("lantana");
+    expect(shown?.commonName).toBe("Lantana");
+    expect(shown?.text).toMatch(/little berries/);
+    expect(rotated?.plantId).toBe("ocotillo");
+    expect(rotated?.commonName).toBe("Ocotillo");
   });
 });
