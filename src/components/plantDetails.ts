@@ -12,9 +12,13 @@ export function plantDetailsPath(id: string): Href {
   return `/plant/${encodeURIComponent(id)}`;
 }
 
-export function openPlantDetails(id: string): void {
+export function openPlantDetails(id: string, commonName?: string): void {
   clearPlantSession();
   if (typeof __DEV__ !== "undefined" && __DEV__) console.warn("[map]", "more-details-press " + id);
+  if (commonName) {
+    router.push({ pathname: "/plant/[id]", params: { id, name: commonName } });
+    return;
+  }
   router.push(plantDetailsPath(id));
 }
 

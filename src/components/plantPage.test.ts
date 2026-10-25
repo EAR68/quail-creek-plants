@@ -19,7 +19,7 @@ const { gestures, plants, route, setParams } = vi.hoisted(() => {
   return {
     gestures: [] as RecordedGesture[],
     plants: {} as Record<string, PlantView>,
-    route: { id: "lantana", trail: "" },
+    route: { id: "lantana", trail: "", name: "" },
     setParams: vi.fn(),
   };
 });
@@ -117,7 +117,7 @@ vi.mock("expo-router", () => {
   Stack.Screen = host("Stack.Screen");
   return {
     router: { setParams, back: vi.fn(), push: vi.fn() },
-    useLocalSearchParams: () => ({ id: route.id, trail: route.trail }),
+    useLocalSearchParams: () => ({ id: route.id, trail: route.trail, name: route.name }),
     Stack,
   };
 });
@@ -137,6 +137,7 @@ vi.mock("@/components/PlantMap", () => ({
 vi.mock("@/state/CatalogProvider", () => ({
   useCatalog: () => ({
     getPlant: (id: string) => plants[id],
+    plants: Object.values(plants),
     refreshing: false,
     staging: false,
     savedNote: false,
@@ -147,6 +148,7 @@ vi.mock("@/state/CatalogProvider", () => ({
 vi.mock("@/state/AppState", () => ({
   useCatalog: () => ({
     getPlant: (id: string) => plants[id],
+    plants: Object.values(plants),
     refreshing: false,
     staging: false,
     savedNote: false,
@@ -232,6 +234,7 @@ describe("plant page navigation", () => {
     gestures.length = 0;
     setParams.mockClear();
     route.id = "lantana";
+    route.name = "";
     plants.ocotillo = plant("ocotillo", "Ocotillo");
     plants.lantana = plant("lantana", "Lantana");
     plants.yucca = plant("yucca", "Red Yucca");
@@ -324,5 +327,32 @@ describe("plant page navigation", () => {
       lastPrevious.props.onPress();
     });
     expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail });
+  });
+
+  it("shows the plant the fact card named when the saved catalog does not have the staging id", () => {
+    route.trail = "";
+    route.id = "uuid-jubilee";
+    route.name = "Orange Jubilee (Orange Bells)";
+    plants.lantana = plant("lantana", "Lantana");
+    plants["orange-bells"] = plant("orange-bells", "Orange Bells");
+    plants["tecoma-orange-jubilee"] = plant("tecoma-orange-jubilee", "Orange Jubilee (Orange Bells)");
+    const page = renderPage();
+    const lines = visibleText(page);
+    expect(lines).toContain("Orange Jubilee (Orange Bells)");
+    expect(lines).not.toContain("Lantana");
+    expect(lines).not.toContain("Orange Bells");
+    expect(lines).not.toContain("Plant not found");
+  });
+
+  it("shows the named plant when a rotated fact id points at Lantana", () => {
+    route.trail = "";
+    route.id = "lantana";
+    route.name = "Orange Jubilee (Orange Bells)";
+    plants.lantana = plant("lantana", "Lantana");
+    plants["tecoma-orange-jubilee"] = plant("tecoma-orange-jubilee", "Orange Jubilee (Orange Bells)");
+    const page = renderPage();
+    const lines = visibleText(page);
+    expect(lines).toContain("Orange Jubilee (Orange Bells)");
+    expect(lines).not.toContain("Lantana");
   });
 });

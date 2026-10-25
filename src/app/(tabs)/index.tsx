@@ -65,7 +65,7 @@ export default function NearMeScreen() {
         <FactOfTheDay
           fact={fact}
           onAnother={() => setFactOffset((current) => nextFactOffset(current, factCount))}
-          onOpen={() => openPlantDetails(fact.plantId)}
+          onOpen={(shown) => openPlantDetails(shown.plantId, shown.commonName)}
         />
       ) : null}
       <Pressable

@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { chromium } from "playwright-core";
@@ -8,7 +9,7 @@ import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
 import { plantButtonLabel, plantCounterLabel } from "@/data/plantSwipe";
 import { theme } from "@/theme/theme";
 
-const artifacts = "/opt/cursor/artifacts";
+const artifacts = process.env.PLANT_FOOTER_SCREENSHOT_DIR || join(tmpdir(), "quail-creek-plant-footer");
 
 type Shot = {
   name: string;

@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { openPlantDetails } from "@/components/plantDetails";
@@ -12,8 +13,17 @@ export function FactOfTheDay({
 }: {
   fact: DailyFact;
   onAnother: () => void;
-  onOpen?: () => void;
+  onOpen?: (fact: DailyFact) => void;
 }) {
+  const pressed = useRef<DailyFact | null>(null);
+
+  function openShown() {
+    const shown = pressed.current ?? fact;
+    pressed.current = null;
+    if (onOpen) onOpen(shown);
+    else openPlantDetails(shown.plantId, shown.commonName);
+  }
+
   return (
     <View style={styles.card}>
       <AppText style={styles.eyebrow}>{"💡 TODAY'S DESERT FACT"}</AppText>
@@ -21,29 +31,19 @@ export function FactOfTheDay({
       <AppText>{fact.text}</AppText>
       <AppText style={styles.name}>{fact.commonName}</AppText>
       <View style={styles.actions}>
-        {onOpen ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`See this plant, ${fact.commonName}`}
-            onPress={onOpen}
-            style={styles.primary}
-          >
-            <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
-              See this plant
-            </AppText>
-          </Pressable>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`See this plant, ${fact.commonName}`}
-            onPress={() => openPlantDetails(fact.plantId)}
-            style={styles.primary}
-          >
-            <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
-              See this plant
-            </AppText>
-          </Pressable>
-        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`See this plant, ${fact.commonName}`}
+          onPressIn={() => {
+            pressed.current = fact;
+          }}
+          onPress={openShown}
+          style={styles.primary}
+        >
+          <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
+            See this plant
+          </AppText>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Another fact"

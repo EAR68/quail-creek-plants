@@ -15,6 +15,7 @@ import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
+import { plantNamedOnCard } from "@/data/factCardOpen";
 import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
@@ -45,15 +46,19 @@ const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
 ];
 
 export default function PlantDetailScreen() {
-  const params = useLocalSearchParams<{ id: string; yard?: string; trail?: string }>();
+  const params = useLocalSearchParams<{ id: string; yard?: string; trail?: string; name?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
   const trailToken = Array.isArray(params.trail) ? params.trail[0] : params.trail;
+  const requestedName = Array.isArray(params.name) ? params.name[0] : params.name;
   const catalog = useCatalog();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [trail] = useState<PlantSession | null>(() => plantSessionForEntry(trailToken));
-  const loaded = id ? catalog.getPlant(id) : undefined;
+  const loaded = plantNamedOnCard(
+    { plantId: id ?? "", commonName: requestedName ?? "" },
+    catalog.plants,
+  );
   const plant =
     loaded && __DEV__ && yard === "1"
       ? { ...loaded, locations: loaded.locations.map((spot) => ({ ...spot, privateYard: true })) }
