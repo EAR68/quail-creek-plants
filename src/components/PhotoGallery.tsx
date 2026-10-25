@@ -34,6 +34,7 @@ import {
   photoIndexFromScroll,
   VIEWER_CAPTION_DRAG_FALLBACK_MS,
   viewerCaptionIndex,
+  viewerSettledIndex,
 } from "@/components/photoPager";
 import { readFontScale } from "@/components/fontScale";
 import {
@@ -491,6 +492,7 @@ function FullSizeViewer({
   const frameWidth = useRef(320);
   const indexRef = useRef(index);
   const stepScroll = useRef<{ index: number; animated: boolean } | null>(null);
+  const buttonPage = useRef<number | null>(null);
   const [seenIndex, setSeenIndex] = useState(index);
   if (index !== seenIndex) {
     setSeenIndex(index);
@@ -641,12 +643,23 @@ function FullSizeViewer({
     }
   }
 
-  function adoptViewerPage(offset: number) {
-    const next = viewerCaptionIndex(indexRef.current, offset, frameWidth.current, photos.length);
-    if (calmMotion) align(next, viewerScrollAnimated(true));
+  function adoptViewerPage(targetIndex: number) {
+    const next = Math.min(photos.length - 1, Math.max(0, targetIndex));
     if (next === indexRef.current) return;
     indexRef.current = next;
     onIndexChange(next);
+  }
+
+  function settleViewerOffset(offset: number) {
+    const settled = viewerSettledIndex(indexRef.current, offset, frameWidth.current, photos.length, buttonPage.current);
+    if (settled.index === indexRef.current) {
+      buttonPage.current = settled.buttonTarget;
+      return;
+    }
+    buttonPage.current = settled.buttonTarget;
+    if (!settled.publish) return;
+    if (calmMotion) align(settled.index, viewerScrollAnimated(true));
+    adoptViewerPage(settled.index);
   }
 
   function pageTo(next: number) {
@@ -656,9 +669,9 @@ function FullSizeViewer({
     cancelViewerDrag();
     const motion = photoStepMotion(calmMotion);
     assignZoom(moved.zoom, motion.zoomAnimated);
-    indexRef.current = moved.index;
+    buttonPage.current = moved.index;
     stepScroll.current = { index: moved.index, animated: motion.scrollAnimated };
-    onIndexChange(moved.index);
+    adoptViewerPage(moved.index);
     align(moved.index, motion.scrollAnimated);
   }
 
@@ -671,7 +684,7 @@ function FullSizeViewer({
     viewerSettleTimer.current = setTimeout(() => {
       if (viewerSettleGeneration.current !== generation) return;
       viewerSettleTimer.current = null;
-      adoptViewerPage(offset);
+      settleViewerOffset(offset);
     }, VIEWER_CAPTION_DRAG_FALLBACK_MS);
   }
 
@@ -682,7 +695,12 @@ function FullSizeViewer({
   function onViewerEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
     if (!swipeMayChangePhoto(scaleRef.current)) return;
     cancelViewerDrag();
-    adoptViewerPage(event.nativeEvent.contentOffset.x);
+    const next = viewerCaptionIndex(indexRef.current, event.nativeEvent.contentOffset.x, frameWidth.current, photos.length);
+    if (next === indexRef.current) {
+      if (buttonPage.current === next) buttonPage.current = null;
+      return;
+    }
+    settleViewerOffset(event.nativeEvent.contentOffset.x);
   }
 
   function readPinchTrack(): PinchTrack {

@@ -94,6 +94,28 @@ export function viewerCaptionFrames(
   return frames;
 }
 
+/**
+ * Scroll-end after Previous or Next.
+ * The button already named the page. An offset still on the old page must not
+ * publish that page again, and an offset that is already this page is a no-op.
+ */
+export function viewerSettledIndex(
+  current: number,
+  offset: number,
+  width: number,
+  count: number,
+  buttonTarget: number | null,
+): { index: number; buttonTarget: number | null; publish: boolean } {
+  const next = viewerCaptionIndex(current, offset, width, count);
+  if (next === current) {
+    return { index: current, buttonTarget: buttonTarget === current ? null : buttonTarget, publish: false };
+  }
+  if (buttonTarget !== null && next !== buttonTarget) {
+    return { index: current, buttonTarget, publish: false };
+  }
+  return { index: next, buttonTarget: null, publish: true };
+}
+
 export function acceptPhotoIndex(current: number, proposed: number, locked: number | null): number {
   if (locked !== null && proposed !== locked) return current;
   return proposed;

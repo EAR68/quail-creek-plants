@@ -830,9 +830,9 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).toContain("itemIndex === index ? zoomStyle : PHOTO_FITTED_STYLE");
     expect(gallery).not.toContain("zoomStyle : null");
     expect(gallery).toContain("disabled={!photoFitControlsEnabled(scale)}");
-    const pageTo = gallery.slice(gallery.indexOf("function pageTo"), gallery.indexOf("function onViewerEnd"));
+    const pageTo = gallery.slice(gallery.indexOf("function pageTo"), gallery.indexOf("function onViewerDragEnd"));
     expect(pageTo.indexOf("assignZoom(moved.zoom, motion.zoomAnimated)")).toBeGreaterThanOrEqual(0);
-    expect(pageTo.indexOf("assignZoom(moved.zoom, motion.zoomAnimated)")).toBeLessThan(pageTo.indexOf("onIndexChange"));
+    expect(pageTo.indexOf("assignZoom(moved.zoom, motion.zoomAnimated)")).toBeLessThan(pageTo.indexOf("adoptViewerPage(moved.index)"));
     expect(gallery).toContain("swipeMayChangePhoto");
     expect(gallery).toContain("scrollEnabled={paging && !pinching}");
     expect(gallery).not.toContain("|| !paging");

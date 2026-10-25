@@ -7,6 +7,7 @@ import {
   captionReverts,
   photoIndexFromScroll,
   viewerCaptionFrames,
+  viewerSettledIndex,
   VIEWER_CAPTION_HYSTERESIS,
 } from "@/components/photoPager";
 
@@ -66,12 +67,54 @@ describe("photo counter", () => {
     expect(viewerCaptionFrames([{ source: "step", offset: 0, index: 2 }], width, 4)).toEqual([0, 2]);
 
     const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
-    const pageTo = gallery.slice(gallery.indexOf("function pageTo"), gallery.indexOf("function onViewerEnd"));
-    expect(pageTo.indexOf("assignZoom(moved.zoom, motion.zoomAnimated)")).toBeLessThan(pageTo.indexOf("onIndexChange"));
+    const pageTo = gallery.slice(gallery.indexOf("function pageTo"), gallery.indexOf("function onViewerDragEnd"));
+    const adopt = gallery.slice(gallery.indexOf("function adoptViewerPage"), gallery.indexOf("function settleViewerOffset"));
+    const viewerEnd = gallery.slice(gallery.indexOf("function onViewerEnd"), gallery.indexOf("function readPinchTrack"));
+    expect(pageTo.indexOf("assignZoom(moved.zoom, motion.zoomAnimated)")).toBeLessThan(pageTo.indexOf("adoptViewerPage(moved.index)"));
+    expect(pageTo).toContain("buttonPage.current = moved.index");
+    expect(adopt).toContain("if (next === indexRef.current) return");
+    expect(adopt).toContain("onIndexChange(next)");
+    expect(viewerEnd).toContain("if (next === indexRef.current)");
     expect(gallery).toContain("viewerCaptionIndex");
+    expect(gallery).toContain("viewerSettledIndex");
     expect(gallery).toContain("onMomentumScrollBegin={forgetViewerDrag}");
     const viewerTouch = gallery.slice(gallery.lastIndexOf("onTouchEnd={"), gallery.lastIndexOf("scrollEventThrottle"));
     expect(viewerTouch).not.toContain("onIndexChange");
     expect(viewerTouch).not.toContain("photoIndexFromScroll");
+  });
+
+  it("does not flicker the full-size caption when Previous or Next scrolls", () => {
+    const width = 360;
+    const count = 4;
+    let current = 0;
+    let buttonTarget: number | null = null;
+    const frames = [current];
+    const button = (index: number) => {
+      buttonTarget = index;
+      if (index === current) return;
+      current = index;
+      frames.push(current);
+    };
+    const scrollEnd = (offset: number) => {
+      const settled = viewerSettledIndex(current, offset, width, count, buttonTarget);
+      buttonTarget = settled.buttonTarget;
+      if (!settled.publish) return;
+      current = settled.index;
+      frames.push(current);
+    };
+
+    button(1);
+    // The programmatic scroll is still on the old page, then it lands.
+    scrollEnd(0);
+    scrollEnd(width);
+    expect(frames).toEqual([0, 1]);
+    expect(captionReverts(frames)).toBe(false);
+
+    const samePage = viewerSettledIndex(1, width, width, count, 1);
+    expect(samePage.publish).toBe(false);
+    expect(samePage.index).toBe(1);
+
+    const swipe = viewerSettledIndex(0, width, width, count, null);
+    expect(swipe).toEqual({ index: 1, buttonTarget: null, publish: true });
   });
 });
