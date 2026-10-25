@@ -34,8 +34,15 @@ export function openPlantDetails(id: string, commonName?: string): void {
 }
 
 /** Snapshot the list on screen, then open the plant. Later GPS sorts do not change this visit. */
-export function openPlantFromList(id: string, ids: readonly string[], source: PlantTrailSource): void {
+export function openPlantFromList(
+  id: string,
+  ids: readonly string[],
+  source: PlantTrailSource,
+  spot?: number | null,
+): void {
   const session = beginPlantSession(ids, source);
   rememberReturnPlant(id);
-  router.push({ pathname: "/plant/[id]", params: { id, trail: session.token } });
+  const params: { id: string; trail: string; spot?: string } = { id, trail: session.token };
+  if (spot && spot > 0) params.spot = String(spot);
+  router.push({ pathname: "/plant/[id]", params });
 }

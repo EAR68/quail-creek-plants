@@ -312,14 +312,14 @@ describe("round 16 map blockers", () => {
             ...new Set(bodies.map((feature) => feature.properties?.id || "").filter((id) => id && id !== "lantana")),
           ];
           const access = [...document.querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") || "");
-          const neighbourAccess = access.filter((label) => label.endsWith(" map pin") && !label.startsWith("Lantana "));
+          const neighbourAccess = access.filter((label) => / spot \d+$/.test(label) && !label.startsWith("Lantana "));
           return { names, neighbours: neighbourIds.length, access: neighbourAccess.length };
         }, scale),
       );
       console.log(`R17-hidden@${scale}`, JSON.stringify(report));
       if (report.names.length) failures.push(`${scale}x labels still drawn: ${report.names.join(" / ")}`);
       if (report.neighbours < 1) failures.push(`${scale}x neighbour pins are not drawn`);
-      if (report.access < 1) failures.push(`${scale}x neighbour pins lost their map pin name`);
+      if (report.access < 1) failures.push(`${scale}x neighbour pins lost their spot name`);
     }
     expect(failures).toEqual([]);
   }, 90000);

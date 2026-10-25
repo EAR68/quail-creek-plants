@@ -29,6 +29,9 @@ export function PlantMap({
   fill = false,
   selectedId = null,
   focusId = null,
+  focusSpot = null,
+  spotSetId = null,
+  spotSetPaddingTop = 0,
   onAvailability,
   onTiles,
   onShowList,
@@ -40,12 +43,16 @@ export function PlantMap({
 }: {
   pins: MapPinInput[];
   userLocation?: LatLon | null;
-  onSelect?: (id: string) => void;
+  onSelect?: (id: string, spot?: number) => void;
   onCluster?: (ids: string[]) => void;
   height?: number;
   fill?: boolean;
   selectedId?: string | null;
   focusId?: string | null;
+  focusSpot?: number | null;
+  /** Fit every pin of this plant and keep the others on the map. */
+  spotSetId?: string | null;
+  spotSetPaddingTop?: number;
   onAvailability?: (available: boolean) => void;
   onTiles?: (incomplete: boolean) => void;
   onShowList?: () => void;
@@ -143,8 +150,12 @@ export function PlantMap({
 
   useEffect(() => {
     if (!ready) return;
-    mapRef.current?.setSelected(selectedId, Boolean(focusId && selectedId === focusId));
-  }, [focusId, ready, selectedId]);
+    if (spotSetId) {
+      mapRef.current?.focusSpots(spotSetId, spotSetPaddingTop);
+      return;
+    }
+    mapRef.current?.setSelected(selectedId, Boolean(focusId && selectedId === focusId), focusSpot);
+  }, [focusId, focusSpot, ready, selectedId, spotSetId, spotSetPaddingTop]);
 
   useEffect(() => {
     if (failed) onAvailability?.(false);
@@ -156,6 +167,7 @@ export function PlantMap({
       const message = JSON.parse(raw) as MapBridgeMessage & {
         id?: string;
         ids?: string[];
+        spot?: number | string | null;
       };
       const line = mapLogLine(message);
       if (__DEV__ && line) console.warn("[map]", line);
@@ -172,7 +184,10 @@ export function PlantMap({
         onTiles?.(false);
       }
       if (message.type === "ready") setStatus((current) => ({ ...current, loaded: true }));
-      if (message.type === "select" && message.id) onSelect?.(message.id);
+      if (message.type === "select" && message.id) {
+        const spot = typeof message.spot === "number" ? message.spot : Number(message.spot);
+        onSelect?.(message.id, Number.isFinite(spot) && spot > 0 ? spot : undefined);
+      }
       if (message.type === "cluster" && Array.isArray(message.ids)) onCluster?.(message.ids);
     } catch {
       // Ignore messages that are not from our map page.

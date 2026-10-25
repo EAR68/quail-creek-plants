@@ -17,14 +17,26 @@ type RecordedGesture = {
   handlers: Record<string, GestureHandler>;
 };
 
-const { gestures, plants, route, setParams, scrolls } = vi.hoisted(() => {
+const { gestures, plants, route, setParams, scrolls, showMe, push } = vi.hoisted(() => {
   (globalThis as { __DEV__?: boolean }).__DEV__ = false;
   return {
     gestures: [] as RecordedGesture[],
     plants: {} as Record<string, PlantView>,
-    route: { id: "lantana", trail: "", name: "" },
+    route: {
+      id: "lantana",
+      trail: "",
+      name: "",
+      spot: "",
+      permission: "undetermined" as string,
+      canAskAgain: true,
+      permissionKnown: true,
+      latitude: null as number | null,
+      longitude: null as number | null,
+    },
     setParams: vi.fn(),
     scrolls: [] as { kind: string; x: number; animated?: boolean }[],
+    showMe: vi.fn(),
+    push: vi.fn(),
   };
 });
 
@@ -139,8 +151,8 @@ vi.mock("expo-router", () => {
   }
   Stack.Screen = host("Stack.Screen");
   return {
-    router: { setParams, back: vi.fn(), push: vi.fn() },
-    useLocalSearchParams: () => ({ id: route.id, trail: route.trail, name: route.name }),
+    router: { setParams, back: vi.fn(), push },
+    useLocalSearchParams: () => ({ id: route.id, trail: route.trail, name: route.name, spot: route.spot }),
     Stack,
   };
 });
@@ -180,6 +192,18 @@ vi.mock("@/state/AppState", () => ({
   useFavorites: () => ({
     isSaved: () => false,
     toggle: () => undefined,
+  }),
+  useUserLocation: () => ({
+    location:
+      route.latitude == null || route.longitude == null
+        ? null
+        : { latitude: route.latitude, longitude: route.longitude },
+    phase: "idle",
+    permission: route.permission,
+    canAskAgain: route.canAskAgain,
+    permissionKnown: route.permissionKnown,
+    showMe,
+    hide() {},
   }),
 }));
 
@@ -258,6 +282,14 @@ describe("plant page navigation", () => {
     setParams.mockClear();
     route.id = "lantana";
     route.name = "";
+    route.spot = "";
+    route.permission = "undetermined";
+    route.canAskAgain = true;
+    route.permissionKnown = true;
+    route.latitude = null;
+    route.longitude = null;
+    showMe.mockClear();
+    push.mockClear();
     plants.ocotillo = plant("ocotillo", "Ocotillo");
     plants.lantana = plant("lantana", "Lantana");
     plants.yucca = plant("yucca", "Red Yucca");
@@ -310,13 +342,13 @@ describe("plant page navigation", () => {
     act(() => {
       next.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "yucca", yard: "", trail: route.trail });
+    expect(setParams).toHaveBeenCalledWith({ id: "yucca", yard: "", trail: route.trail, spot: "" });
 
     setParams.mockClear();
     act(() => {
       previous.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "ocotillo", yard: "", trail: route.trail });
+    expect(setParams).toHaveBeenCalledWith({ id: "ocotillo", yard: "", trail: route.trail, spot: "" });
   });
 
   it("speaks the end hint on the disabled footer button", () => {
@@ -349,7 +381,7 @@ describe("plant page navigation", () => {
     act(() => {
       lastPrevious.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail });
+    expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail, spot: "" });
   });
 
   function withPhotos(id: string, count: number) {
@@ -648,5 +680,102 @@ describe("plant page navigation", () => {
     expect(lines).toContain("Plant not found");
     expect(lines).not.toContain("Lantana");
     expect(lines).not.toContain("Orange Jubilee (Orange Bells)");
+  });
+
+  function placeOcotillo() {
+    plants.ocotillo = {
+      ...plant("ocotillo", "Ocotillo"),
+      locations: [
+        { latitude: 32.5, longitude: -110.94 },
+        { latitude: 31.9, longitude: -110.95 },
+        { latitude: 31.8927, longitude: -110.9417 },
+      ],
+    };
+    route.id = "ocotillo";
+  }
+
+  it("goes back to the pin that opened the plant", () => {
+    placeOcotillo();
+    route.spot = "2";
+    const page = renderPage();
+    const lines = visibleText(page);
+    const nameAt = lines.indexOf("Ocotillo");
+    const foundAt = lines.indexOf("Found in 3 spots around Quail Creek");
+    expect(nameAt).toBeGreaterThanOrEqual(0);
+    expect(foundAt).toBe(nameAt + 1);
+    expect(lines).toContain("Back to this spot");
+    expect(lines).toContain("See all 3 spots");
+    expect(lines).not.toContain("Nearest spot");
+    act(() => {
+      button(page, "Back to this spot").props.onPress();
+    });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spot: "2" } });
+  });
+
+  it("points Nearest spot at the phone when permission is already granted", () => {
+    placeOcotillo();
+    route.permission = "granted";
+    route.latitude = 31.9001;
+    route.longitude = -110.9501;
+    const page = renderPage();
+    expect(showMe).not.toHaveBeenCalled();
+    expect(visibleText(page)).toContain("Nearest spot");
+    expect(visibleText(page)).not.toContain("Closest to the clubhouse");
+    expect(visibleText(page)).not.toContain("Use my location");
+    act(() => {
+      button(page, "Nearest spot").props.onPress();
+    });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spot: "2" } });
+  });
+
+  it("uses the clubhouse until Use my location is tapped", () => {
+    placeOcotillo();
+    route.permission = "undetermined";
+    route.permissionKnown = true;
+    route.latitude = 31.9001;
+    route.longitude = -110.9501;
+    const page = renderPage();
+    expect(showMe).not.toHaveBeenCalled();
+    expect(visibleText(page)).toContain("Closest to the clubhouse");
+    expect(visibleText(page)).toContain("Use my location");
+    const link = page.root.findAll(
+      (node) => String(node.type) === "Pressable" && node.props?.accessibilityLabel === "Use my location",
+    );
+    expect(link).toHaveLength(1);
+    expect(link[0]?.props.style.minHeight).toBe(48);
+    act(() => {
+      link[0]?.props.onPress();
+    });
+    expect(showMe).toHaveBeenCalledTimes(1);
+    act(() => {
+      button(page, "Nearest spot").props.onPress();
+    });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spot: "3" } });
+  });
+
+  it("hides Use my location when permission is permanently denied", () => {
+    placeOcotillo();
+    route.permission = "denied";
+    route.canAskAgain = false;
+    const page = renderPage();
+    expect(showMe).not.toHaveBeenCalled();
+    expect(visibleText(page)).toContain("Closest to the clubhouse");
+    expect(visibleText(page)).not.toContain("Use my location");
+  });
+
+  it("shows one See where button for a single spot", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      locations: [{ latitude: 31.9, longitude: -110.95 }],
+    };
+    route.id = "lantana";
+    const page = renderPage();
+    expect(visibleText(page)).toContain("Found in 1 spot around Quail Creek");
+    expect(visibleText(page)).toContain("See where");
+    expect(visibleText(page)).not.toContain("See all");
+    act(() => {
+      button(page, "See where").props.onPress();
+    });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "lantana", spot: "1" } });
   });
 });

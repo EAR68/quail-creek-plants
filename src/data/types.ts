@@ -28,6 +28,8 @@ export type PlantLocation = {
   pathNameNote?: string;
   /** True when this spot is in a private yard. Missing means false. */
   privateYard?: boolean;
+  /** Missing on the bundled catalog. Any other value except approved stays off the map. */
+  status?: string;
 };
 
 export type PlantPhoto = {

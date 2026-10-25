@@ -6,8 +6,9 @@ import { mapWebViewLayerType } from "@/components/markerAnchor";
 
 export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
-  setSelected: (id: string | null, center?: boolean) => void;
+  setSelected: (id: string | null, center?: boolean, spot?: number | null) => void;
   setChrome: (chrome: object) => void;
+  focusSpots: (plantId: string, topPad: number) => void;
 };
 
 type MapWebView = {
@@ -31,11 +32,17 @@ export const MapCanvas = forwardRef<
         `window.setUserLocation && window.setUserLocation(${latitude}, ${longitude}); true;`,
       );
     },
-    setSelected(id: string | null, center = false) {
+    setSelected(id: string | null, center = false, spot?: number | null) {
       const value = JSON.stringify(id);
+      const spotValue = spot == null ? "null" : String(spot);
       webRef.current?.injectJavaScript(
-        `window.setSelected && window.setSelected(${value}, ${center ? "true" : "false"}); true;`,
+        `window.setSelected && window.setSelected(${value}, ${center ? "true" : "false"}, ${spotValue}); true;`,
       );
+    },
+    focusSpots(plantId: string, topPad: number) {
+      const id = JSON.stringify(plantId);
+      const top = Number.isFinite(topPad) ? Math.round(topPad) : 0;
+      webRef.current?.injectJavaScript(`window.focusSpots && window.focusSpots(${id}, ${top}); true;`);
     },
     setChrome(chrome: object) {
       const value = JSON.stringify(chrome);

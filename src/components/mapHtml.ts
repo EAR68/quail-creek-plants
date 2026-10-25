@@ -31,6 +31,10 @@ export type MapPinInput = {
   longitude: number;
   color: string;
   glyph?: string;
+  opacity?: number;
+  /** Draw the spot number instead of the plant icon. */
+  numbered?: boolean;
+  accessLabel?: string;
 };
 
 /**
@@ -256,6 +260,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         bounds.extend([pin.longitude, pin.latitude]);
       });
       let selectedId = null;
+      let selectedSpot = null;
       let labeledFar = data.pins.map(toFeature);
       let labeledNearby = [];
       let cullReject = {};
@@ -873,7 +878,15 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         return {
           type: "Feature",
           geometry: { type: "Point", coordinates: [pin.longitude, pin.latitude] },
-          properties: { id: pin.id, name: pin.name, icon: iconName(pin.glyph) }
+          properties: {
+            id: pin.id,
+            name: pin.name,
+            icon: iconName(pin.glyph),
+            number: pin.number || 1,
+            color: pin.color || "#2F5D3A",
+            opacity: pin.opacity == null ? 1 : pin.opacity,
+            "numbered": pin.numbered ? 1 : 0
+          }
         };
       }
       function emptyCollection() {
@@ -1142,6 +1155,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         "text-halo-color": "#FFFFFF",
         "text-halo-width": 2
       };
+      const pinLabelPaint = {
+        "text-color": "#1F1A17",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 2,
+        "text-opacity": ["coalesce", ["get", "opacity"], 1]
+      };
       let installed = false;
       let cameraBeforePin = null;
       let restoredView = false;
@@ -1200,16 +1219,20 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             const button = target && target.closest ? target.closest("button") : null;
             if (!button) return;
             const id = button.getAttribute("data-pin");
+            const spot = Number(button.getAttribute("data-spot"));
             if (!id) return;
             rememberCamera();
             post({ type: "log", level: "info", message: "pin-tap " + id });
-            post({ type: "select", id: id });
+            post({ type: "select", id: id, spot: spot || null });
           });
         }
         const next = data.pins.map(function (pin) {
           const name = String(pin.name || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-          const label = name + " map pin";
-          return '<button type="button" data-pin="' + pin.id + '" aria-label="' + label + '">' + name + "</button>";
+          const spotNo = Number(pin.number) || 0;
+          const spoken = pin.accessLabel
+            ? String(pin.accessLabel).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")
+            : (spotNo ? name + " spot " + spotNo : name + " map pin");
+          return '<button type="button" data-pin="' + pin.id + '" data-spot="' + spotNo + '" aria-label="' + spoken + '">' + name + "</button>";
         }).join("");
         if (host.innerHTML !== next) host.innerHTML = next;
       }
@@ -1272,7 +1295,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           source: "plants",
           filter: ["!", ["has", "point_count"]],
           paint: {
-            "circle-color": "#2F5D3A",
+            "circle-color": ["coalesce", ["get", "color"], "#2F5D3A"],
+            "circle-opacity": ["coalesce", ["get", "opacity"], 1],
             "circle-radius": 24,
             "circle-stroke-width": 3,
             "circle-stroke-color": "#FFFFFF"
@@ -1283,15 +1307,30 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             id: "pin-icon",
             type: "symbol",
             source: "plants",
-            filter: ["!", ["has", "point_count"]],
+            filter: ["all", ["!", ["has", "point_count"]], ["!=", ["get", "numbered"], 1]],
             layout: {
               "icon-image": ["get", "icon"],
               "icon-size": 1,
               "icon-allow-overlap": true,
               "icon-ignore-placement": false
-            }
+            },
+            paint: { "icon-opacity": ["coalesce", ["get", "opacity"], 1] }
           });
         }
+        map.addLayer({
+          id: "pin-number",
+          type: "symbol",
+          source: "plants",
+          filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "numbered"], 1]],
+          layout: {
+            "text-field": ["to-string", ["get", "number"]],
+            "text-font": LABEL_FONT,
+            "text-size": 20,
+            "text-allow-overlap": true,
+            "text-ignore-placement": true
+          },
+          paint: { "text-color": "#FFFFFF" }
+        });
         map.addLayer({
           id: "pin-label",
           type: "symbol",
@@ -1299,7 +1338,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           minzoom: LABEL_ZOOM,
           filter: ["!", ["has", "point_count"]],
           layout: labelLayout(false),
-          paint: labelPaint
+          paint: pinLabelPaint
         });
         map.addLayer({
           id: "nearby-body",
@@ -1431,7 +1470,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         syncPinAccess();
         raiseSelected();
         post({ type: "milestone", name: "sources-added" });
-        ["clusters", "cluster-count", "close-cluster", "close-count", "pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
+        ["clusters", "cluster-count", "close-cluster", "close-count", "pin-body", "pin-icon", "pin-number", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
           map.on("click", layer, function (event) {
             handleTap(event.point);
@@ -1445,11 +1484,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
       }
       function findPin(id) {
-        let pin = null;
+        let fallback = null;
+        let match = null;
         data.pins.forEach(function (item) {
-          if (!pin && item.id === id) pin = item;
+          if (item.id !== id) return;
+          if (!fallback) fallback = item;
+          if (selectedSpot && Number(item.number) === Number(selectedSpot)) match = item;
         });
-        return pin;
+        return match || fallback;
       }
       function raiseSelected() {
         ["selected-ring", "selected-body", "selected-icon", "selected-label"].forEach(function (layer) {
@@ -1615,8 +1657,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           post({ type: "cluster", ids: ids });
         } else {
           rememberCamera();
+          const spot = pins[0] && pins[0].properties ? pins[0].properties.number : null;
           post({ type: "log", level: "info", message: "pin-tap " + ids[0] });
-          post({ type: "select", id: ids[0] });
+          post({ type: "select", id: ids[0], spot: spot || null });
         }
       }
       map.on("touchstart", function (event) {
@@ -1644,8 +1687,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
         flyCamera({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16) }, "center-on-me");
       };
-      window.setSelected = function (id, center) {
+      window.setSelected = function (id, center, spot) {
+        selectedSpot = spot == null || spot === "" ? null : Number(spot);
         if (!id) {
+          selectedSpot = null;
           showSelected(null);
           pinFocused = false;
           restoreCamera();
@@ -1657,6 +1702,27 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (!pin) return;
         pinFocused = true;
         frameNeighbors(pin);
+      };
+      window.focusSpots = function (plantId, topPad) {
+        selectedSpot = null;
+        if (!plantId) return;
+        showSelected(null);
+        pinFocused = false;
+        const matches = [];
+        data.pins.forEach(function (pin) {
+          if (pin.id === plantId) matches.push(pin);
+        });
+        if (!matches.length) return;
+        const bounds = new maplibregl.LngLatBounds();
+        matches.forEach(function (pin) {
+          bounds.extend([pin.longitude, pin.latitude]);
+        });
+        const top = Math.max(0, Math.round(Number(topPad) || 0));
+        const pad = { top: top, right: 64, bottom: 48, left: 16 };
+        applyPadding(pad);
+        noteCamera("spot-set", { maxZoom: 17 });
+        map.fitBounds(bounds, { padding: pad, duration: 0, maxZoom: 17, linear: true });
+        if (typeof placeAttribution === "function") placeAttribution(window.__chrome || {});
       };
       map.on("error", function (event) {
         const err = event && event.error;

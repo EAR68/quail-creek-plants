@@ -1,3 +1,4 @@
+import { isPublicSpotStatus } from "@/data/plantSpots";
 import { cleanList, cleanText, formatCatalogDate } from "@/data/text";
 import {
   LIFE_HABITS,
@@ -188,6 +189,7 @@ function adaptLocations(value: unknown): PlantLocation[] {
     const longitude = numberOrUndefined(record.lon);
     if (latitude === undefined || longitude === undefined) continue;
     if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) continue;
+    if (!isPublicSpotStatus(record.status)) continue;
     const note = cleanText(record.note);
     const recordedOn = formatCatalogDate(record.date);
     const pathName = cleanText(record.pathName);

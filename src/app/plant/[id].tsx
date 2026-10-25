@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { AccessibilityInfo, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,6 +7,7 @@ import { calloutBody } from "@/components/calloutText";
 import { Disclosure } from "@/components/Disclosure";
 import { FormattedText, openLink } from "@/components/FormattedText";
 import { LookCloserCard } from "@/components/LookCloserCard";
+import { SpotActions } from "@/components/SpotActions";
 import { readFontScale } from "@/components/fontScale";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { PlantMap } from "@/components/PlantMap";
@@ -19,6 +20,7 @@ import { plantNamedOnCard } from "@/data/factCardOpen";
 import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
+import { parseSpotParam, plantSpotState, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
 import {
   plantChangeAnnouncement,
   plantEdgeHint,
@@ -31,7 +33,7 @@ import {
 } from "@/data/plantSwipe";
 import { shortScientificName } from "@/data/text";
 import type { PlantView, SectionGroup } from "@/data/types";
-import { useCatalog, useFavorites } from "@/state/AppState";
+import { useCatalog, useFavorites, useUserLocation } from "@/state/AppState";
 import { categoryGlyph, theme } from "@/theme/theme";
 import { PrivateYardChip } from "@/components/PrivateYardChip";
 import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
@@ -46,12 +48,14 @@ const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
 ];
 
 export default function PlantDetailScreen() {
-  const params = useLocalSearchParams<{ id: string; yard?: string; trail?: string; name?: string }>();
+  const params = useLocalSearchParams<{ id: string; yard?: string; trail?: string; name?: string; spot?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
   const trailToken = Array.isArray(params.trail) ? params.trail[0] : params.trail;
   const requestedName = Array.isArray(params.name) ? params.name[0] : params.name;
+  const spotParam = Array.isArray(params.spot) ? params.spot[0] : params.spot;
   const catalog = useCatalog();
+  const place = useUserLocation();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [trail] = useState<PlantSession | null>(() => plantSessionForEntry(trailToken));
@@ -89,7 +93,7 @@ export default function PlantDetailScreen() {
     const nextId = trail.ids[target.index];
     const next = catalog.getPlant(nextId);
     rememberReturnPlant(nextId);
-    router.setParams({ id: nextId, yard: "", trail: trail.token });
+    router.setParams({ id: nextId, yard: "", trail: trail.token, spot: "" });
     if (next) {
       AccessibilityInfo.announceForAccessibility(plantChangeAnnouncement(next.commonName, target.index, trail.ids.length));
     }
@@ -100,9 +104,32 @@ export default function PlantDetailScreen() {
     if (event.nativeEvent.actionName === "increment") finish("next");
   }
 
+  const spotState = plant
+    ? plantSpotState({
+        spots: plant.locations,
+        openedSpot: parseSpotParam(spotParam),
+        permission: spotPermissionKind({ status: place.permission, canAskAgain: place.canAskAgain }),
+        known: place.permissionKnown,
+        device: place.location,
+        fontScale: readFontScale(),
+        windowHeight: window.height,
+      })
+    : null;
+  const spotBar =
+    plant && spotState && spotState.actions.length > 0 ? (
+      <SpotActions
+        plantId={plant.id}
+        actions={spotState.actions}
+        note={spotState.note}
+        showUseMyLocation={spotState.showUseMyLocation}
+        onUseMyLocation={() => {
+          void place.showMe();
+        }}
+      />
+    ) : null;
   const metrics = enabled ? plantFooterMetrics(window.width, readFontScale(), index, count, insets.bottom) : null;
   const sticky = metrics ? plantFooterIsSticky(metrics.height, window.height) : false;
-  const footer = enabled ? (
+  const swipeFooter = enabled ? (
     <View
       accessibilityActions={[
         { name: "decrement", label: "Previous plant" },
@@ -120,19 +147,31 @@ export default function PlantDetailScreen() {
       />
     </View>
   ) : null;
+  const spotSticky = Boolean(spotState?.sticky && spotBar);
 
   return (
     <Screen
       header={<View style={styles.headerBar}><BackBar /></View>}
-      footer={sticky ? footer : undefined}
+      footer={
+        spotSticky || sticky ? (
+          <View style={styles.footerStack}>
+            {spotSticky ? spotBar : null}
+            {sticky ? swipeFooter : null}
+          </View>
+        ) : undefined
+      }
       landmark={plant?.commonName ?? "Plant"}
       refreshing={catalog.refreshing}
       onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
     >
       <SavedPlantsNote />
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
-      {plant ? <PlantBody plant={plant} /> : <Missing />}
-      {footer && !sticky ? <View style={styles.flowFooter}>{footer}</View> : null}
+      {plant ? (
+        <PlantBody plant={plant} found={spotState?.found ?? null} spotBar={spotSticky ? null : spotBar} />
+      ) : (
+        <Missing />
+      )}
+      {swipeFooter && !sticky ? <View style={styles.flowFooter}>{swipeFooter}</View> : null}
     </Screen>
   );
 }
@@ -148,13 +187,22 @@ function Missing() {
   );
 }
 
-function PlantBody({ plant }: { plant: PlantView }) {
+function PlantBody({
+  plant,
+  found,
+  spotBar,
+}: {
+  plant: PlantView;
+  found: string | null;
+  spotBar: ReactNode;
+}) {
   const favorites = useFavorites();
   const month = new Date().getMonth() + 1;
   const prompts = lookCloserForMonth(plant.lookCloser, month);
   const category = plant.category;
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
-  const pins: MapPinInput[] = plant.locations.map((spot, index) => ({
+  const spots = visibleSpots(plant.locations);
+  const pins: MapPinInput[] = spots.map((spot, index) => ({
     id: plant.id,
     name: privateYardPinName(plant.commonName, spot.privateYard),
     number: index + 1,
@@ -162,6 +210,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
     longitude: spot.longitude,
     color: theme.colors.saguaro,
     glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
+    accessLabel: `${plant.commonName} spot ${index + 1}`,
   }));
 
   return (
@@ -170,7 +219,9 @@ function PlantBody({ plant }: { plant: PlantView }) {
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
-      {plantShowsPrivateYard(plant.locations) ? <PrivateYardChip /> : null}
+      {found ? <AppText>{found}</AppText> : null}
+      {spotBar}
+      {plantShowsPrivateYard(spots) ? <PrivateYardChip /> : null}
       {scientific || category ? (
         <AppText kind="body" color={theme.colors.inkMuted} style={styles.italic}>
           {[scientific, category ? categoryChipLabel(category) : undefined].filter(Boolean).join(" · ")}
@@ -189,7 +240,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
         />
       </View>
       {prompts.map((entry) => (
-        <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} onPlantPage />
+        <LookCloserCard key={entry.prompt} plant={plant} prompt={entry.prompt} month={month} onPlantPage showWhere={false} />
       ))}
       {GROUPS.map((group) => {
         const sections = plant.sections.filter((section) => section.group === group.group);
@@ -210,11 +261,11 @@ function PlantBody({ plant }: { plant: PlantView }) {
         );
       })}
       <Disclosure title="Where to find it" icon="📍">
-        {plant.locations.length === 0 ? (
+        {spots.length === 0 ? (
           <AppText>We do not have a saved spot for this plant yet.</AppText>
         ) : (
           <View style={styles.section}>
-            {plant.locations.map((spot) => (
+            {spots.map((spot) => (
               <View key={`${spot.latitude},${spot.longitude}`} style={styles.section}>
                 <AppText>
                   {[spot.pathName, spot.note, spot.recordedOn ? `Noted ${spot.recordedOn}.` : ""]
@@ -223,9 +274,9 @@ function PlantBody({ plant }: { plant: PlantView }) {
                 </AppText>
               </View>
             ))}
-            {plant.locations.some((spot) => spot.pathNameNote) ? (
+            {spots.some((spot) => spot.pathNameNote) ? (
               <AppText kind="caption" color={theme.colors.inkMuted}>
-                {plant.locations.find((spot) => spot.pathNameNote)?.pathNameNote}
+                {spots.find((spot) => spot.pathNameNote)?.pathNameNote}
               </AppText>
             ) : null}
             <PlantMap pins={pins} height={240} />
@@ -277,6 +328,9 @@ const styles = StyleSheet.create({
   headerBar: {
     minHeight: theme.size.minTap,
     justifyContent: "center",
+  },
+  footerStack: {
+    gap: theme.space.sm,
   },
   flowFooter: {
     borderTopWidth: StyleSheet.hairlineWidth,

@@ -29,6 +29,9 @@ export function useOptionalLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
   const [phase, setPhase] = useState<LocationPhase>("idle");
   const [homeFocused, setHomeFocused] = useState(false);
+  const [permission, setPermission] = useState<"granted" | "denied" | "undetermined">("undetermined");
+  const [canAskAgain, setCanAskAgain] = useState(true);
+  const [permissionKnown, setPermissionKnown] = useState(false);
   const [list, dispatch] = useReducer(reduceHomeList, undefined, initialHomeListState);
   const loggedPhase = useRef<LocationPhase>("idle");
   const phaseRef = useRef<LocationPhase>("idle");
@@ -62,6 +65,13 @@ export function useOptionalLocation() {
     };
   }, []);
 
+  function notePermission(current: { status: string; canAskAgain?: boolean }) {
+    const status = current.status === "granted" ? "granted" : current.status === "denied" ? "denied" : "undetermined";
+    setPermission(status);
+    setCanAskAgain(current.canAskAgain !== false);
+    setPermissionKnown(true);
+  }
+
   useEffect(() => {
     const gate = { current: true };
     const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
@@ -71,6 +81,7 @@ export function useOptionalLocation() {
     Location.getForegroundPermissionsAsync()
       .then(async (current) => {
         if (!gate.current) return;
+        notePermission(current);
         if (current.status === "granted") {
           dispatch({ type: "permission", status: "granted" });
           attemptRef.current += 1;
@@ -85,7 +96,9 @@ export function useOptionalLocation() {
         dispatch({ type: "permission", status: "undetermined" });
       })
       .catch(() => {
-        if (gate.current) dispatch({ type: "permission", status: "undetermined" });
+        if (!gate.current) return;
+        setPermissionKnown(true);
+        dispatch({ type: "permission", status: "undetermined" });
       });
     return () => {
       gate.current = false;
@@ -167,9 +180,11 @@ export function useOptionalLocation() {
     };
     try {
       const current = await Location.getForegroundPermissionsAsync();
+      notePermission(current);
       let status = current.status;
       if (status !== "granted") {
         const asked = await Location.requestForegroundPermissionsAsync();
+        notePermission(asked);
         status = asked.status;
       }
       if (status !== "granted") {
@@ -202,6 +217,9 @@ export function useOptionalLocation() {
     message: null as string | null,
     busy: phase === "asking",
     phase,
+    permission,
+    canAskAgain,
+    permissionKnown,
     showMe,
     hide,
     listReady,

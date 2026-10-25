@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, findNodeHandle, Platform, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import Constants from "expo-constants";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PrivateYardChip } from "@/components/PrivateYardChip";
@@ -45,6 +45,15 @@ import {
 } from "@/components/persistentScroll";
 import { privateYardCardChip, yardNameClearance } from "@/components/privateYardChip";
 import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
+import {
+  parseSpotParam,
+  seeAllBanner,
+  seeAllPinPaint,
+  seeAllTopPadding,
+  SHOW_ALL_PLANTS_LABEL,
+  spotAccessLabel,
+  visibleSpots,
+} from "@/data/plantSpots";
 
 function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
   if (a.length !== b.length) return false;
@@ -55,9 +64,11 @@ function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
 }
 
 export default function MapScreen() {
-  const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string; yard?: string }>();
+  const params = useLocalSearchParams<{ saved?: string; plant?: string; fixture?: string; yard?: string; spot?: string; spots?: string }>();
   const savedOnly = params.saved === "1";
-  const focusPlant = typeof params.plant === "string" ? params.plant : undefined;
+  const focusPlant = typeof params.plant === "string" && params.plant ? params.plant : undefined;
+  const seeAll = params.spots === "all" && Boolean(focusPlant);
+  const routeSpot = seeAll ? null : parseSpotParam(params.spot);
   const fixtureParam = __DEV__ && params.fixture === "colocated";
   const [fixtureOn, setFixtureOn] = useState(fixtureParam);
   const [sawFixtureParam, setSawFixtureParam] = useState(fixtureParam);
@@ -91,14 +102,26 @@ export default function MapScreen() {
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
   const { location, busy, showMe } = useUserLocation();
-  const [selectedId, setSelectedId] = useState<string | null>(focusPlant ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(seeAll ? null : focusPlant ?? null);
+  const [selectedSpot, setSelectedSpot] = useState<number | null>(seeAll ? null : routeSpot);
+  const [appliedSpot, setAppliedSpot] = useState<number | null>(seeAll ? null : routeSpot);
+  const [spotBannerHeight, setSpotBannerHeight] = useState(0);
   const [showList, setShowList] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [focusedPlant, setFocusedPlant] = useState(focusPlant);
-  if (focusPlant && focusPlant !== focusedPlant) {
+  const [focusedPlant, setFocusedPlant] = useState(seeAll ? undefined : focusPlant);
+  if (seeAll) {
+    if (selectedId) setSelectedId(null);
+  } else if (focusPlant && focusPlant !== focusedPlant) {
     setFocusedPlant(focusPlant);
     setSelectedId(focusPlant);
+    setSelectedSpot(routeSpot);
+    setAppliedSpot(routeSpot);
     setShowList(false);
+  }
+  if (!seeAll && focusPlant && routeSpot !== appliedSpot) {
+    setAppliedSpot(routeSpot);
+    setSelectedSpot(routeSpot);
+    if (routeSpot) setSelectedId(focusPlant);
   }
   const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [mapAttempt, setMapAttempt] = useState(0);
@@ -206,7 +229,7 @@ export default function MapScreen() {
     const duration = browseFadeDuration(reduceMotion);
     const timers: ReturnType<typeof setTimeout>[] = [];
     let onFocusIn: ((event: Event) => void) | undefined;
-    if (selectedId) {
+    if (selectedId || seeAll) {
       openedOnce.current = true;
       const fade = Animated.timing(browseOpacity, { toValue: 0, duration, useNativeDriver: false });
       fade.start();
@@ -253,7 +276,7 @@ export default function MapScreen() {
       clearTimeout(show);
       timers.forEach((timer) => clearTimeout(timer));
     };
-  }, [browseOpacity, mapAvailable, reduceMotion, selectedId]);
+  }, [browseOpacity, mapAvailable, reduceMotion, seeAll, selectedId]);
   const safeTop = Math.max(insets.top, Platform.OS === "android" ? StatusBar.currentHeight ?? 0 : 0);
   const chrome = useMemo(() => {
     const base = mapChrome(
@@ -273,21 +296,22 @@ export default function MapScreen() {
       sheetHeight: sheetCover,
     });
     const toolsTop = stackBottom > banner.controlsTop ? stackBottom + 8 : base.toolsTop;
+    const spotPad = seeAll ? spotBannerHeight : 0;
     return {
       ...base,
-      titleTop: banner.controlsTop,
-      zoomTop: banner.zoomTop,
+      titleTop: banner.controlsTop + spotPad,
+      zoomTop: banner.zoomTop + spotPad,
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
-      controlsRight: selectedId ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
-      browseControls: selectedId ? 0 : 1,
+      controlsRight: selectedId || seeAll ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
+      browseControls: selectedId || seeAll ? 0 : 1,
       zoomHeight: 96,
-      controlRects: selectedId ? [] : controlBoxes,
+      controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, selectedId, sheetCover, stackBottom, tilesIncomplete, windowSize.width]);
+  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,
@@ -316,7 +340,7 @@ export default function MapScreen() {
   const order = useMemo(() => rows.map(({ plant }) => plant.id), [rows]);
   const pins = useMemo<MapPinInput[]>(() => {
     const drawn = filtered.flatMap((plant) =>
-      plant.locations.map((spot, index) => ({
+      visibleSpots(plant.locations).map((spot, index) => ({
         id: plant.id,
         name: privateYardPinName(plant.commonName, spot.privateYard),
         number: index + 1,
@@ -324,11 +348,14 @@ export default function MapScreen() {
         longitude: spot.longitude,
         color: theme.colors.saguaro,
         glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
+        opacity: 1,
+        numbered: false,
+        accessLabel: spotAccessLabel(plant.commonName, index + 1),
       })),
     );
     if (__DEV__ && fixtureOn) {
       const source = drawn.length >= 3 ? drawn : plants.flatMap((plant) =>
-        plant.locations.slice(0, 1).map((spot, index) => ({
+        visibleSpots(plant.locations).slice(0, 1).map((spot, index) => ({
           id: plant.id,
           name: privateYardPinName(plant.commonName, spot.privateYard),
           number: index + 1,
@@ -336,12 +363,16 @@ export default function MapScreen() {
           longitude: spot.longitude,
           color: theme.colors.saguaro,
           glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
+          opacity: 1,
+          numbered: false,
+          accessLabel: spotAccessLabel(plant.commonName, index + 1),
         })),
       );
       return colocatedPins(source);
     }
+    if (seeAll && focusPlant) return seeAllPinPaint(drawn, focusPlant);
     return drawn;
-  }, [filtered, fixtureOn, plants]);
+  }, [filtered, fixtureOn, focusPlant, plants, seeAll]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -489,9 +520,14 @@ export default function MapScreen() {
         userLocation={location}
         chrome={chrome}
         announceList
-        focusId={focusPlant}
-        onSelect={(id) => {
+        focusId={seeAll ? null : focusPlant}
+        focusSpot={seeAll ? null : selectedSpot}
+        spotSetId={seeAll ? focusPlant ?? null : null}
+        spotSetPaddingTop={seeAll ? seeAllTopPadding(spotBannerHeight) : 0}
+        onSelect={(id, spot) => {
+          if (seeAll) return;
           setClusterIds([]);
+          setSelectedSpot(spot ?? null);
           setSelectedId(id);
         }}
         onCluster={(ids) => {
@@ -510,6 +546,32 @@ export default function MapScreen() {
         onTiles={setTilesIncomplete}
         onShowList={() => setShowList(true)}
       />
+      {seeAll && focusPlant ? (
+        <View
+          onLayout={(event) => {
+            const next = Math.ceil(event.nativeEvent.layout.height);
+            setSpotBannerHeight((current) => (current === next ? current : next));
+          }}
+          style={[styles.spotBanner, { paddingTop: safeTop + theme.space.sm }]}
+        >
+          <AppText kind="title3" accessibilityRole="header">
+            {seeAllBanner(
+              visibleSpots(plants.find((plant) => plant.id === focusPlant)?.locations ?? []).length,
+              plants.find((plant) => plant.id === focusPlant)?.commonName ?? "plant",
+            )}
+          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={SHOW_ALL_PLANTS_LABEL}
+            onPress={() => router.setParams({ plant: "", spot: "", spots: "" })}
+            style={styles.showAllPlants}
+          >
+            <AppText kind="button" color={theme.colors.onColor} style={[styles.unbroken, { hyphens: "none" } as unknown as { textAlign: "center" }]}>
+              {SHOW_ALL_PLANTS_LABEL}
+            </AppText>
+          </Pressable>
+        </View>
+      ) : null}
       {mapAvailable ? null : (
         <View
           style={[
@@ -698,6 +760,7 @@ export default function MapScreen() {
                 meters={location ? closestMeters(location, plant.locations) : undefined}
                 onPress={() => {
                   setClusterIds([]);
+                  setSelectedSpot(null);
                   setSelectedId(plant.id);
                 }}
               />
@@ -741,7 +804,10 @@ export default function MapScreen() {
                 ref={closeRef}
                 accessibilityRole="button"
                 accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
-                onPress={() => setSelectedId(null)}
+                onPress={() => {
+                  setSelectedSpot(null);
+                  setSelectedId(null);
+                }}
                 style={[styles.cardClose, styles.yardCloseButton]}
               >
                 <AppText kind="button" color={theme.colors.ink}>
@@ -797,7 +863,10 @@ export default function MapScreen() {
                 ref={closeRef}
                 accessibilityRole="button"
                 accessibilityLabel={FOCUS_WHEN_CONTROLS_HIDE}
-                onPress={() => setSelectedId(null)}
+                onPress={() => {
+                  setSelectedSpot(null);
+                  setSelectedId(null);
+                }}
                 onLayout={(event) => {
                   if (!header.stacked) return;
                   const next = Math.round(event.nativeEvent.layout.height);
@@ -958,7 +1027,7 @@ export default function MapScreen() {
             {showYard ? null : (
               <View style={styles.sheetButtons}>
                 <View style={styles.grow}>
-                  <PlantDetailsButton id={selected.id} name={selected.commonName} ids={order} />
+                  <PlantDetailsButton id={selected.id} name={selected.commonName} ids={order} spot={selectedSpot} />
                 </View>
                 <FavoriteButton
                   saved={favorites.isSaved(selected.id)}
@@ -983,7 +1052,7 @@ export default function MapScreen() {
               }}
             >
               <View style={styles.grow}>
-                <PlantDetailsButton id={selected.id} name={selected.commonName} ids={order} />
+                <PlantDetailsButton id={selected.id} name={selected.commonName} ids={order} spot={selectedSpot} />
               </View>
               <FavoriteButton
                 saved={favorites.isSaved(selected.id)}
@@ -1013,6 +1082,30 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: theme.colors.sand,
+  },
+  spotBanner: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 6,
+    gap: theme.space.sm,
+    paddingHorizontal: theme.space.lg,
+    paddingBottom: theme.space.sm,
+    backgroundColor: theme.colors.sand,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.line,
+  },
+  showAllPlants: {
+    minHeight: theme.size.button,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.saguaro,
+  },
+  unbroken: {
+    textAlign: "center",
   },
   savedNote: {
     position: "absolute",
