@@ -34,7 +34,11 @@ export default function NearMeScreen() {
 
   const filtered = useMemo(() => applyFilters(plants, filters), [filters, plants]);
   const rows = useMemo(() => sortByDistance(filtered, listOrigin), [filtered, listOrigin]);
-  const order = useMemo(() => rows.map(({ plant }) => plant.id), [rows]);
+  const order = useMemo(() => {
+    const ids: string[] = [];
+    for (const row of rows) ids.push(row.plant.id);
+    return ids;
+  }, [rows]);
 
   useFocusEffect(
     useCallback(() => {

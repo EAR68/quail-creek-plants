@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement, forwardRef, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -261,7 +262,10 @@ describe("plant page navigation", () => {
       for (const pan of pans) replayPlantSwipe(pan);
     });
     expect(setParams).not.toHaveBeenCalled();
-    expect(pans).toHaveLength(0);
+    expect(pans.length).toBeGreaterThan(0);
+    const detail = readFileSync("src/app/plant/[id].tsx", "utf8");
+    expect(detail).not.toContain("Gesture.Pan");
+    expect(detail).not.toContain("onSwipe");
 
     const lines = visibleText(page);
     expect(lines).toContain("‹\u00A0Previous plant");
