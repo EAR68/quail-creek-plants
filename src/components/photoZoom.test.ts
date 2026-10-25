@@ -29,6 +29,12 @@ import {
   leftoverPanDecision,
   panAfterPinchLift,
   photoPointerHandoff,
+  PINCH_FIRST_SAMPLE_MIN,
+  finitePinchFocal,
+  pinchGestureBegin,
+  pinchGestureStart,
+  pinchGestureTouchesDown,
+  pinchGestureUpdate,
   repeatPinchZoom,
   pinchPointerDecision,
   pinchScaleRatio,
@@ -506,8 +512,8 @@ describe("photo zoom math", () => {
     const pinchGesture = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
     const panGesture = gallery.slice(gallery.indexOf("const pan = Gesture.Pan()"), gallery.indexOf("const singleTap"));
     const panStart = panGesture.slice(panGesture.indexOf(".onStart("), panGesture.indexOf(".onUpdate("));
-    expect(pinchGesture).toContain("pinchTrackZoom");
-    expect(pinchGesture).toContain("seedPinchFromCurrent");
+    expect(pinchGesture).toContain("pinchGestureUpdate");
+    expect(pinchGesture).toContain("pinchGestureStart");
     expect(panStart).not.toContain("!== 1");
     expect(panGesture).toContain("panAnchorX");
     expect(panGesture).not.toContain("panBaseX.value = touch.x");
@@ -592,12 +598,86 @@ describe("photo zoom math", () => {
     const start = pinch.slice(pinch.indexOf(".onStart("), pinch.indexOf(".onUpdate("));
     const activate = pinch.slice(pinch.indexOf(".onTouchesDown("), pinch.indexOf(".onTouchesMove("));
     const finalize = pinch.slice(pinch.indexOf(".onFinalize("));
-    expect(begin).toContain("seedPinchFromCurrent");
-    expect(start).toContain("seedPinchFromCurrent");
-    expect(activate).toContain("seedPinchFromCurrent");
+    expect(begin).toContain("pinchGestureBegin");
+    expect(begin).not.toContain("seedPinch");
+    expect(begin).not.toContain("allTouches");
+    expect(start).toContain("pinchGestureStart");
+    expect(activate).toContain("pinchGestureTouchesDown");
+    expect(activate).not.toContain("allTouches");
+    expect(activate).not.toContain("seedPinch");
     expect(finalize).not.toContain("resetPhotoZoom");
-    expect(pinch).toContain("pinchTrackZoom");
-    expect(pinch).toContain("if (event.numberOfPointers < 2)");
+    expect(pinch).toContain("pinchGestureUpdate");
+    expect(pinch).toContain("if (!step.writeTrack)");
+  });
+
+  it("keeps a fitted photo still on the first pinch", () => {
+    const frame = { width: 400, height: 500 };
+    const fitted = resetPhotoZoom();
+    // onBegin is the first finger. Its focal is not a pinch, and it must not throw.
+    expect(pinchGestureBegin(Number.NaN, Number.NaN, 1)).toBe(false);
+    expect(pinchGestureBegin(0, 0, 1)).toBe(true);
+
+    // The second finger activates. The touch event may not include allTouches.
+    expect(pinchGestureTouchesDown(1, false)).toBe(false);
+    expect(pinchGestureTouchesDown(2, false)).toBe(true);
+
+    let track = pinchGestureStart(fitted, Number.NaN, 240, 2, frame);
+    expect(track.savedScale).toBe(1);
+    expect(track.savedTranslateX).toBe(0);
+    expect(track.savedTranslateY).toBe(0);
+    expect(track.originEventScale).toBe(1);
+    expect(track.anchored).toBe(false);
+    expect(Number.isFinite(track.originFocalX)).toBe(true);
+    expect(finitePinchFocal(Number.NaN)).toBe(0);
+
+    const ignored = [
+      { pointers: 2, eventScale: 0, focalX: 0, focalY: 0 },
+      { pointers: 2, eventScale: 0.02, focalX: 0, focalY: 0 },
+    ];
+    let rendered = fitted;
+    for (const sample of ignored) {
+      const step = pinchGestureUpdate(track, sample, frame);
+      track = step.track;
+      expect(step.writeTrack).toBe(true);
+      expect(step.commit).toBe(false);
+      expect(step.zoom.scale).toBe(1);
+      expect(track.anchored).toBe(false);
+      if (step.commit) rendered = step.zoom;
+    }
+    expect(rendered).toEqual(fitted);
+    expect(0.02).toBeLessThan(PINCH_FIRST_SAMPLE_MIN);
+
+    const baseline = pinchGestureUpdate(track, { pointers: 2, eventScale: 1, focalX: 0, focalY: 0 }, frame);
+    track = baseline.track;
+    if (baseline.commit) rendered = baseline.zoom;
+    expect(rendered.scale).toBeCloseTo(1);
+    expect(rendered.translateX).toBeCloseTo(0);
+    expect(rendered.translateY).toBeCloseTo(0);
+    expect(track.anchored).toBe(true);
+
+    const grown = pinchGestureUpdate(track, { pointers: 2, eventScale: 1.25, focalX: 0, focalY: 0 }, frame);
+    expect(grown.commit).toBe(true);
+    expect(grown.zoom.scale).toBeCloseTo(1.25);
+    expect(grown.zoom.translateX).toBeCloseTo(0);
+    expect(grown.zoom.translateY).toBeCloseTo(0);
+
+    const nanFocal = pinchGestureUpdate(
+      pinchGestureStart(fitted, Number.NaN, Number.NaN, 2, frame),
+      { pointers: 2, eventScale: 1, focalX: Number.NaN, focalY: Number.NaN },
+      frame,
+    );
+    expect(Number.isFinite(nanFocal.zoom.translateX)).toBe(true);
+    expect(Number.isFinite(nanFocal.zoom.translateY)).toBe(true);
+    expect(nanFocal.zoom.scale).toBeCloseTo(1);
+
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    const pinch = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
+    expect(pinch).toContain("pinchGestureBegin(event.focalX, event.focalY, event.numberOfPointers)");
+    expect(pinch).toContain("pinchGestureTouchesDown(event.numberOfTouches, pinchLive.value)");
+    expect(pinch).toContain("pinchGestureStart(");
+    expect(pinch).toContain("pinchGestureUpdate(");
+    expect(pinch).not.toContain("allTouches");
+    expect(pinch).not.toContain("seedPinchFromCurrent");
   });
 
   it("rebases the pinch when a second finger comes back", () => {
@@ -672,14 +752,14 @@ describe("full-size photo zoom controls", () => {
     expect(gallery).not.toContain("maxPointers(1)");
     expect(gallery).toContain("pinchPointerDecision");
     expect(gallery).toContain("leftoverPanDecision");
-    expect(gallery).toContain("pinchTrackZoom");
-    expect(gallery).toContain("seedPinchFromCurrent");
+    expect(gallery).toContain("pinchGestureUpdate");
+    expect(gallery).toContain("pinchGestureStart");
     expect(gallery).toContain("manualActivation(true)");
     const pinchBegin = gallery.slice(gallery.indexOf("const pinch = Gesture.Pinch()"), gallery.indexOf("const pan = Gesture.Pan()"));
-    expect(pinchBegin).toContain('pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate"');
+    expect(pinchBegin).toContain("pinchGestureTouchesDown(event.numberOfTouches, pinchLive.value)");
     expect(pinchBegin).toContain('pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "fail"');
     expect(pinchBegin.slice(pinchBegin.indexOf(".onBegin("), pinchBegin.indexOf(".onStart("))).not.toContain("setPinching");
-    expect(pinchBegin).toContain("if (event.numberOfPointers < 2)");
+    expect(pinchBegin).toContain("if (!step.writeTrack)");
     expect(gallery).toContain("disallowInterruption={false}");
     expect(gallery).toContain("numberOfTaps(2)");
     expect(gallery).toContain("maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)");
@@ -720,6 +800,17 @@ describe("full-size photo zoom controls", () => {
     const worklets = workletDirectives(`${zoom}\n${gallery}`);
     expect(worklets.get("pinchPointerDecision")).toBe(true);
     expect(worklets.get("leftoverPanDecision")).toBe(true);
+    expect(worklets.get("finitePinchFocal")).toBe(true);
+    expect(worklets.get("pinchGestureBegin")).toBe(true);
+    expect(worklets.get("pinchGestureTouchesDown")).toBe(true);
+    expect(worklets.get("pinchGestureStart")).toBe(true);
+    expect(worklets.get("pinchGestureUpdate")).toBe(true);
+    expect(worklets.get("seedPinchTrack")).toBe(true);
+    expect(worklets.get("pinchTrackZoom")).toBe(true);
+    expect(worklets.get("finalizePinchTrack")).toBe(true);
+    expect(worklets.get("readPinchTrack")).toBe(true);
+    expect(worklets.get("writePinchTrack")).toBe(true);
+    expect(worklets.get("focalFromCenter")).toBe(true);
     expect(worklets.get("panAfterPinchLift")).toBe(false);
     expect(worklets.get("singlePointerPinchClaim")).toBe(false);
     expect(worklets.get("photoGestureDebugLine")).toBe(false);

@@ -51,9 +51,11 @@ import {
   panDeltaAfterLift,
   panPhoto,
   photoFitControlsEnabled,
+  pinchGestureBegin,
+  pinchGestureStart,
+  pinchGestureTouchesDown,
+  pinchGestureUpdate,
   pinchPointerDecision,
-  pinchTrackZoom,
-  seedPinchTrack,
   type PinchTrack,
   photoGestureDebugHistory,
   photoGestureDebugLine,
@@ -715,19 +717,6 @@ function FullSizeViewer({
     lastPointers.value = track.lastPointers;
   }
 
-  function seedPinchFromCurrent(focalX: number, focalY: number, pointers: number) {
-    "worklet";
-    const focal = focalFromCenter(focalX, focalY, frameW.value, frameH.value);
-    writePinchTrack(
-      seedPinchTrack(
-        { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
-        focal.x,
-        focal.y,
-        pointers,
-      ),
-    );
-  }
-
   const photoGesture = (() => {
     const doubleTap = Gesture.Tap()
       .numberOfTaps(2)
@@ -762,22 +751,10 @@ function FullSizeViewer({
       .manualActivation(true)
       .requireExternalGestureToFail(doubleTap)
       .onTouchesDown((event, manager) => {
-        if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate") {
-          if (!pinchLive.value) {
-            const touch = event.allTouches[0];
-            seedPinchFromCurrent(touch ? touch.x : 0, touch ? touch.y : 0, event.numberOfTouches);
-          }
-          manager.activate();
-        }
+        if (pinchGestureTouchesDown(event.numberOfTouches, pinchLive.value)) manager.activate();
       })
       .onTouchesMove((event, manager) => {
-        if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "activate") {
-          if (!pinchLive.value) {
-            const touch = event.allTouches[0];
-            seedPinchFromCurrent(touch ? touch.x : 0, touch ? touch.y : 0, event.numberOfTouches);
-          }
-          manager.activate();
-        }
+        if (pinchGestureTouchesDown(event.numberOfTouches, pinchLive.value)) manager.activate();
       })
       .onTouchesUp((event, manager) => {
         // A lone pointer fails when it lifts. Failing it on the way down would drop
@@ -785,10 +762,18 @@ function FullSizeViewer({
         if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "fail") manager.fail();
       })
       .onBegin((event) => {
-        seedPinchFromCurrent(event.focalX, event.focalY, event.numberOfPointers);
+        pinchGestureBegin(event.focalX, event.focalY, event.numberOfPointers);
       })
       .onStart((event) => {
-        seedPinchFromCurrent(event.focalX, event.focalY, event.numberOfPointers);
+        writePinchTrack(
+          pinchGestureStart(
+            { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
+            event.focalX,
+            event.focalY,
+            event.numberOfPointers,
+            { width: frameW.value, height: frameH.value },
+          ),
+        );
         pinchLive.value = true;
         if (PHOTO_GESTURE_DEBUG) {
           runOnJS(traceGesture)("pinch", "begin", event.numberOfPointers, event.focalX, event.focalY, savedScale.value, savedTx.value, savedTy.value, false);
@@ -800,12 +785,12 @@ function FullSizeViewer({
       .onUpdate((event) => {
         const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
         const pointersChanged = event.numberOfPointers !== lastPointers.value;
-        const step = pinchTrackZoom(
+        const step = pinchGestureUpdate(
           readPinchTrack(),
           { pointers: event.numberOfPointers, eventScale: event.scale, focalX: focal.x, focalY: focal.y },
           { width: frameW.value, height: frameH.value },
         );
-        if (event.numberOfPointers < 2) {
+        if (!step.writeTrack) {
           lastPointers.value = event.numberOfPointers;
           if (PHOTO_GESTURE_DEBUG && pointersChanged) {
             runOnJS(traceGesture)("pinch", "pointer", event.numberOfPointers, focal.x, focal.y, step.zoom.scale, step.zoom.translateX, step.zoom.translateY, true);

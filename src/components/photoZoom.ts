@@ -3,6 +3,14 @@ import { viewerCanPage, viewerScrollAnimated } from "@/components/photoViewer";
 /** Fitted photo. Pinching cannot shrink past this. */
 export const PHOTO_ZOOM_MIN = 1;
 
+/**
+ * Android's pinch scale starts at 0 and the first positive sample can be a
+ * tiny glitch, not the distance between the fingers. Anything below this on a
+ * pinch that has not anchored yet is ignored. A real pinch-in still starts
+ * near 1.
+ */
+export const PINCH_FIRST_SAMPLE_MIN = 0.5;
+
 /** Largest pinch, double-tap, or button zoom. */
 export const PHOTO_ZOOM_MAX = 4;
 
@@ -283,6 +291,12 @@ export function pinchTrackZoom(
     return { track: { ...track, lastPointers: sample.pointers }, zoom: held, commit: false };
   }
   const starting = !track.anchored || shouldRebasePinch(track.lastPointers, sample.pointers);
+  // The first real sample only sets the baseline. A near-zero sample must not
+  // become that baseline: the next reading is about 1 and the ratio would
+  // throw the fitted photo to the maximum zoom.
+  if (starting && !(sample.eventScale >= PINCH_FIRST_SAMPLE_MIN)) {
+    return { track: { ...track, lastPointers: sample.pointers }, zoom: held, commit: false };
+  }
   const originScale = starting ? held.scale : track.originScale;
   const originTranslateX = starting ? held.translateX : track.originTranslateX;
   const originTranslateY = starting ? held.translateY : track.originTranslateY;
@@ -405,6 +419,74 @@ export function pinchPointerDecision(touches: number, pinchActive: boolean): "ac
   if (touches >= 2) return "activate";
   if (pinchActive) return "freeze";
   return "fail";
+}
+
+/** A focal that is not a number becomes the center. NaN must not reach the transform. */
+export function finitePinchFocal(value: number): number {
+  "worklet";
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * onBegin runs on the first finger, before the pinch exists.
+ * Android reports that focal as 0 or NaN. Seeding from it is not the pinch.
+ */
+export function pinchGestureBegin(focalX: number, focalY: number, pointers: number): boolean {
+  "worklet";
+  return Number.isFinite(focalX) && Number.isFinite(focalY) && pointers >= 0;
+}
+
+/**
+ * Second finger down. Activate and do not read the touch list.
+ * The activating touch event can omit allTouches; indexing it throws on the UI thread.
+ * onStart, which this activation runs before the first sample, seeds the zoom.
+ */
+export function pinchGestureTouchesDown(touches: number, pinchActive: boolean): boolean {
+  "worklet";
+  return pinchPointerDecision(touches, pinchActive) === "activate";
+}
+
+/** onStart. Copy the zoom on screen. This is the seed for the first pinch and a re-pinch. */
+export function pinchGestureStart(
+  zoom: PhotoZoom,
+  focalX: number,
+  focalY: number,
+  pointers: number,
+  frame: ZoomFrame,
+): PinchTrack {
+  "worklet";
+  const focal = focalFromCenter(
+    finitePinchFocal(focalX),
+    finitePinchFocal(focalY),
+    frame.width,
+    frame.height,
+  );
+  return seedPinchTrack(zoom, focal.x, focal.y, pointers);
+}
+
+/** onUpdate. One pointer does not replace the track a pan may be writing. */
+export function pinchGestureUpdate(
+  track: PinchTrack,
+  sample: { pointers: number; eventScale: number; focalX: number; focalY: number },
+  frame: ZoomFrame,
+): { track: PinchTrack; zoom: PhotoZoom; commit: boolean; writeTrack: boolean } {
+  "worklet";
+  const step = pinchTrackZoom(
+    track,
+    {
+      pointers: sample.pointers,
+      eventScale: sample.eventScale,
+      focalX: finitePinchFocal(sample.focalX),
+      focalY: finitePinchFocal(sample.focalY),
+    },
+    frame,
+  );
+  return {
+    track: step.track,
+    zoom: step.zoom,
+    commit: step.commit,
+    writeTrack: sample.pointers >= 2,
+  };
 }
 
 /**
