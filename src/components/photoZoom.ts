@@ -254,6 +254,22 @@ export type PinchTrack = {
   lastPointers: number;
 };
 
+/**
+ * A second finger returning after a one-finger gap is a new pinch span.
+ * Rebase onto the photo as it is now so the pan in between is kept.
+ */
+export function shouldRebasePinch(previousPointers: number, pointers: number): boolean {
+  "worklet";
+  return pointers >= 2 && previousPointers < 2;
+}
+
+/** Scale since the last rebase. A non-positive event scale keeps the current size. */
+export function pinchScaleRatio(eventScale: number, originEventScale: number): number {
+  "worklet";
+  if (!(eventScale > 0) || !(originEventScale > 0)) return 1;
+  return eventScale / originEventScale;
+}
+
 /** Copy the zoom on screen into the pinch base, the last sample, and the frozen sample. */
 export function seedPinchTrack(current: PhotoZoom, focalX: number, focalY: number, pointers: number): PinchTrack {
   "worklet";
@@ -402,15 +418,6 @@ export function repeatPinchZoom(start: PhotoZoom, events: readonly RepeatPinchEv
     frames.push({ scale: rendered.scale, translateX: rendered.translateX, translateY: rendered.translateY });
   }
   return frames;
-}
-
-/**
- * A second finger returning after a one-finger gap is a new pinch span.
- * Rebase onto the photo as it is now so the pan in between is kept.
- */
-export function shouldRebasePinch(previousPointers: number, pointers: number): boolean {
-  "worklet";
-  return pointers >= 2 && previousPointers < 2;
 }
 
 /**
@@ -682,13 +689,6 @@ export function photoPointerHandoff(
     frames.push(saved);
   }
   return frames;
-}
-
-/** Scale since the last rebase. A non-positive event scale keeps the current size. */
-export function pinchScaleRatio(eventScale: number, originEventScale: number): number {
-  "worklet";
-  if (!(eventScale > 0) || !(originEventScale > 0)) return 1;
-  return eventScale / originEventScale;
 }
 
 export type ViewerPointerEvent = {

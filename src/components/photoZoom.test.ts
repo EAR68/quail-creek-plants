@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -776,6 +777,21 @@ describe("full-size photo zoom controls", () => {
     expect(resetAt).toBeLessThan(zoom.indexOf("function releasePhotoZoom"));
   });
 
+  it("declares a worklet's callees before the worklet in the same file", () => {
+    const modules = gestureWorkletModules("src");
+    const paths = modules.map((file) => file.path);
+    expect(paths).toContain("src/components/photoZoom.ts");
+    expect(paths).toContain("src/components/PhotoGallery.tsx");
+    expect(paths).toContain("src/components/photoViewer.ts");
+    // Vitest hoists function declarations, so a later helper still runs here.
+    // The worklet plugin captures the closure at module load and does not hoist,
+    // so the same call is undefined on the UI thread.
+    const violations = modules.flatMap((file) =>
+      workletForwardCalls(file.source).map((call) => `${file.path}: ${call.caller} calls ${call.callee}`),
+    );
+    expect(violations).toEqual([]);
+  });
+
   it("uses pinch, pan, and double-tap, and resets zoom when the photo changes", () => {
     expect(gallery).toContain("Gesture.Pinch()");
     expect(gallery).toContain("Gesture.Pan()");
@@ -939,6 +955,141 @@ const UI_THREAD_CALLS = new Set([
 ]);
 
 const STATEMENT_KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function", "typeof", "new"]);
+
+type WorkletFunction = {
+  name: string;
+  start: number;
+  bodyOpen: number;
+  bodyClose: number;
+  worklet: boolean;
+  parent: WorkletFunction | null;
+};
+
+/** Source files that define a worklet or build a gesture. Tests are not modules. */
+function gestureWorkletModules(root: string): { path: string; source: string }[] {
+  const found: { path: string; source: string }[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir)) {
+      if (entry === "vendor" || entry === "node_modules") continue;
+      const path = join(dir, entry);
+      if (statSync(path).isDirectory()) {
+        walk(path);
+        continue;
+      }
+      if (!/\.(ts|tsx)$/.test(entry) || /\.test\.tsx?$/.test(entry)) continue;
+      const source = readFileSync(path, "utf8");
+      if (!source.includes('"worklet"') && !source.includes("Gesture.")) continue;
+      found.push({ path: path.split("\\").join("/"), source });
+    }
+  };
+  walk(root);
+  return found.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function functionDeclarations(source: string): WorkletFunction[] {
+  const found: WorkletFunction[] = [];
+  let i = 0;
+  while (i < source.length) {
+    const skipped = skipLiteralOrComment(source, i);
+    if (skipped !== i) {
+      i = skipped;
+      continue;
+    }
+    if (isIdentStart(source[i])) {
+      const ident = readIdent(source, i);
+      if (ident.name === "function") {
+        const nameAt = skipTrivia(source, ident.end);
+        if (isIdentStart(source[nameAt])) {
+          const name = readIdent(source, nameAt);
+          const open = functionBodyOpen(source, name.end);
+          if (open !== null) {
+            const bodyClose = matchBracket(source, open, "{", "}");
+            found.push({
+              name: name.name,
+              start: i,
+              bodyOpen: open,
+              bodyClose,
+              worklet: firstStatementIsWorklet(source, open),
+              parent: null,
+            });
+            i = open + 1;
+            continue;
+          }
+        }
+      }
+      i = ident.end;
+      continue;
+    }
+    i += 1;
+  }
+  for (const decl of found) {
+    let parent: WorkletFunction | null = null;
+    for (const other of found) {
+      if (other === decl) continue;
+      if (other.bodyOpen < decl.start && decl.bodyClose < other.bodyClose) {
+        if (!parent || other.bodyOpen > parent.bodyOpen) parent = other;
+      }
+    }
+    decl.parent = parent;
+  }
+  return found;
+}
+
+/**
+ * A worklet closure is captured when that worklet is initialized.
+ * A function declared later in the same scope is still in the temporal dead zone.
+ */
+function workletForwardCalls(source: string): { caller: string; callee: string }[] {
+  const decls = functionDeclarations(source);
+  const violations: { caller: string; callee: string }[] = [];
+  const seen = new Set<string>();
+  const callers: { name: string; start: number; body: string; parent: WorkletFunction | null }[] = [];
+  for (const decl of decls) {
+    if (!decl.worklet) continue;
+    callers.push({
+      name: decl.name,
+      start: decl.start,
+      body: sourceTextOutsideNested(source, decl, decls),
+      parent: decl.parent,
+    });
+  }
+  for (const callback of gestureCallbacks(source)) {
+    let parent: WorkletFunction | null = null;
+    for (const decl of decls) {
+      if (decl.bodyOpen < callback.start && callback.end < decl.bodyClose) {
+        if (!parent || decl.bodyOpen > parent.bodyOpen) parent = decl;
+      }
+    }
+    callers.push({ name: `Gesture.${callback.name}`, start: callback.start, body: callback.body, parent });
+  }
+  for (const caller of callers) {
+    for (const call of callsIn(caller.body)) {
+      if (call.callee.includes(".")) continue;
+      const sameScope = decls.filter((decl) => decl.name === call.callee && decl.parent === caller.parent);
+      const earlier = sameScope.some((decl) => decl.start < caller.start);
+      const later = sameScope.some((decl) => decl.start > caller.start);
+      if (earlier || !later) continue;
+      const key = `${caller.name} ${call.callee}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      violations.push({ caller: caller.name, callee: call.callee });
+    }
+  }
+  return violations;
+}
+
+function sourceTextOutsideNested(source: string, caller: WorkletFunction, decls: WorkletFunction[]): string {
+  const nested = decls
+    .filter((decl) => decl.parent === caller)
+    .sort((a, b) => a.start - b.start);
+  let text = "";
+  let cursor = caller.bodyOpen + 1;
+  for (const child of nested) {
+    text += source.slice(cursor, child.start);
+    cursor = child.bodyClose + 1;
+  }
+  return text + source.slice(cursor, caller.bodyClose);
+}
 
 function workletDirectives(source: string): Map<string, boolean> {
   const found = new Map<string, boolean>();
