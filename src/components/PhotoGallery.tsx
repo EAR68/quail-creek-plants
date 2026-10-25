@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type MutableRefObject, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   Modal,
@@ -12,13 +12,64 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { runOnJS, useSharedValue } from "react-native-reanimated";
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+  ScrollView as GestureScrollView,
+  type GestureType,
+} from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { OFFLINE_TEXT_BREAK } from "@/components/mapFallback";
-import { acceptPhotoIndex, photoIndexFromScroll } from "@/components/photoPager";
+import {
+  acceptPhotoIndex,
+  photoIndexFromScroll,
+  VIEWER_CAPTION_DRAG_FALLBACK_MS,
+  viewerCaptionIndex,
+  viewerSettledIndex,
+} from "@/components/photoPager";
 import { readFontScale } from "@/components/fontScale";
+import {
+  PHOTO_DOUBLE_TAP_MAX_DELAY,
+  PHOTO_DOUBLE_TAP_MAX_DISTANCE,
+  PHOTO_FITTED_STYLE,
+  PHOTO_GESTURE_DEBUG,
+  PHOTO_PAN_ACTIVE_OFFSET,
+  PHOTO_ZOOM_MAX,
+  PHOTO_ZOOM_SPRING,
+  doubleTapPhotoZoom,
+  finalizePinchTrack,
+  focalFromCenter,
+  leftoverPanDecision,
+  panDeltaAfterLift,
+  panPhoto,
+  photoFitControlsEnabled,
+  pinchGestureBegin,
+  pinchGestureStart,
+  pinchGestureTouchesDown,
+  pinchGestureUpdate,
+  pinchPointerDecision,
+  type PinchTrack,
+  photoGestureDebugHistory,
+  photoGestureDebugLine,
+  photoPagingLocked,
+  photoStepMotion,
+  resetPhotoZoom,
+  settlePhotoZoom,
+  stepPhotoWhileZoomed,
+  swipeMayChangePhoto,
+  zoomByStep,
+  zoomLevelAnnouncement,
+  type PhotoZoom,
+} from "@/components/photoZoom";
 import {
   photoOpenLabel,
   shouldOpenPhotoOnRelease,
@@ -58,6 +109,8 @@ export function PhotoGallery({
   const indexRef = useRef(0);
   const lockedIndex = useRef<number | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerEpoch, setViewerEpoch] = useState(0);
+  const viewerFailed = useRef(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const scrollX = useRef(0);
   const touchGeneration = useRef(0);
@@ -147,7 +200,24 @@ export function PhotoGallery({
     if (next !== indexRef.current) rememberIndex(next);
   }
 
+  function closeViewer() {
+    setViewerOpen(false);
+    scroller.current?.scrollTo({
+      x: frameWidth.current * indexRef.current,
+      animated: false,
+    });
+  }
+
+  function recoverViewer() {
+    viewerFailed.current = true;
+    closeViewer();
+  }
+
   function showViewer(itemIndex: number) {
+    if (viewerFailed.current) {
+      viewerFailed.current = false;
+      setViewerEpoch((epoch) => epoch + 1);
+    }
     const next = Math.min(photos.length - 1, Math.max(0, itemIndex));
     lockedIndex.current = next;
     rememberIndex(next);
@@ -256,21 +326,17 @@ export function PhotoGallery({
           accessibilityLabel={`View full size photo of ${plantName}`}
         />
       </View>
-      <FullSizeViewer
-        plantName={plantName}
-        visible={viewerOpen}
-        photos={photos}
-        index={index}
-        reduceMotion={reduceMotion}
-        onIndexChange={onViewerIndex}
-        onClose={() => {
-          setViewerOpen(false);
-          scroller.current?.scrollTo({
-            x: frameWidth.current * indexRef.current,
-            animated: false,
-          });
-        }}
-      />
+      <ViewerErrorBoundary key={viewerEpoch} debug={PHOTO_GESTURE_DEBUG} open={viewerOpen} onClose={recoverViewer}>
+        <FullSizeViewer
+          plantName={plantName}
+          visible={viewerOpen}
+          photos={photos}
+          index={index}
+          reduceMotion={reduceMotion}
+          onIndexChange={onViewerIndex}
+          onClose={closeViewer}
+        />
+      </ViewerErrorBoundary>
     </View>
   );
 }
@@ -306,6 +372,68 @@ function PagerButton({
   );
 }
 
+/** A render error in the full-size viewer stays on screen when gesture debug is on. */
+class ViewerErrorBoundary extends Component<
+  { children: ReactNode; debug: boolean; open: boolean; onClose: () => void },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    if (this.props.debug) console.log(error.stack ?? error.message);
+    else this.props.onClose();
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    if (!this.props.debug) return null;
+    return (
+      <Modal visible={this.props.open} animationType="none" onRequestClose={this.props.onClose}>
+        <View style={styles.viewer}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close full size photo"
+            onPress={this.props.onClose}
+            style={styles.close}
+          >
+            <AppText kind="button">✕ Close</AppText>
+          </Pressable>
+          <View pointerEvents="none" style={styles.gestureDebug}>
+            <AppText kind="button" color={theme.colors.onColor}>
+              {this.state.error.message}
+            </AppText>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
+}
+
+let publishGestureDebug: (line: string) => void = () => {};
+
+function PhotoGestureDebugOverlay() {
+  const [text, setText] = useState("gesture log");
+  useEffect(() => {
+    publishGestureDebug = (line: string) => {
+      setText((current) => photoGestureDebugHistory(current, line));
+    };
+    return () => {
+      publishGestureDebug = () => {};
+    };
+  }, []);
+  return (
+    <View pointerEvents="none" style={styles.gestureDebug}>
+      <AppText kind="button" color={theme.colors.onColor} style={styles.gestureDebugText}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
 function FullSizeViewer({
   plantName,
   visible,
@@ -324,24 +452,178 @@ function FullSizeViewer({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const systemReducedMotion = useReducedMotion();
+  const calmMotion = reduceMotion || systemReducedMotion === true;
+  const scroller = useRef<ComponentRef<typeof GestureScrollView>>(null);
   const drag = useRef({ x: 0, scroll: 0 });
   const [scale, setScale] = useState(1);
+  const [pinching, setPinching] = useState(false);
   const scaleRef = useRef(1);
-  const scaleShared = useSharedValue(1);
-  const pinchStart = useSharedValue(1);
+  const zoomTarget = useRef(resetPhotoZoom());
+  const scaleSv = useSharedValue(1);
+  const txSv = useSharedValue(0);
+  const tySv = useSharedValue(0);
+  const originScale = useSharedValue(1);
+  const originTx = useSharedValue(0);
+  const originTy = useSharedValue(0);
+  const originFocalX = useSharedValue(0);
+  const originFocalY = useSharedValue(0);
+  const savedScale = useSharedValue(1);
+  const savedTx = useSharedValue(0);
+  const savedTy = useSharedValue(0);
+  const panBaseX = useSharedValue(0);
+  const panBaseY = useSharedValue(0);
+  const lastPointers = useSharedValue(0);
+  const panPointers = useSharedValue(0);
+  const pinchLive = useSharedValue(false);
+  const pinchAnchored = useSharedValue(false);
+  const originEventScale = useSharedValue(1);
+  const panAnchorX = useSharedValue(0);
+  const panAnchorY = useSharedValue(0);
+  const panAdopt = useSharedValue(false);
+  const doubleTapRef = useRef<GestureType | null>(null);
+  const panRef = useRef<GestureType | null>(null);
+  const viewerSettleGeneration = useRef(0);
+  const viewerSettleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const frameW = useSharedValue(320);
+  const frameH = useSharedValue(420);
+  const pagingLocked = useSharedValue(false);
   const [frame, setFrame] = useState({ width: 320, height: 420 });
   const frameWidth = useRef(320);
   const indexRef = useRef(index);
-  useEffect(() => {
-    indexRef.current = index;
-  }, [index]);
+  const stepScroll = useRef<{ index: number; animated: boolean } | null>(null);
+  const buttonPage = useRef<number | null>(null);
+  const [seenIndex, setSeenIndex] = useState(index);
+  if (index !== seenIndex) {
+    setSeenIndex(index);
+    setScale(1);
+    setPinching(false);
+  }
 
-  function applyScale(next: number) {
-    const clamped = Math.min(4, Math.max(1, next));
-    scaleShared.value = clamped;
-    scaleRef.current = clamped;
-    setScale(clamped);
+  function syncScale(next: number) {
+    scaleRef.current = next;
+    pagingLocked.value = photoPagingLocked(next);
+    setScale(next);
+  }
+
+  function assignZoom(next: { scale: number; translateX: number; translateY: number }, animated: boolean) {
+    zoomTarget.current = next;
+    if (animated && !calmMotion) {
+      scaleSv.value = withSpring(next.scale, PHOTO_ZOOM_SPRING);
+      txSv.value = withSpring(next.translateX, PHOTO_ZOOM_SPRING);
+      tySv.value = withSpring(next.translateY, PHOTO_ZOOM_SPRING);
+    } else {
+      scaleSv.value = next.scale;
+      txSv.value = next.translateX;
+      tySv.value = next.translateY;
+    }
+    savedScale.value = next.scale;
+    savedTx.value = next.translateX;
+    savedTy.value = next.translateY;
+    syncScale(next.scale);
+  }
+
+  function announceZoom(nextScale: number) {
+    AccessibilityInfo.announceForAccessibility(zoomLevelAnnouncement(nextScale));
+  }
+
+  function traceGesture(
+    gesture: string,
+    state: string,
+    pointers: number,
+    focalX: number,
+    focalY: number,
+    nextScale: number,
+    translateX: number,
+    translateY: number,
+    frozen: boolean,
+    baseScale?: number,
+    baseTranslateX?: number,
+    baseTranslateY?: number,
+    appliedX?: number,
+    appliedY?: number,
+    renderedScale?: number,
+    renderedX?: number,
+    renderedY?: number,
+  ) {
+    if (!PHOTO_GESTURE_DEBUG) return;
+    const line = photoGestureDebugLine({
+      gesture,
+      state,
+      pointers,
+      focalX,
+      focalY,
+      scale: nextScale,
+      translateX,
+      translateY,
+      frozen,
+      baseScale,
+      baseTranslateX,
+      baseTranslateY,
+      appliedX,
+      appliedY,
+      renderedScale,
+      renderedX,
+      renderedY,
+    });
+    console.log(line);
+    publishGestureDebug(line);
+  }
+
+  function tracePan(
+    state: string,
+    pointers: number,
+    baseScale: number,
+    baseX: number,
+    baseY: number,
+    appliedX: number,
+    appliedY: number,
+    renderedScale: number,
+    renderedX: number,
+    renderedY: number,
+  ) {
+    traceGesture(
+      "pan",
+      state,
+      pointers,
+      0,
+      0,
+      baseScale,
+      baseX,
+      baseY,
+      false,
+      baseScale,
+      baseX,
+      baseY,
+      appliedX,
+      appliedY,
+      renderedScale,
+      renderedX,
+      renderedY,
+    );
+  }
+
+  function finishZoom(next: PhotoZoom) {
+    setPinching(false);
+    assignZoom(next, true);
+  }
+
+  function finishPinch(live: PhotoZoom) {
+    setPinching(false);
+    const settled = settlePhotoZoom(live, { width: frame.width, height: frame.height }, calmMotion);
+    assignZoom(settled.zoom, settled.animated);
+  }
+
+  function zoomBy(delta: number) {
+    const next = zoomByStep(zoomTarget.current, delta, { width: frameW.value, height: frameH.value });
+    assignZoom(next, true);
+    announceZoom(next.scale);
+  }
+
+  function fitZoom() {
+    const next = resetPhotoZoom();
+    assignZoom(next, true);
+    announceZoom(next.scale);
   }
 
   function align(next: number, animated: boolean) {
@@ -353,36 +635,389 @@ function FullSizeViewer({
     return typeof node?.scrollLeft === "number" ? node.scrollLeft : frameWidth.current * indexRef.current;
   }
 
+  function cancelViewerDrag() {
+    viewerSettleGeneration.current += 1;
+    if (viewerSettleTimer.current) {
+      clearTimeout(viewerSettleTimer.current);
+      viewerSettleTimer.current = null;
+    }
+  }
+
+  function adoptViewerPage(targetIndex: number) {
+    const next = Math.min(photos.length - 1, Math.max(0, targetIndex));
+    if (next === indexRef.current) return;
+    indexRef.current = next;
+    onIndexChange(next);
+  }
+
+  function settleViewerOffset(offset: number) {
+    const settled = viewerSettledIndex(indexRef.current, offset, frameWidth.current, photos.length, buttonPage.current);
+    if (settled.index === indexRef.current) {
+      buttonPage.current = settled.buttonTarget;
+      return;
+    }
+    buttonPage.current = settled.buttonTarget;
+    if (!settled.publish) return;
+    if (calmMotion) align(settled.index, viewerScrollAnimated(true));
+    adoptViewerPage(settled.index);
+  }
+
   function pageTo(next: number) {
-    if (!viewerCanPage(scaleRef.current)) return;
-    const clamped = Math.min(photos.length - 1, Math.max(0, next));
-    onIndexChange(clamped);
-    align(clamped, viewerScrollAnimated(reduceMotion));
+    const step = next < indexRef.current ? -1 : 1;
+    const moved = stepPhotoWhileZoomed(indexRef.current, photos.length, step);
+    if (!moved || moved.index !== next) return;
+    cancelViewerDrag();
+    const motion = photoStepMotion(calmMotion);
+    assignZoom(moved.zoom, motion.zoomAnimated);
+    buttonPage.current = moved.index;
+    stepScroll.current = { index: moved.index, animated: motion.scrollAnimated };
+    adoptViewerPage(moved.index);
+    align(moved.index, motion.scrollAnimated);
+  }
+
+  function onViewerDragEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (!swipeMayChangePhoto(scaleRef.current)) return;
+    const offset = event.nativeEvent.contentOffset.x;
+    const generation = viewerSettleGeneration.current + 1;
+    viewerSettleGeneration.current = generation;
+    if (viewerSettleTimer.current) clearTimeout(viewerSettleTimer.current);
+    viewerSettleTimer.current = setTimeout(() => {
+      if (viewerSettleGeneration.current !== generation) return;
+      viewerSettleTimer.current = null;
+      settleViewerOffset(offset);
+    }, VIEWER_CAPTION_DRAG_FALLBACK_MS);
+  }
+
+  function forgetViewerDrag() {
+    cancelViewerDrag();
   }
 
   function onViewerEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (!viewerCanPage(scaleRef.current)) return;
-    const next = photoIndexFromScroll(event.nativeEvent.contentOffset.x, frameWidth.current, photos.length);
-    if (reduceMotion) align(next, viewerScrollAnimated(true));
-    if (next !== indexRef.current) onIndexChange(next);
+    if (!swipeMayChangePhoto(scaleRef.current)) return;
+    cancelViewerDrag();
+    const next = viewerCaptionIndex(indexRef.current, event.nativeEvent.contentOffset.x, frameWidth.current, photos.length);
+    if (next === indexRef.current) {
+      if (buttonPage.current === next) buttonPage.current = null;
+      return;
+    }
+    settleViewerOffset(event.nativeEvent.contentOffset.x);
   }
 
-  const pinch = Gesture.Pinch()
-    .onBegin(() => {
-      pinchStart.value = scaleShared.value;
-    })
-    // eslint-disable-next-line react-hooks/refs -- gesture callback runs after render
-    .onUpdate((event) => {
-      const next = Math.min(4, Math.max(1, pinchStart.value * event.scale));
-      scaleShared.value = next;
-      runOnJS(applyScale)(next);
-    })
-    .onFinalize(() => {
-      pinchStart.value = scaleShared.value;
-    });
+  function readPinchTrack(): PinchTrack {
+    "worklet";
+    return {
+      originScale: originScale.value,
+      originTranslateX: originTx.value,
+      originTranslateY: originTy.value,
+      originFocalX: originFocalX.value,
+      originFocalY: originFocalY.value,
+      originEventScale: originEventScale.value,
+      savedScale: savedScale.value,
+      savedTranslateX: savedTx.value,
+      savedTranslateY: savedTy.value,
+      anchored: pinchAnchored.value,
+      lastPointers: lastPointers.value,
+    };
+  }
+
+  function writePinchTrack(track: PinchTrack) {
+    "worklet";
+    originScale.value = track.originScale;
+    originTx.value = track.originTranslateX;
+    originTy.value = track.originTranslateY;
+    originFocalX.value = track.originFocalX;
+    originFocalY.value = track.originFocalY;
+    originEventScale.value = track.originEventScale;
+    savedScale.value = track.savedScale;
+    savedTx.value = track.savedTranslateX;
+    savedTy.value = track.savedTranslateY;
+    pinchAnchored.value = track.anchored;
+    lastPointers.value = track.lastPointers;
+  }
+
+  const photoGesture = (() => {
+    const doubleTap = Gesture.Tap()
+      .numberOfTaps(2)
+      .maxDelay(PHOTO_DOUBLE_TAP_MAX_DELAY)
+      .maxDistance(PHOTO_DOUBLE_TAP_MAX_DISTANCE)
+      .shouldCancelWhenOutside(false)
+      .onTouchesDown((event, manager) => {
+        if (event.numberOfTouches > 1) manager.fail();
+      })
+      // The pager reads this ref after mount. withRef only stores it.
+      // eslint-disable-next-line react-hooks/refs
+      .withRef(doubleTapRef as MutableRefObject<GestureType | undefined>)
+      // eslint-disable-next-line react-hooks/refs -- double-tap runs on the UI thread, then finishZoom updates React.
+      .onEnd((event) => {
+        const tap = focalFromCenter(event.x, event.y, frameW.value, frameH.value);
+        const next = doubleTapPhotoZoom({
+          scale: savedScale.value,
+          translateX: savedTx.value,
+          translateY: savedTy.value,
+          tapX: tap.x,
+          tapY: tap.y,
+          frameWidth: frameW.value,
+          frameHeight: frameH.value,
+        });
+        if (PHOTO_GESTURE_DEBUG) {
+          runOnJS(traceGesture)("tap", "end", event.numberOfPointers, tap.x, tap.y, next.scale, next.translateX, next.translateY, false);
+        }
+        runOnJS(finishZoom)(next);
+      });
+
+    const pinch = Gesture.Pinch()
+      .manualActivation(true)
+      .requireExternalGestureToFail(doubleTap)
+      .onTouchesDown((event, manager) => {
+        if (pinchGestureTouchesDown(event.numberOfTouches, pinchLive.value)) manager.activate();
+      })
+      .onTouchesMove((event, manager) => {
+        if (pinchGestureTouchesDown(event.numberOfTouches, pinchLive.value)) manager.activate();
+      })
+      .onTouchesUp((event, manager) => {
+        // A lone pointer fails when it lifts. Failing it on the way down would drop
+        // the second finger, and an active pinch must keep its frozen sample.
+        if (pinchPointerDecision(event.numberOfTouches, pinchLive.value) === "fail") manager.fail();
+      })
+      .onBegin((event) => {
+        pinchGestureBegin(event.focalX, event.focalY, event.numberOfPointers);
+      })
+      .onStart((event) => {
+        writePinchTrack(
+          pinchGestureStart(
+            { scale: scaleSv.value, translateX: txSv.value, translateY: tySv.value },
+            event.focalX,
+            event.focalY,
+            event.numberOfPointers,
+            { width: frameW.value, height: frameH.value },
+          ),
+        );
+        pinchLive.value = true;
+        if (PHOTO_GESTURE_DEBUG) {
+          runOnJS(traceGesture)("pinch", "begin", event.numberOfPointers, event.focalX, event.focalY, savedScale.value, savedTx.value, savedTy.value, false);
+        }
+        runOnJS(setPinching)(true);
+      })
+      // Gesture worklets read shared values on the UI thread. The compiler sees that as a render-time ref read.
+      // eslint-disable-next-line react-hooks/refs
+      .onUpdate((event) => {
+        const focal = focalFromCenter(event.focalX, event.focalY, frameW.value, frameH.value);
+        const pointersChanged = event.numberOfPointers !== lastPointers.value;
+        const step = pinchGestureUpdate(
+          readPinchTrack(),
+          { pointers: event.numberOfPointers, eventScale: event.scale, focalX: focal.x, focalY: focal.y },
+          { width: frameW.value, height: frameH.value },
+        );
+        if (!step.writeTrack) {
+          lastPointers.value = event.numberOfPointers;
+          if (PHOTO_GESTURE_DEBUG && pointersChanged) {
+            runOnJS(traceGesture)("pinch", "pointer", event.numberOfPointers, focal.x, focal.y, step.zoom.scale, step.zoom.translateX, step.zoom.translateY, true);
+          }
+          return;
+        }
+        writePinchTrack(step.track);
+        if (!step.commit) return;
+        scaleSv.value = step.zoom.scale;
+        txSv.value = step.zoom.translateX;
+        tySv.value = step.zoom.translateY;
+        const locked = photoPagingLocked(step.zoom.scale);
+        if (locked !== pagingLocked.value) {
+          pagingLocked.value = locked;
+          runOnJS(syncScale)(step.zoom.scale);
+        }
+      })
+      // eslint-disable-next-line react-hooks/refs -- pinch end commits the last two-finger sample, not the lifted pointer.
+      .onFinalize(() => {
+        const wasPinch = pinchLive.value;
+        pinchLive.value = false;
+        if (!wasPinch) return;
+        const settled = finalizePinchTrack(readPinchTrack());
+        scaleSv.value = settled.scale;
+        txSv.value = settled.translateX;
+        tySv.value = settled.translateY;
+        savedScale.value = settled.scale;
+        savedTx.value = settled.translateX;
+        savedTy.value = settled.translateY;
+        if (PHOTO_GESTURE_DEBUG) {
+          runOnJS(traceGesture)("pinch", "end", lastPointers.value, 0, 0, settled.scale, settled.translateX, settled.translateY, false);
+        }
+        runOnJS(finishPinch)(settled);
+      });
+
+    const pan = Gesture.Pan()
+      .manualActivation(true)
+      .activeOffsetX([-PHOTO_PAN_ACTIVE_OFFSET, PHOTO_PAN_ACTIVE_OFFSET])
+      .activeOffsetY([-PHOTO_PAN_ACTIVE_OFFSET, PHOTO_PAN_ACTIVE_OFFSET])
+      .requireExternalGestureToFail(doubleTap)
+      // eslint-disable-next-line react-hooks/refs
+      .withRef(panRef as MutableRefObject<GestureType | undefined>)
+      .onTouchesDown((event) => {
+        const touch = event.allTouches?.[0] ?? event.changedTouches?.[0];
+        if (touch) {
+          panAnchorX.value = touch.x;
+          panAnchorY.value = touch.y;
+        }
+        panPointers.value = event.numberOfTouches;
+      })
+      .onTouchesMove((event, manager) => {
+        const touch = event.allTouches?.[0] ?? event.changedTouches?.[0];
+        const dx = touch ? touch.x - panAnchorX.value : 0;
+        const dy = touch ? touch.y - panAnchorY.value : 0;
+        const previous = panPointers.value;
+        const decision = leftoverPanDecision({
+          touches: event.numberOfTouches,
+          previousTouches: previous,
+          zoomed: photoPagingLocked(scaleSv.value),
+          drag: Math.sqrt(dx * dx + dy * dy),
+        });
+        panPointers.value = event.numberOfTouches;
+        if (decision === "activate") {
+          if (previous > 1) panAdopt.value = true;
+          manager.activate();
+          if (PHOTO_GESTURE_DEBUG) {
+            runOnJS(tracePan)(
+              "activate",
+              event.numberOfTouches,
+              savedScale.value,
+              savedTx.value,
+              savedTy.value,
+              0,
+              0,
+              scaleSv.value,
+              txSv.value,
+              tySv.value,
+            );
+          }
+        }
+      })
+      .onTouchesUp((event, manager) => {
+        const previous = panPointers.value;
+        const decision = leftoverPanDecision({
+          touches: event.numberOfTouches,
+          previousTouches: previous,
+          zoomed: photoPagingLocked(scaleSv.value),
+          drag: 0,
+        });
+        panPointers.value = event.numberOfTouches;
+        if (decision === "activate") {
+          if (previous > 1) panAdopt.value = true;
+          manager.activate();
+          if (PHOTO_GESTURE_DEBUG) {
+            runOnJS(tracePan)(
+              "activate",
+              event.numberOfTouches,
+              savedScale.value,
+              savedTx.value,
+              savedTy.value,
+              0,
+              0,
+              scaleSv.value,
+              txSv.value,
+              tySv.value,
+            );
+          }
+        }
+      })
+      .onStart((event) => {
+        originTx.value = savedTx.value;
+        originTy.value = savedTy.value;
+        panBaseX.value = Number.NaN;
+        panBaseY.value = Number.NaN;
+        panAdopt.value = true;
+        if (PHOTO_GESTURE_DEBUG) {
+          runOnJS(tracePan)(
+            "rebase",
+            event.numberOfPointers,
+            savedScale.value,
+            originTx.value,
+            originTy.value,
+            0,
+            0,
+            scaleSv.value,
+            txSv.value,
+            tySv.value,
+          );
+        }
+      })
+      .onUpdate((event) => {
+        if (event.numberOfPointers !== 1) return;
+        if (panAdopt.value || Number.isNaN(panBaseX.value)) {
+          panAdopt.value = false;
+          originTx.value = savedTx.value;
+          originTy.value = savedTy.value;
+          panBaseX.value = event.translationX;
+          panBaseY.value = event.translationY;
+        }
+        const delta = panDeltaAfterLift(event.translationX, event.translationY, panBaseX.value, panBaseY.value);
+        const next = panPhoto({
+          startTranslateX: originTx.value,
+          startTranslateY: originTy.value,
+          translationX: delta.translationX,
+          translationY: delta.translationY,
+          scale: savedScale.value,
+          frameWidth: frameW.value,
+          frameHeight: frameH.value,
+        });
+        // Pan moves the photo. The scale on screen stays the frozen pinch scale.
+        savedTx.value = next.translateX;
+        savedTy.value = next.translateY;
+        txSv.value = next.translateX;
+        tySv.value = next.translateY;
+        if (PHOTO_GESTURE_DEBUG) {
+          runOnJS(tracePan)(
+            "move",
+            event.numberOfPointers,
+            savedScale.value,
+            originTx.value,
+            originTy.value,
+            delta.translationX,
+            delta.translationY,
+            scaleSv.value,
+            txSv.value,
+            tySv.value,
+          );
+        }
+      });
+
+    const singleTap = Gesture.Tap().numberOfTaps(1).maxDuration(250);
+    const taps = Gesture.Exclusive(doubleTap, singleTap);
+    return Gesture.Simultaneous(pinch, pan, taps);
+  })();
+
+  useEffect(() => {
+    return () => {
+      if (viewerSettleTimer.current) clearTimeout(viewerSettleTimer.current);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    indexRef.current = index;
+    const identity = resetPhotoZoom();
+    zoomTarget.current = identity;
+    scaleRef.current = identity.scale;
+    scaleSv.value = identity.scale;
+    txSv.value = identity.translateX;
+    tySv.value = identity.translateY;
+    pagingLocked.value = photoPagingLocked(identity.scale);
+    savedScale.value = identity.scale;
+    savedTx.value = identity.translateX;
+    savedTy.value = identity.translateY;
+    pinchLive.value = false;
+    pinchAnchored.value = false;
+    originEventScale.value = 1;
+    panAdopt.value = false;
+    const pending = stepScroll.current;
+    if (!pending || pending.index !== index) return;
+    stepScroll.current = null;
+    scroller.current?.scrollTo({ x: frameWidth.current * index, animated: pending.animated });
+  }, [index, indexRef, originEventScale, pagingLocked, panAdopt, pinchAnchored, pinchLive, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
+
+  const zoomStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: txSv.value }, { translateY: tySv.value }, { scale: scaleSv.value }],
+  }));
 
   function close() {
-    applyScale(1);
+    assignZoom(resetPhotoZoom(), false);
     onClose();
   }
 
@@ -406,6 +1041,8 @@ function FullSizeViewer({
             const nextWidth = Math.max(1, event.nativeEvent.layout.width);
             const nextHeight = Math.max(1, event.nativeEvent.layout.height);
             frameWidth.current = nextWidth;
+            frameW.value = nextWidth;
+            frameH.value = nextHeight;
             setFrame({ width: nextWidth, height: nextHeight });
             scroller.current?.scrollTo({
               x: nextWidth * indexRef.current,
@@ -413,64 +1050,51 @@ function FullSizeViewer({
             });
           }}
         >
-          <ScrollView
+          <GestureDetector gesture={photoGesture}>
+          <GestureScrollView
             ref={scroller}
+            // The pager's native handler runs with the double tap. Waiting for it
+            // held every one-finger swipe until the tap timed out.
+            simultaneousHandlers={[doubleTapRef, panRef]}
+            disallowInterruption={false}
             horizontal
-            pagingEnabled={!reduceMotion && paging}
-            scrollEnabled={paging}
+            pagingEnabled={!calmMotion && paging}
+            scrollEnabled={paging && !pinching}
             showsHorizontalScrollIndicator={false}
+              onMomentumScrollBegin={forgetViewerDrag}
               onMomentumScrollEnd={onViewerEnd}
-              onScrollEndDrag={onViewerEnd}
+              onScrollEndDrag={onViewerDragEnd}
               onTouchStart={(event) => {
                 drag.current = { x: touchPoint(event.nativeEvent).x, scroll: scrollLeft() };
               }}
               onTouchEnd={(event) => {
-                if (!viewerCanPage(scaleRef.current)) return;
+                if (!swipeMayChangePhoto(scaleRef.current)) return;
                 const dx = touchPoint(event.nativeEvent).x - drag.current.x;
-                const settled = photoIndexFromScroll(scrollLeft(), frameWidth.current, photos.length);
-                if (Math.abs(dx) >= 40 && settled === indexRef.current) {
-                  pageTo(indexRef.current + (dx < 0 ? 1 : -1));
-                  return;
-                }
-                if (settled !== indexRef.current) {
-                  onIndexChange(settled);
-                  align(settled, viewerScrollAnimated(reduceMotion));
-                }
+                const stayed = viewerCaptionIndex(indexRef.current, scrollLeft(), frameWidth.current, photos.length) === indexRef.current;
+                if (Math.abs(dx) >= 40 && stayed) pageTo(indexRef.current + (dx < 0 ? 1 : -1));
               }}
               scrollEventThrottle={32}
             style={styles.viewerPager}
             tabIndex={paging ? 0 : undefined}
           >
-            {photos.map((item) => (
-              <View key={item.file} style={{ width: frame.width, height: frame.height, overflow: "hidden" }}>
-                {paging ? (
-                  <PlantImage
-                    file={item.file}
-                    remoteUri={item.remoteUri}
-                    label={photoAccessLabel(item)}
-                    height={frame.height}
-                    width={frame.width}
-                  />
-                ) : (
-                  <ScrollView
-                    contentContainerStyle={styles.zoomContent}
-                    scrollEnabled
-                    maximumZoomScale={1}
-                    tabIndex={0}
-                  >
-                    <View style={{ width: frame.width * scale, height: frame.height * scale }}>
-                      <PlantImage
-                        file={item.file}
-                        remoteUri={item.remoteUri}
-                        label={photoAccessLabel(item)}
-                        height={frame.height * scale}
-                      />
-                    </View>
-                  </ScrollView>
-                )}
-              </View>
+            {photos.map((item, itemIndex) => (
+              <Animated.View
+                key={item.file}
+                style={[{ width: frame.width, height: frame.height, overflow: "hidden" }, itemIndex === index ? zoomStyle : PHOTO_FITTED_STYLE]}
+                tabIndex={paging ? undefined : 0}
+              >
+                <PlantImage
+                  file={item.file}
+                  remoteUri={item.remoteUri}
+                  label={photoAccessLabel(item)}
+                  height={frame.height}
+                  width={frame.width}
+                />
+              </Animated.View>
             ))}
-          </ScrollView>
+          </GestureScrollView>
+          </GestureDetector>
+          {PHOTO_GESTURE_DEBUG ? <PhotoGestureDebugOverlay /> : null}
         </View>
   );
 
@@ -501,25 +1125,25 @@ function FullSizeViewer({
             <AppText kind="button">✕ Close</AppText>
           </Pressable>
         </View>
-        {paging ? pager : <GestureDetector gesture={pinch}>{pager}</GestureDetector>}
+        {pager}
         <View style={zoomLayout === "row" ? styles.viewerControls : styles.viewerControlsStack}>
           {zoomLayout === "pair" ? (
             <View style={styles.zoomPair}>
-              <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
-              <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+              <ZoomButton label="Zoom in" disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
+              <ZoomButton label="Zoom out" disabled={!photoFitControlsEnabled(scale)} onPress={() => zoomBy(-0.5)} />
             </View>
           ) : zoomLayout === "row" ? (
             <>
-              <ZoomButton label="Zoom in" disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
-              <ZoomButton label="Zoom out" disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+              <ZoomButton label="Zoom in" disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
+              <ZoomButton label="Zoom out" disabled={!photoFitControlsEnabled(scale)} onPress={() => zoomBy(-0.5)} />
             </>
           ) : (
             <>
-              <ZoomButton label="Zoom in" fill={false} disabled={scale >= 4} onPress={() => applyScale(scale + 0.5)} />
-              <ZoomButton label="Zoom out" fill={false} disabled={scale <= 1.05} onPress={() => applyScale(scale - 0.5)} />
+              <ZoomButton label="Zoom in" fill={false} disabled={scale >= PHOTO_ZOOM_MAX} onPress={() => zoomBy(0.5)} />
+              <ZoomButton label="Zoom out" fill={false} disabled={!photoFitControlsEnabled(scale)} onPress={() => zoomBy(-0.5)} />
             </>
           )}
-          <ZoomButton label="Fit" fill={zoomLayout === "row"} disabled={scale <= 1.05} onPress={() => applyScale(1)} />
+          <ZoomButton label="Fit" fill={zoomLayout === "row"} disabled={!photoFitControlsEnabled(scale)} onPress={fitZoom} />
         </View>
         <View
           style={[
@@ -534,12 +1158,12 @@ function FullSizeViewer({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Previous photo"
-                accessibilityState={{ disabled: index === 0 || !paging }}
-                disabled={index === 0 || !paging}
+                accessibilityState={{ disabled: index === 0 }}
+                disabled={index === 0}
                 onPress={() => pageTo(indexRef.current - 1)}
                 style={styles.viewerStep}
               >
-                <AppText kind="button" color={index === 0 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Previous</AppText>
+                <AppText kind="button" color={index === 0 ? theme.colors.sandDeep : theme.colors.onColor}>Previous</AppText>
               </Pressable>
             ) : null}
             {barLayout.counterAbove ? null : counter}
@@ -547,12 +1171,12 @@ function FullSizeViewer({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Next photo"
-                accessibilityState={{ disabled: index >= photos.length - 1 || !paging }}
-                disabled={index >= photos.length - 1 || !paging}
+                accessibilityState={{ disabled: index >= photos.length - 1 }}
+                disabled={index >= photos.length - 1}
                 onPress={() => pageTo(indexRef.current + 1)}
                 style={styles.viewerStep}
               >
-                <AppText kind="button" color={index >= photos.length - 1 || !paging ? theme.colors.sandDeep : theme.colors.onColor}>Next</AppText>
+                <AppText kind="button" color={index >= photos.length - 1 ? theme.colors.sandDeep : theme.colors.onColor}>Next</AppText>
               </Pressable>
             ) : null}
           </View>
@@ -661,10 +1285,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: theme.colors.sandDeep,
   },
-  zoomContent: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
   viewerControls: {
     flexDirection: "row",
     gap: theme.space.sm,
@@ -684,6 +1304,20 @@ const styles = StyleSheet.create({
   },
   viewerPager: {
     flex: 1,
+  },
+  gestureDebug: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    right: 8,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: theme.colors.ink,
+  },
+  gestureDebugText: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   viewerBar: {
     flexDirection: "row",

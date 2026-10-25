@@ -70,6 +70,7 @@ export function viewerScrollAnimated(reduceMotion: boolean): boolean {
 
 /** Paging stays off while the photo is pinched or zoomed in. */
 export function viewerCanPage(scale: number): boolean {
+  "worklet";
   return scale <= 1.05;
 }
 
