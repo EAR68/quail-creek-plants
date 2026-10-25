@@ -7,6 +7,8 @@ import {
   PHOTO_TAP_SLOP_DP,
   photoOpenLabel,
   shouldOpenPhotoOnRelease,
+  photoPagerLabel,
+  photoPagerLayout,
   viewerAnnouncement,
   viewerBarLayout,
   viewerCanPage,
@@ -49,12 +51,20 @@ describe("inline photo tap", () => {
     expect(gallery).not.toContain("focusable");
     expect(gallery).toContain("accessibilityLabel={`Full size photo of ${plantName}`}");
     expect(gallery).toContain("tabIndex={paging ? 0 : undefined}");
-    expect(gallery).toContain("tabIndex={0}");
+    expect(gallery).toContain("tabIndex={paging ? undefined : 0}");
   });
 });
 
 describe("full-size photo paging", () => {
   it("pages one photo at a time and keeps the controls when there is more than one", () => {
+    expect(photoPagerLabel(0, 3)).toBe("Photo 1 of 3");
+    expect(photoPagerLayout(1).counterAbove).toBe(false);
+    expect(photoPagerLayout(1.49).counterAbove).toBe(false);
+    expect(photoPagerLayout(1.5).counterAbove).toBe(true);
+    expect(photoPagerLayout(2).counterAbove).toBe(true);
+    expect(gallery).toContain("photoPagerLabel");
+    expect(gallery).toContain("photoPagerLayout");
+    expect(gallery).not.toContain("· {index + 1} of {photos.length} ·");
     expect(viewerCounterLabel(1, 3)).toBe("2 of 3");
     expect(viewerAnnouncement(2, 3)).toBe("Photo 3 of 3");
     expect(viewerShowsStepButtons(3)).toBe(true);

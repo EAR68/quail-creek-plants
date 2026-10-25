@@ -12,7 +12,8 @@ import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { PlantMap } from "@/components/PlantMap";
 import { PlantRow } from "@/components/PlantRow";
 import { calloutBody } from "@/components/calloutText";
-import { pinCardLayer } from "@/components/plantDetails";
+import { openPlantFromList, pinCardLayer } from "@/components/plantDetails";
+import { usePlantListReturn } from "@/components/usePlantListReturn";
 import { AppButton, AppText, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
 import { colocatedPins } from "@/data/colocatedPins";
@@ -64,6 +65,7 @@ export default function MapScreen() {
     setFixtureOn(true);
   }
   const yardPreview = __DEV__ && params.yard === "1" && Boolean(focusPlant);
+  const { scrollRef: listScrollRef, onListLayout, onRowLayout } = usePlantListReturn();
   const catalog = useCatalog();
   const plants = useMemo(() => {
     const list = catalog.plants;
@@ -310,6 +312,7 @@ export default function MapScreen() {
   }, [favorites.ids, filters, plants, savedOnly]);
 
   const rows = useMemo(() => sortByDistance(filtered, location), [filtered, location]);
+  const order = useMemo(() => rows.map(({ plant }) => plant.id), [rows]);
   const pins = useMemo<MapPinInput[]>(() => {
     const drawn = filtered.flatMap((plant) =>
       plant.locations.map((spot, index) => ({
@@ -628,6 +631,7 @@ export default function MapScreen() {
             </Pressable>
           </View>
           <ScrollView
+            ref={listScrollRef}
             refreshControl={catalogRefresh}
             style={styles.listScroll}
             contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}
@@ -635,7 +639,17 @@ export default function MapScreen() {
             {rows.length === 0 ? (
               <AppText>No plants match.</AppText>
             ) : (
-              rows.map(({ plant, meters }) => <PlantRow key={plant.id} plant={plant} meters={meters} />)
+              <View onLayout={onListLayout} style={styles.listGap}>
+                {rows.map(({ plant, meters }) => (
+                  <PlantRow
+                    key={plant.id}
+                    plant={plant}
+                    meters={meters}
+                    onLayout={onRowLayout(plant.id)}
+                    onOpen={() => openPlantFromList(plant.id, order, "map")}
+                  />
+                ))}
+              </View>
             )}
           </ScrollView>
         </View>
@@ -930,7 +944,7 @@ export default function MapScreen() {
             {showYard ? null : (
               <View style={styles.sheetButtons}>
                 <View style={styles.grow}>
-                  <PlantDetailsButton id={selected.id} name={selected.commonName} />
+                  <PlantDetailsButton id={selected.id} name={selected.commonName} ids={order} />
                 </View>
                 <FavoriteButton
                   saved={favorites.isSaved(selected.id)}
@@ -955,7 +969,7 @@ export default function MapScreen() {
               }}
             >
               <View style={styles.grow}>
-                <PlantDetailsButton id={selected.id} name={selected.commonName} />
+                <PlantDetailsButton id={selected.id} name={selected.commonName} ids={order} />
               </View>
               <FavoriteButton
                 saved={favorites.isSaved(selected.id)}
@@ -1106,6 +1120,9 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: theme.space.md,
+    gap: theme.space.sm,
+  },
+  listGap: {
     gap: theme.space.sm,
   },
   sheet: {
