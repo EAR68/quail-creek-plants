@@ -834,7 +834,7 @@ function FullSizeViewer({
       // eslint-disable-next-line react-hooks/refs
       .withRef(panRef as MutableRefObject<GestureType | undefined>)
       .onTouchesDown((event) => {
-        const touch = event.allTouches[0];
+        const touch = event.allTouches?.[0] ?? event.changedTouches?.[0];
         if (touch) {
           panAnchorX.value = touch.x;
           panAnchorY.value = touch.y;
@@ -842,7 +842,7 @@ function FullSizeViewer({
         panPointers.value = event.numberOfTouches;
       })
       .onTouchesMove((event, manager) => {
-        const touch = event.allTouches[0];
+        const touch = event.allTouches?.[0] ?? event.changedTouches?.[0];
         const dx = touch ? touch.x - panAnchorX.value : 0;
         const dy = touch ? touch.y - panAnchorY.value : 0;
         const previous = panPointers.value;

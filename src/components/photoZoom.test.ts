@@ -680,6 +680,42 @@ describe("photo zoom math", () => {
     expect(pinch).not.toContain("seedPinchFromCurrent");
   });
 
+  it("keeps tracking when a finger returns after a zoom-out past half", () => {
+    const frame = { width: 400, height: 500 };
+    const started = { scale: 4, translateX: 10, translateY: -4 };
+    let track = pinchGestureStart(started, 0, 0, 2, frame);
+    const opened = pinchGestureUpdate(track, { pointers: 2, eventScale: 1, focalX: 0, focalY: 0 }, frame);
+    expect(opened.commit).toBe(true);
+    expect(opened.zoom.scale).toBeCloseTo(started.scale);
+    track = opened.track;
+
+    const zoomedOut = pinchGestureUpdate(track, { pointers: 2, eventScale: 0.4, focalX: 0, focalY: 0 }, frame);
+    expect(zoomedOut.commit).toBe(true);
+    expect(zoomedOut.zoom.scale).toBeCloseTo(started.scale * 0.4);
+    expect(zoomedOut.zoom.scale).toBeLessThan(started.scale * 0.5);
+    expect(0.4).toBeLessThan(PINCH_FIRST_SAMPLE_MIN);
+    track = zoomedOut.track;
+    const held = zoomedOut.zoom.scale;
+
+    // The gallery stores the lift as a pointer count. The pinch stays anchored.
+    const lifted = pinchGestureUpdate(track, { pointers: 1, eventScale: 0.4, focalX: 0, focalY: 0 }, frame);
+    expect(lifted.writeTrack).toBe(false);
+    expect(lifted.commit).toBe(false);
+    track = { ...track, lastPointers: lifted.track.lastPointers };
+    expect(track.anchored).toBe(true);
+    expect(track.lastPointers).toBe(1);
+
+    const returned = pinchGestureUpdate(track, { pointers: 2, eventScale: 0.35, focalX: 0, focalY: 0 }, frame);
+    expect(returned.commit).toBe(true);
+    expect(returned.zoom.scale).toBeCloseTo(held);
+    track = returned.track;
+
+    const continued = pinchGestureUpdate(track, { pointers: 2, eventScale: 0.25, focalX: 0, focalY: 0 }, frame);
+    expect(continued.commit).toBe(true);
+    expect(continued.zoom.scale).toBeCloseTo(held * (0.25 / 0.35));
+    expect(continued.zoom.scale).not.toBeCloseTo(started.scale * 0.25);
+  });
+
   it("rebases the pinch when a second finger comes back", () => {
     expect(shouldRebasePinch(1, 2)).toBe(true);
     expect(shouldRebasePinch(0, 2)).toBe(true);

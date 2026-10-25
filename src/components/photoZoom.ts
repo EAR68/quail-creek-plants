@@ -5,9 +5,10 @@ export const PHOTO_ZOOM_MIN = 1;
 
 /**
  * Android's pinch scale starts at 0 and the first positive sample can be a
- * tiny glitch, not the distance between the fingers. Anything below this on a
- * pinch that has not anchored yet is ignored. A real pinch-in still starts
- * near 1.
+ * tiny glitch, not the distance between the fingers. Anything below this on
+ * the first sample after onStart is ignored. A finger that returns mid-pinch
+ * still reports the cumulative scale from gesture start, so that re-anchor
+ * is not dropped. A real pinch-in still starts near 1.
  */
 export const PINCH_FIRST_SAMPLE_MIN = 0.5;
 
@@ -290,13 +291,16 @@ export function pinchTrackZoom(
   if (sample.pointers < 2 || !(sample.eventScale > 0)) {
     return { track: { ...track, lastPointers: sample.pointers }, zoom: held, commit: false };
   }
-  const starting = !track.anchored || shouldRebasePinch(track.lastPointers, sample.pointers);
-  // The first real sample only sets the baseline. A near-zero sample must not
+  const fresh = !track.anchored;
+  const rebasing = track.anchored && shouldRebasePinch(track.lastPointers, sample.pointers);
+  // The first sample only sets the baseline. A near-zero sample must not
   // become that baseline: the next reading is about 1 and the ratio would
-  // throw the fitted photo to the maximum zoom.
-  if (starting && !(sample.eventScale >= PINCH_FIRST_SAMPLE_MIN)) {
+  // throw the fitted photo to the maximum zoom. A re-anchor keeps the
+  // cumulative scale, which can already be below that floor.
+  if (fresh && !(sample.eventScale >= PINCH_FIRST_SAMPLE_MIN)) {
     return { track: { ...track, lastPointers: sample.pointers }, zoom: held, commit: false };
   }
+  const starting = fresh || rebasing;
   const originScale = starting ? held.scale : track.originScale;
   const originTranslateX = starting ? held.translateX : track.originTranslateX;
   const originTranslateY = starting ? held.translateY : track.originTranslateY;
