@@ -28,7 +28,7 @@ function bare(partial: Partial<PlantView> & Pick<PlantView, "id" | "commonName">
 }
 
 describe("fact card opens the plant it names", () => {
-  it("uses the shown fact when staging ids and the saved catalog differ and the fact rotates", () => {
+  it("does not substitute a saved plant when the fact id is missing or disagrees", () => {
     const date = new Date(2026, 9, 25, 8, 0);
     const staging = [
       bare({
@@ -62,20 +62,20 @@ describe("fact card opens the plant it names", () => {
     expect(rotated?.commonName).toBe("Lantana");
     expect(rotated?.plantId).toBe("uuid-lantana");
 
-    const opened = plantNamedOnCard(
-      { plantId: shown?.plantId ?? "", commonName: shown?.commonName ?? "" },
-      saved,
-    );
-    expect(opened?.id).toBe("tecoma-orange-jubilee");
-    expect(opened?.commonName).toBe("Orange Jubilee (Orange Bells)");
+    expect(
+      plantNamedOnCard(
+        { plantId: shown?.plantId ?? "", commonName: shown?.commonName ?? "" },
+        saved,
+      ),
+    ).toBeUndefined();
 
     const rotatedIdAgainstSaved = plantNamedOnCard(
       { plantId: "lantana", commonName: shown?.commonName ?? "" },
       saved,
     );
-    expect(rotatedIdAgainstSaved?.id).toBe("tecoma-orange-jubilee");
-    expect(rotatedIdAgainstSaved?.commonName).not.toBe("Lantana");
-    expect(plantNamedOnCard({ plantId: "missing", commonName: "Orange" }, saved)).toBeUndefined();
+    expect(rotatedIdAgainstSaved).toBeUndefined();
+    expect(plantNamedOnCard({ plantId: "missing", commonName: "Orange Jubilee (Orange Bells)" }, saved)).toBeUndefined();
+    expect(plantNamedOnCard({ plantId: "missing", commonName: "Lantana" }, saved)).toBeUndefined();
     expect(plantNamedOnCard({ plantId: "missing", commonName: "" }, saved)).toBeUndefined();
   });
 

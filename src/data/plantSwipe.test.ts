@@ -151,10 +151,10 @@ describe("plant to plant swipe", () => {
     expect(page).toContain("plantSessionForEntry");
     expect(page).toContain("plantFooterIsSticky");
     expect(readFileSync("src/components/plantDetails.ts", "utf8")).toContain("clearPlantSession");
-    expect(readFileSync("src/components/FactOfTheDay.tsx", "utf8")).toContain("openPlantDetails");
-    expect(readFileSync("src/app/(tabs)/index.tsx", "utf8")).toContain(
-      "openPlantDetails(shown.plantId, shown.commonName)",
-    );
+    expect(readFileSync("src/components/FactOfTheDay.tsx", "utf8")).toContain("onOpen(shown)");
+    expect(readFileSync("src/components/FactOfTheDay.tsx", "utf8")).not.toContain("openPlantDetails");
+    expect(readFileSync("src/app/(tabs)/index.tsx", "utf8")).toContain("openPlantDetails(target.id, target.commonName)");
+    expect(readFileSync("src/app/(tabs)/index.tsx", "utf8")).toContain("plantNamedOnCard");
     expect(detail).not.toContain("First plant in this list");
     expect(detail).not.toContain("edgeNote");
     const screen = readFileSync("src/components/Screen.tsx", "utf8");

@@ -123,4 +123,26 @@ describe("fact card tap", () => {
       renderer?.unmount();
     });
   });
+
+  it("hides See this plant when the fact's plant is not in the catalog", () => {
+    act(() => {
+      renderer = create(
+        createElement(FactOfTheDay, {
+          fact: jubilee,
+          onAnother: () => undefined,
+        }),
+      );
+    });
+    expect(textOf(renderer!)).not.toContain("See this plant");
+    expect(
+      renderer!.root.findAll(
+        (node) =>
+          String(node.type) === "Pressable" &&
+          String(node.props?.accessibilityLabel ?? "").startsWith("See this plant"),
+      ),
+    ).toHaveLength(0);
+    act(() => {
+      renderer?.unmount();
+    });
+  });
 });

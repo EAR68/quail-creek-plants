@@ -329,22 +329,21 @@ describe("plant page navigation", () => {
     expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail });
   });
 
-  it("shows the plant the fact card named when the saved catalog does not have the staging id", () => {
+  it("does not substitute another plant when the fact id is missing", () => {
     route.trail = "";
-    route.id = "uuid-jubilee";
+    route.id = "tecoma-orange-jubilee";
     route.name = "Orange Jubilee (Orange Bells)";
     plants.lantana = plant("lantana", "Lantana");
     plants["orange-bells"] = plant("orange-bells", "Orange Bells");
-    plants["tecoma-orange-jubilee"] = plant("tecoma-orange-jubilee", "Orange Jubilee (Orange Bells)");
     const page = renderPage();
     const lines = visibleText(page);
-    expect(lines).toContain("Orange Jubilee (Orange Bells)");
+    expect(lines).toContain("Plant not found");
     expect(lines).not.toContain("Lantana");
     expect(lines).not.toContain("Orange Bells");
-    expect(lines).not.toContain("Plant not found");
+    expect(lines).not.toContain("Orange Jubilee (Orange Bells)");
   });
 
-  it("shows the named plant when a rotated fact id points at Lantana", () => {
+  it("does not show Lantana when that id disagrees with the fact name", () => {
     route.trail = "";
     route.id = "lantana";
     route.name = "Orange Jubilee (Orange Bells)";
@@ -352,7 +351,8 @@ describe("plant page navigation", () => {
     plants["tecoma-orange-jubilee"] = plant("tecoma-orange-jubilee", "Orange Jubilee (Orange Bells)");
     const page = renderPage();
     const lines = visibleText(page);
-    expect(lines).toContain("Orange Jubilee (Orange Bells)");
+    expect(lines).toContain("Plant not found");
     expect(lines).not.toContain("Lantana");
+    expect(lines).not.toContain("Orange Jubilee (Orange Bells)");
   });
 });

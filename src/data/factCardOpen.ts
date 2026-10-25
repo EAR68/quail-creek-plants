@@ -1,18 +1,17 @@
 import type { PlantView } from "@/data/types";
 
 /**
- * The plant whose name is on the fact card.
- * A staging id that is missing from the saved catalog still resolves by that exact name.
- * An id left over from a rotated fact does not win when its name is different.
- * A shorter similar name, or the first saved plant, is not a match.
+ * The catalog plant for this fact.
+ * The id and the name on the card must be the same plant.
+ * A missing id is not filled in from the name, the first plant, or a similar name.
  */
 export function plantNamedOnCard(
   fact: { plantId: string; commonName: string },
   catalog: readonly PlantView[],
 ): PlantView | undefined {
+  const plant = catalog.find((item) => item.id === fact.plantId);
+  if (!plant) return undefined;
   const name = fact.commonName.trim();
-  const byId = catalog.find((plant) => plant.id === fact.plantId);
-  if (!name) return byId;
-  if (byId && byId.commonName.trim() === name) return byId;
-  return catalog.find((plant) => plant.commonName.trim() === name);
+  if (name && plant.commonName.trim() !== name) return undefined;
+  return plant;
 }

@@ -12,14 +12,25 @@ export function plantDetailsPath(id: string): Href {
   return `/plant/${encodeURIComponent(id)}`;
 }
 
+/**
+ * encodeURIComponent leaves "(" and ")" raw. Expo Router then treats the path
+ * segment as a route group and stores the route as "/plant", dropping the id.
+ */
+export function encodeRouteQuery(value: string): string {
+  return encodeURIComponent(value).replace(/\(/g, "%28").replace(/\)/g, "%29");
+}
+
+export function plantDetailsHref(id: string, commonName?: string): string {
+  const path = `/plant/${encodeURIComponent(id)}`;
+  const name = commonName?.trim();
+  if (!name) return path;
+  return `${path}?name=${encodeRouteQuery(name)}`;
+}
+
 export function openPlantDetails(id: string, commonName?: string): void {
   clearPlantSession();
   if (typeof __DEV__ !== "undefined" && __DEV__) console.warn("[map]", "more-details-press " + id);
-  if (commonName) {
-    router.push({ pathname: "/plant/[id]", params: { id, name: commonName } });
-    return;
-  }
-  router.push(plantDetailsPath(id));
+  router.push(plantDetailsHref(id, commonName) as Href);
 }
 
 /** Snapshot the list on screen, then open the plant. Later GPS sorts do not change this visit. */

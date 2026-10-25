@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { openPlantDetails } from "@/components/plantDetails";
 import { AppText } from "@/components/ui";
 import type { DailyFact } from "@/data/dailyFact";
 import { theme } from "@/theme/theme";
@@ -18,10 +17,10 @@ export function FactOfTheDay({
   const pressed = useRef<DailyFact | null>(null);
 
   function openShown() {
+    if (!onOpen) return;
     const shown = pressed.current ?? fact;
     pressed.current = null;
-    if (onOpen) onOpen(shown);
-    else openPlantDetails(shown.plantId, shown.commonName);
+    onOpen(shown);
   }
 
   return (
@@ -31,19 +30,21 @@ export function FactOfTheDay({
       <AppText>{fact.text}</AppText>
       <AppText style={styles.name}>{fact.commonName}</AppText>
       <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`See this plant, ${fact.commonName}`}
-          onPressIn={() => {
-            pressed.current = fact;
-          }}
-          onPress={openShown}
-          style={styles.primary}
-        >
-          <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
-            See this plant
-          </AppText>
-        </Pressable>
+        {onOpen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`See this plant, ${fact.commonName}`}
+            onPressIn={() => {
+              pressed.current = fact;
+            }}
+            onPress={openShown}
+            style={styles.primary}
+          >
+            <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
+              See this plant
+            </AppText>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Another fact"

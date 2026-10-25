@@ -9,6 +9,7 @@ import { PlantRow } from "@/components/PlantRow";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { openPlantDetails, openPlantFromList } from "@/components/plantDetails";
+import { plantNamedOnCard } from "@/data/factCardOpen";
 import { usePlantListReturn } from "@/components/usePlantListReturn";
 import { AppButton, AppText } from "@/components/ui";
 import { dailyFactEntries, factOfTheDay, nextFactOffset } from "@/data/dailyFact";
@@ -31,6 +32,7 @@ export default function NearMeScreen() {
     () => factOfTheDay(plants, new Date(), factOffset),
     [factOffset, plants],
   );
+  const factPlant = fact ? plantNamedOnCard(fact, plants) : undefined;
 
   const filtered = useMemo(() => applyFilters(plants, filters), [filters, plants]);
   const rows = useMemo(() => sortByDistance(filtered, listOrigin), [filtered, listOrigin]);
@@ -65,7 +67,15 @@ export default function NearMeScreen() {
         <FactOfTheDay
           fact={fact}
           onAnother={() => setFactOffset((current) => nextFactOffset(current, factCount))}
-          onOpen={(shown) => openPlantDetails(shown.plantId, shown.commonName)}
+          onOpen={
+            factPlant
+              ? (shown) => {
+                  const target = plantNamedOnCard(shown, plants);
+                  if (!target) return;
+                  openPlantDetails(target.id, target.commonName);
+                }
+              : undefined
+          }
         />
       ) : null}
       <Pressable
