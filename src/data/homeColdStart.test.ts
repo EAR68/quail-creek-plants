@@ -19,7 +19,7 @@ import type { PlantView } from "@/data/types";
 const cache = { latitude: 31.89250398980439, longitude: -110.94834117522015 };
 /** The first live fix, among the east-side plants. */
 const fix = { latitude: 31.893080150572725, longitude: -110.94339 };
-const date = new Date(2026, 9, 25, 8, 30);
+const date = new Date("2026-10-25T19:00:00.000Z");
 const FACT_PLANT_ID = "lantana";
 
 function spot(id: string, commonName: string, latitude: number, longitude: number): PlantView {

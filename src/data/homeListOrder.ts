@@ -128,6 +128,20 @@ function rowIds<T extends ListedPlant>(plants: readonly T[], origin: HomeListFix
   return sortByDistance(plants, origin).map((row) => row.plant.id);
 }
 
+/**
+ * After the first settled order, a later catalog keeps that order.
+ * Plants that were not on screen are added at the end, in the new order.
+ */
+export function stableRowOrder(previous: readonly string[] | null, next: readonly string[]): string[] {
+  if (!previous || previous.length === 0) return [...next];
+  const coming = new Set(next);
+  const kept = previous.filter((id) => coming.has(id));
+  if (kept.length === 0) return [...next];
+  const keptSet = new Set(kept);
+  const added = next.filter((id) => !keptSet.has(id));
+  return [...kept, ...added];
+}
+
 function sameIds(left: readonly string[] | null, right: readonly string[] | null): boolean {
   if (left === null || right === null) return left === right;
   return left.length === right.length && left.every((id, index) => id === right[index]);

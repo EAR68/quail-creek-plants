@@ -29,7 +29,7 @@ function bare(partial: Partial<PlantView> & Pick<PlantView, "id" | "commonName">
 
 describe("fact card opens the plant it names", () => {
   it("does not substitute a saved plant when the fact id is missing or disagrees", () => {
-    const date = new Date(2026, 9, 25, 8, 0);
+    const date = new Date("2026-10-25T19:00:00.000Z");
     const staging = [
       bare({
         id: "uuid-jubilee",
@@ -80,7 +80,7 @@ describe("fact card opens the plant it names", () => {
   });
 
   it("keeps today's bundled fact on Lantana, with Ocotillo as the next fact", () => {
-    const date = new Date(2026, 9, 25, 8, 0);
+    const date = new Date("2026-10-25T19:00:00.000Z");
     const shown = factOfTheDay(bundled, date, 0);
     const rotated = factOfTheDay(bundled, date, nextFactOffset(0, dailyFactEntries(bundled).length));
     expect(shown?.plantId).toBe("lantana");

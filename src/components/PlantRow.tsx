@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, StyleSheet, View, type LayoutChangeEvent, type TextStyle } from "react-native";
 
 import { PlantImage } from "@/components/PlantImage";
 import { AppText, FavoriteButton } from "@/components/ui";
@@ -58,7 +58,9 @@ export function PlantRow({
         ) : null}
       </View>
       <View style={styles.copy}>
-        <AppText kind="title3">{plant.commonName}</AppText>
+        <AppText kind="title3" android_hyphenationFrequency="none" style={styles.name}>
+          {plant.commonName}
+        </AppText>
         {scientific ? (
           <AppText kind="caption" color={theme.colors.inkMuted} style={styles.italic}>
             {scientific}
@@ -137,6 +139,9 @@ const styles = StyleSheet.create({
   copy: {
     flex: 1,
     gap: 2,
+  },
+  name: {
+    ...({ hyphens: "none" } as TextStyle),
   },
   italic: {
     fontStyle: "italic",

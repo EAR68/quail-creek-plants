@@ -43,11 +43,16 @@ export function firstSentence(summary: string | undefined): string | undefined {
   return sentence || undefined;
 }
 
-/** Local calendar day. The day's fact is chosen from this key, not from the catalog length. */
+/** America/Phoenix is UTC−7 all year. The fact day follows that clock, not the device zone. */
+export const FACT_TIME_ZONE = "America/Phoenix";
+const PHOENIX_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Calendar day in America/Phoenix. A UTC emulator still uses Quail Creek's day. */
 export function factDayKey(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+  const phoenix = new Date(date.getTime() - PHOENIX_OFFSET_MS);
+  const month = String(phoenix.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(phoenix.getUTCDate()).padStart(2, "0");
+  return `${phoenix.getUTCFullYear()}-${month}-${day}`;
 }
 
 /** Same local calendar day always picks the same fact. Offset walks to another one. */

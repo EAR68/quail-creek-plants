@@ -41,7 +41,7 @@ describe("bundled facts and See this plant", () => {
   });
 
   it("resolves every real fact to that plant and keeps its id in the route", () => {
-    const today = factOfTheDay(plants, new Date(2026, 9, 25));
+    const today = factOfTheDay(plants, new Date("2026-10-25T19:00:00.000Z"));
     expect(today?.plantId).toBe("lantana");
     expect(today?.commonName).toBe("Lantana");
     expect(today?.text).toMatch(/little berries/);

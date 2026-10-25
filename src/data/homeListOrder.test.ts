@@ -10,6 +10,7 @@ import {
   HOME_LIST_LOCATION_WAIT_MS,
   homeListFrames,
   homeListStripPhase,
+  stableRowOrder,
   type HomeListFrame,
 } from "@/data/homeListOrder";
 
@@ -143,6 +144,16 @@ describe("home list order", () => {
     ]);
   });
 
+  it("keeps a settled home order when a later catalog arrives", () => {
+    expect(stableRowOrder(["ocotillo", "lantana"], ["creosote-bush", "lantana", "ocotillo"])).toEqual([
+      "ocotillo",
+      "lantana",
+      "creosote-bush",
+    ]);
+    expect(stableRowOrder(null, ["lantana", "ocotillo"])).toEqual(["lantana", "ocotillo"]);
+    expect(stableRowOrder(["slipper-plant"], ["lantana", "ocotillo"])).toEqual(["lantana", "ocotillo"]);
+  });
+
   it("keeps the home list hidden until that single order is ready", () => {
     const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
     const hook = readFileSync("src/hooks/useOptionalLocation.ts", "utf8");
@@ -154,7 +165,8 @@ describe("home list order", () => {
     expect(home).toContain("useFocusEffect");
     expect(home).not.toContain("factOfTheDay(");
     expect(home).not.toContain("sortByDistance");
-    expect(home.indexOf("model.loading")).toBeLessThan(home.indexOf("model.rows.map"));
+    expect(home.indexOf("model.loading")).toBeLessThan(home.indexOf("shownIds.map"));
+    expect(home).toContain("stableRowOrder");
     const reader = hook.slice(hook.indexOf("async function readKnownThenCurrent"));
     const beforeFix = reader.slice(0, reader.indexOf("getCurrentPositionAsync"));
     expect(beforeFix).not.toContain("publish(");

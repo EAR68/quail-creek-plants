@@ -15,9 +15,12 @@ import {
   plantPhotoBucketPath,
   plantPhotoPublicUrl,
   readCatalogEnv,
+  stagingFailureLine,
   stagingTableUrl,
+  withRemotePhotos,
   type CatalogCache,
 } from "@/services/stagingCatalog";
+import catalog from "../../catalog/plants.json";
 
 const publishableKey = "publishable-test-key";
 
@@ -215,6 +218,89 @@ describe("staging catalog", () => {
     expect(adaptCatalog(result.records)[0]?.locations).toHaveLength(1);
   });
 
+  it("logs a staging failure without keys or secret URLs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const secret = "sb_secret_do_not_log";
+    try {
+      const result = await loadStagingCatalog({
+        staging: true,
+        anonKey: publishableKey,
+        online: true,
+        fetcher: fetchRoutes({
+          plants: new Error(`get ${STAGING_SUPABASE_URL}/rest/v1/plants?apikey=${secret} failed`),
+          photos: jsonResponse([]),
+          locations: jsonResponse([]),
+        }),
+        cache: memoryCache(null),
+        bundled,
+      });
+      expect(result.savedNote).toBe(true);
+      expect(result.origin).toBe("bundle");
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0]?.[0]);
+      expect(line).toContain("QC.StagingCatalog");
+      expect(line).toContain("timeout=false");
+      expect(line).toContain("Error:");
+      expect(line).not.toContain(secret);
+      expect(line).not.toContain("supabase.co");
+      expect(line).not.toContain(publishableKey);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps Desert Thorn-apple when a location says species_unconfirmed", async () => {
+    const result = await loadStagingCatalog({
+      staging: true,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: fetchRoutes({
+        plants: jsonResponse([
+          {
+            id: "sacred-datura",
+            common_name: "Desert Thorn-apple",
+            caution: "DANGER: All parts are poisonous.",
+            daily_facts: ["A desert fact."],
+          },
+        ]),
+        photos: jsonResponse([
+          {
+            id: "photo-1",
+            plant_id: "sacred-datura",
+            file: "sacred-datura_2_flower.jpg",
+            caption: "Desert Thorn-apple: a close look at the flowers",
+            sort_order: 0,
+          },
+        ]),
+        locations: jsonResponse([
+          {
+            id: "sacred-datura-1",
+            plant_id: "sacred-datura",
+            lat: "31.891514",
+            lon: "-110.957778",
+            status: "approved",
+            species_unconfirmed: false,
+          },
+          {
+            id: "lantana-1",
+            plant_id: "missing-plant",
+            lat: "31.1",
+            lon: "-110.1",
+            status: "approved",
+            species_unconfirmed: true,
+          },
+        ]),
+      }),
+      cache: memoryCache(null),
+      bundled,
+    });
+    expect(result.origin).toBe("remote");
+    const plants = adaptCatalog(result.records);
+    expect(plants.map((plant) => plant.id)).toEqual(["sacred-datura"]);
+    expect(plants[0]?.commonName).toBe("Desert Thorn-apple");
+    expect(plants[0]?.caution?.level).toBe("danger");
+  });
+
   it("keeps the cache when the fetch fails", async () => {
     const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
@@ -312,6 +398,27 @@ describe("staging catalog", () => {
     expect(result.savedNote).toBe(false);
     expect(result.origin).toBe("bundle");
     expect(adaptCatalog(result.records)[0]?.id).toBe("bundled-ocotillo");
+  });
+
+  it("requests the bundled sacred-datura photo by its id during a staging list", () => {
+    const datura = withRemotePhotos(adaptCatalog(catalog), true).find((plant) => plant.id === "sacred-datura");
+    expect(datura?.commonName).toBe("Desert Thorn-apple");
+    expect(datura?.photos[0]?.file).toBe("sacred-datura_2_flower.jpg");
+    expect(datura?.photos[0]?.remoteUri).toBe(
+      plantPhotoPublicUrl("sacred-datura", "sacred-datura_2_flower.jpg"),
+    );
+    expect(datura?.photos[0]?.remoteUri).not.toContain("thorn-apple");
+    const row = readFileSync(path.join(process.cwd(), "src/components/PlantRow.tsx"), "utf8");
+    expect(row).toContain("const photo = plant.photos[0]");
+    expect(row).toContain("remoteUri={photo.remoteUri}");
+  });
+
+  it("logs a timeout separately from a fetch error", () => {
+    const line = stagingFailureLine(true, new Error("Staging catalog was still loading."));
+    expect(line).toContain("QC.StagingCatalog");
+    expect(line).toContain("timeout=true");
+    expect(line).toContain("Error:");
+    expect(line).toContain("Staging catalog was still loading.");
   });
 
   it("falls back from a remote photo to a bundled file", () => {

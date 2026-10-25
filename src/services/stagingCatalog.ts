@@ -8,6 +8,7 @@ import type { PlantView } from "@/data/types";
 export const STAGING_SUPABASE_URL = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
 export const PLANT_PHOTO_BUCKET = "plant-photos";
 export const SAVED_PLANTS_NOTE = "Showing saved plants";
+export const STAGING_CATALOG_LOG_TAG = "QC.StagingCatalog";
 export const CATALOG_CACHE_KEY = "quail-creek.staging-catalog.v1";
 
 export const PLANT_COLUMNS = [
@@ -125,6 +126,24 @@ export function withRemotePhotos(plants: readonly PlantView[], staging: boolean)
   }));
 }
 
+/** One logcat line. Keys and URLs are removed so a release build can print it. */
+export function stagingFailureLine(timeout: boolean, error: unknown): string {
+  const name = error instanceof Error && error.name ? error.name : "Error";
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "Staging catalog failed.";
+  const message = raw
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .replace(/\b(?:bearer\s+)\S+/gi, "Bearer [secret]")
+    .replace(/\bapikey[=:\s]+\S+/gi, "apikey=[secret]")
+    .replace(new RegExp(`\\b(?:sb_${"secret"}|sbp_|eyJ)[A-Za-z0-9._-]*`, "gi"), "[secret]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return `${STAGING_CATALOG_LOG_TAG} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
+}
+
+export function warnStagingFailure(timeout: boolean, error: unknown): void {
+  console.warn(stagingFailureLine(timeout, error));
+}
+
 export async function loadStagingCatalog(options: {
   staging: boolean;
   anonKey: string;
@@ -149,7 +168,8 @@ export async function loadStagingCatalog(options: {
     if (!assembled) throw new Error("Staging catalog was incomplete.");
     await options.cache.write(JSON.stringify(assembled));
     return { records: assembled, origin: "remote", savedNote: false };
-  } catch {
+  } catch (error) {
+    warnStagingFailure(false, error);
     const fallback = recordsFromCache(saved, options.bundled);
     return { records: fallback.records, origin: fallback.origin, savedNote: true };
   }
@@ -162,7 +182,16 @@ async function readTable(
   headers: Record<string, string>,
 ): Promise<unknown[]> {
   const response = await fetcher(stagingTableUrl(table, columns), { headers });
-  if (!response.ok) throw new Error(`Staging ${table} returned ${response.status}.`);
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const body: unknown = await response.json();
+      if (isRecord(body) && typeof body.message === "string") detail = body.message.slice(0, 180);
+    } catch {
+      detail = "";
+    }
+    throw new Error(`Staging ${table} returned ${response.status}${detail ? `: ${detail}` : "."}`);
+  }
   const body: unknown = await response.json();
   if (!Array.isArray(body)) throw new Error(`Staging ${table} was partial.`);
   return body;
@@ -190,8 +219,7 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
     if (!isRecord(row)) return null;
     const plantId = text(row.plant_id);
     const file = text(row.file);
-    if (!plantId || !file) return null;
-    if (!byId.has(plantId)) continue;
+    if (!plantId || !file || !byId.has(plantId)) continue;
     photoRows.push({
       plantId,
       file,
@@ -212,11 +240,11 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
     const status = text(row.status);
     const lat = numberValue(row.lat);
     const lon = numberValue(row.lon);
-    if (!plantId || !status || lat === null || lon === null) return null;
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    if (!plantId || !status || lat === null || lon === null) continue;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
     if (status !== "approved") continue;
     const plant = byId.get(plantId);
-    if (!plant) return null;
+    if (!plant) continue;
     approved += 1;
     const spot: Record<string, unknown> = {
       lat,

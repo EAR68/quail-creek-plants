@@ -14,7 +14,7 @@ import { usePlantListReturn } from "@/components/usePlantListReturn";
 import { AppButton, AppText } from "@/components/ui";
 import { nextFactOffset } from "@/data/dailyFact";
 import { applyFilters } from "@/data/filters";
-import { homeListStripPhase } from "@/data/homeListOrder";
+import { homeListStripPhase, stableRowOrder } from "@/data/homeListOrder";
 import { homeScreenModel } from "@/data/homeScreen";
 import { useCatalog, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { theme } from "@/theme/theme";
@@ -27,6 +27,7 @@ export default function NearMeScreen() {
   const { scrollRef, onListLayout, onRowLayout } = usePlantListReturn();
   const [showFilters, setShowFilters] = useState(false);
   const [factOffset, setFactOffset] = useState(0);
+  const [lockedOrder, setLockedOrder] = useState<readonly string[] | null>(null);
   const filtered = useMemo(() => (catalog.ready ? applyFilters(plants, filters) : []), [catalog.ready, filters, plants]);
   const model = homeScreenModel({
     catalogReady: catalog.ready,
@@ -37,7 +38,10 @@ export default function NearMeScreen() {
     date: new Date(),
     factOffset,
   });
-  const order = useMemo(() => (model.rows ?? []).map((row) => row.id), [model.rows]);
+  const sortedIds = model.rows?.map((row) => row.id) ?? null;
+  if (sortedIds && lockedOrder === null) setLockedOrder(sortedIds);
+  const shownIds = sortedIds ? stableRowOrder(lockedOrder ?? sortedIds, sortedIds) : null;
+  const order = shownIds ?? [];
 
   useFocusEffect(
     useCallback(() => {
@@ -51,6 +55,7 @@ export default function NearMeScreen() {
       landmark="Plants Near Me"
       refreshing={catalog.refreshing}
       onRefresh={() => {
+        setLockedOrder(null);
         pinListOrder();
         if (catalog.staging) void catalog.refresh();
       }}
@@ -90,15 +95,16 @@ export default function NearMeScreen() {
         <AppText accessibilityLiveRegion="polite" kind="title1">
           Loading plants…
         </AppText>
-      ) : model.rows ? (
+      ) : shownIds ? (
         <>
           <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
             {model.count === 1 ? "1 plant" : `${model.count} plants`}
           </AppText>
           <View onLayout={onListLayout} style={styles.list}>
-            {model.rows.map((row) => {
-              const plant = filtered.find((item) => item.id === row.id);
-              if (!plant) return null;
+            {shownIds.map((id) => {
+              const row = model.rows?.find((item) => item.id === id);
+              const plant = filtered.find((item) => item.id === id);
+              if (!plant || !row) return null;
               return (
                 <PlantRow
                   key={plant.id}

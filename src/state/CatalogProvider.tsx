@@ -3,13 +3,23 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 
 import { adaptCatalog } from "@/data/adaptPlant";
 import { bundledCatalogRecords } from "@/data/catalog";
-import { initialCatalogPublish, reduceCatalogPublish, STAGING_CATALOG_WAIT_MS } from "@/data/catalogPublish";
+import {
+  initialCatalogPublish,
+  openStagingSession,
+  reduceCatalogPublish,
+  stagingResultIsCurrent,
+  stagingSessionResolved,
+  stagingSessionTimedOut,
+  STAGING_CATALOG_WAIT_MS,
+  type StagingSession,
+} from "@/data/catalogPublish";
 import type { PlantView } from "@/data/types";
 import { bundledCatalog } from "@/services/catalogSource";
 import {
   CATALOG_CACHE_KEY,
   loadStagingCatalog,
   readCatalogEnv,
+  warnStagingFailure,
   withRemotePhotos,
 } from "@/services/stagingCatalog";
 
@@ -36,9 +46,9 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     (staging: boolean) => initialCatalogPublish(staging, withRemotePhotos(bundledCatalog.listPlants(), staging)),
   );
   const [refreshing, setRefreshing] = useState(false);
-  const request = useRef(0);
+  const session = useRef<StagingSession>({ attempt: 0, timedOut: false, outcome: "pending" });
 
-  const load = useCallback(async (id: number) => {
+  const load = useCallback(async (attempt: number) => {
     const online = await phoneIsOnline();
     const result = await loadStagingCatalog({
       staging: true,
@@ -51,7 +61,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       },
       bundled: bundledCatalogRecords,
     });
-    if (request.current !== id) return;
+    if (!stagingResultIsCurrent(session.current, attempt)) return;
+    session.current = stagingSessionResolved(session.current, result.origin === "remote");
     dispatchPublish({
       type: "resolved",
       plants: withRemotePhotos(adaptCatalog(result.records), true),
@@ -61,26 +72,28 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     if (!env.staging) return;
-    const id = request.current + 1;
-    request.current = id;
+    const next = openStagingSession(session.current.attempt);
+    session.current = next;
     setRefreshing(true);
     try {
-      await load(id);
+      await load(next.attempt);
     } finally {
-      if (request.current === id) setRefreshing(false);
+      if (stagingResultIsCurrent(session.current, next.attempt)) setRefreshing(false);
     }
   }, [env.staging, load]);
 
   useEffect(() => {
     if (!env.staging) return;
-    const id = request.current + 1;
-    request.current = id;
+    const next = openStagingSession(session.current.attempt);
+    session.current = next;
     const timer = setTimeout(() => {
-      if (request.current !== id) return;
-      request.current = id + 1;
+      if (!stagingResultIsCurrent(session.current, next.attempt)) return;
+      if (session.current.outcome === "remote") return;
+      session.current = stagingSessionTimedOut(session.current);
+      warnStagingFailure(true, new Error("Staging catalog was still loading."));
       dispatchPublish({ type: "timeout" });
     }, STAGING_CATALOG_WAIT_MS);
-    void load(id).finally(() => clearTimeout(timer));
+    void load(next.attempt).finally(() => clearTimeout(timer));
     return () => clearTimeout(timer);
   }, [env.staging, load]);
 
