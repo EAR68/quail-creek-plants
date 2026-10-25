@@ -66,6 +66,8 @@ export default function BrowseScreen() {
         ) : null}
       </View>
       <PlantFilters plants={plants} showClear={false} />
+      {catalog.ready ? (
+      <>
       <View style={styles.countRow}>
         <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
           {visible.length === 1 ? "1 plant" : `${visible.length} plants`}
@@ -97,6 +99,12 @@ export default function BrowseScreen() {
       {visible.length === 0 ? (
         <AppText>No plants match. Try another name, or clear a filter.</AppText>
       ) : null}
+      </>
+      ) : (
+        <AppText accessibilityLiveRegion="polite" kind="title1">
+          Loading plants…
+        </AppText>
+      )}
     </Screen>
   );
 }

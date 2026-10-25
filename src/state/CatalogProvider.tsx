@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 
 import { adaptCatalog } from "@/data/adaptPlant";
 import { bundledCatalogRecords } from "@/data/catalog";
+import { initialCatalogPublish, reduceCatalogPublish, STAGING_CATALOG_WAIT_MS } from "@/data/catalogPublish";
 import type { PlantView } from "@/data/types";
 import { bundledCatalog } from "@/services/catalogSource";
 import {
@@ -14,6 +15,7 @@ import {
 
 type CatalogValue = {
   staging: boolean;
+  ready: boolean;
   plants: readonly PlantView[];
   savedNote: boolean;
   refreshing: boolean;
@@ -28,8 +30,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
   });
-  const [plants, setPlants] = useState<PlantView[]>(() => withRemotePhotos(bundledCatalog.listPlants(), env.staging));
-  const [savedNote, setSavedNote] = useState(false);
+  const [publish, dispatchPublish] = useReducer(
+    reduceCatalogPublish,
+    env.staging,
+    (staging: boolean) => initialCatalogPublish(staging, withRemotePhotos(bundledCatalog.listPlants(), staging)),
+  );
   const [refreshing, setRefreshing] = useState(false);
   const request = useRef(0);
 
@@ -47,8 +52,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       bundled: bundledCatalogRecords,
     });
     if (request.current !== id) return;
-    setPlants(withRemotePhotos(adaptCatalog(result.records), true));
-    setSavedNote(result.savedNote);
+    dispatchPublish({
+      type: "resolved",
+      plants: withRemotePhotos(adaptCatalog(result.records), true),
+      savedNote: result.savedNote,
+    });
   }, [env.anonKey]);
 
   const refresh = useCallback(async () => {
@@ -67,7 +75,13 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     if (!env.staging) return;
     const id = request.current + 1;
     request.current = id;
-    void load(id);
+    const timer = setTimeout(() => {
+      if (request.current !== id) return;
+      request.current = id + 1;
+      dispatchPublish({ type: "timeout" });
+    }, STAGING_CATALOG_WAIT_MS);
+    void load(id).finally(() => clearTimeout(timer));
+    return () => clearTimeout(timer);
   }, [env.staging, load]);
 
   useEffect(() => {
@@ -80,16 +94,17 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<CatalogValue>(() => {
-    const byId = new Map(plants.map((plant) => [plant.id, plant]));
+    const byId = new Map(publish.plants.map((plant) => [plant.id, plant]));
     return {
       staging: env.staging,
-      plants,
-      savedNote,
+      ready: publish.ready,
+      plants: publish.plants,
+      savedNote: publish.savedNote,
       refreshing,
       refresh,
       getPlant: (id: string) => byId.get(id),
     };
-  }, [env.staging, plants, refresh, refreshing, savedNote]);
+  }, [env.staging, publish.plants, publish.ready, publish.savedNote, refresh, refreshing]);
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }

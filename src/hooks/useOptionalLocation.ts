@@ -118,17 +118,19 @@ async function readKnownThenCurrent(
   dispatch: (event: HomeListEvent) => void,
 ) {
   let cached: UserLocation | null = null;
+  let ageMs: number | null = null;
   try {
     const last = await Location.getLastKnownPositionAsync();
     if (last) {
       cached = { latitude: last.coords.latitude, longitude: last.coords.longitude };
+      ageMs = Math.max(0, Date.now() - last.timestamp);
     }
   } catch {
     cached = null;
+    ageMs = null;
   }
   if (!stillActive()) return;
-  if (cached) publish(cached, "on");
-  dispatch({ type: "cached", fix: cached });
+  dispatch({ type: "cached", fix: cached, ageMs });
 
   try {
     const position = await Location.getCurrentPositionAsync({

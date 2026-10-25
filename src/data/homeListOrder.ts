@@ -1,15 +1,19 @@
+import { distanceMeters, type LatLon } from "@/data/distance";
 import type { LocationPhase } from "@/data/locationStrip";
 import { sortByDistance } from "@/data/nearby";
-import type { LatLon } from "@/data/distance";
 
 /** How long the home list waits for a first fix before showing A to Z. */
 export const HOME_LIST_LOCATION_WAIT_MS = 3000;
+
+/** A cached fix may sort the list only when it is this recent and this close to the live fix. */
+export const HOME_LIST_CACHE_MAX_AGE_MS = 60_000;
+export const HOME_LIST_CACHE_MAX_DRIFT_M = 100;
 
 export type HomeListFix = LatLon;
 
 export type HomeListEvent =
   | { type: "permission"; status: "granted" | "denied" | "undetermined" }
-  | { type: "cached"; fix: HomeListFix | null }
+  | { type: "cached"; fix: HomeListFix | null; ageMs?: number | null }
   | { type: "fix"; fix: HomeListFix }
   | { type: "timeout" }
   | { type: "refresh"; fix?: HomeListFix | null }
@@ -18,6 +22,7 @@ export type HomeListEvent =
 export type HomeListState = {
   permission: "pending" | "granted" | "denied" | "undetermined";
   cached: HomeListFix | null;
+  cacheAgeMs: number | null;
   sawCache: boolean;
   live: HomeListFix | null;
   /** undefined until the list is allowed to appear. null is the A-to-Z order. */
@@ -40,6 +45,7 @@ export function initialHomeListState(): HomeListState {
   return {
     permission: "pending",
     cached: null,
+    cacheAgeMs: null,
     sawCache: false,
     live: null,
     pinned: undefined,
@@ -52,47 +58,54 @@ function settle(state: HomeListState, origin: HomeListFix | null): HomeListState
   return { ...state, pinned: origin };
 }
 
-/** The list paints once. A later fix stays off the list until refresh or a return visit. */
+function cacheAccepted(cached: HomeListFix | null, fix: HomeListFix | null, ageMs: number | null): boolean {
+  if (!cached || !fix || ageMs === null || ageMs < 0 || ageMs > HOME_LIST_CACHE_MAX_AGE_MS) return false;
+  return distanceMeters(cached, fix) <= HOME_LIST_CACHE_MAX_DRIFT_M;
+}
+
+/** Pin once we have a granted permission, a cache answer, and a live fix. A stale cache does not win. */
+function consider(state: HomeListState): HomeListState {
+  if (state.pinned !== undefined || state.permission !== "granted" || !state.sawCache || !state.live) return state;
+  if (cacheAccepted(state.cached, state.live, state.cacheAgeMs)) return settle(state, state.cached);
+  return settle(state, state.live);
+}
+
+/** The list paints once. A later fix stays off the list until pull-to-refresh. */
 export function reduceHomeList(state: HomeListState, event: HomeListEvent): HomeListState {
   switch (event.type) {
     case "permission": {
-      if (event.status === "granted") return { ...state, permission: "granted" };
-      return settle({ ...state, permission: event.status }, null);
+      if (event.status !== "granted") return settle({ ...state, permission: event.status }, null);
+      return consider({ ...state, permission: "granted" });
     }
     case "cached": {
-      const next = { ...state, cached: event.fix, sawCache: true };
-      if (next.permission !== "granted") return next;
-      if (event.fix) return settle(next, event.fix);
-      if (next.live) return settle(next, next.live);
-      return next;
+      return consider({
+        ...state,
+        cached: event.fix,
+        sawCache: true,
+        cacheAgeMs: event.ageMs ?? null,
+      });
     }
-    case "fix": {
-      const next = { ...state, live: event.fix };
-      if (next.permission !== "granted" || !next.sawCache || next.cached) return next;
-      return settle(next, event.fix);
-    }
+    case "fix":
+      return consider({ ...state, live: event.fix });
     case "timeout": {
       if (state.pinned !== undefined) return state;
-      if (state.permission === "granted") return settle(state, state.cached ?? state.live);
+      if (state.permission === "granted") return settle(state, state.live);
       return settle(state, null);
     }
     case "refresh": {
-      const origin = event.fix !== undefined ? event.fix : (state.live ?? state.cached);
+      const origin = event.fix !== undefined ? event.fix : state.live;
       if (state.pinned === undefined && origin == null && event.fix === undefined) return state;
       const cleared = event.fix === null;
       return {
         ...state,
         live: cleared ? null : state.live,
         cached: cleared ? null : state.cached,
+        cacheAgeMs: cleared ? null : state.cacheAgeMs,
         pinned: origin ?? null,
       };
     }
-    case "focus": {
-      const focusCount = state.focusCount + 1;
-      const next = { ...state, focusCount };
-      if (focusCount === 1 || state.pinned === undefined) return next;
-      return { ...next, pinned: state.live ?? state.cached };
-    }
+    case "focus":
+      return { ...state, focusCount: state.focusCount + 1 };
     default:
       return state;
   }

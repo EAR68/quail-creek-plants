@@ -636,7 +636,9 @@ export default function MapScreen() {
             style={styles.listScroll}
             contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}
           >
-            {rows.length === 0 ? (
+            {!catalog.ready ? (
+              <AppText>Loading plants…</AppText>
+            ) : rows.length === 0 ? (
               <AppText>No plants match.</AppText>
             ) : (
               <View onLayout={onListLayout} style={styles.listGap}>

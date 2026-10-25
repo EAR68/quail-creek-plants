@@ -41,6 +41,8 @@ export default function FavoritesScreen() {
       <AppText kind="title1" accessibilityRole="header">
         My Favorites
       </AppText>
+      {catalog.ready ? (
+      <>
       <AppText kind="caption" color={theme.colors.inkMuted}>
         {saved.length === 1 ? "1 saved plant" : `${saved.length} saved plants`}
       </AppText>
@@ -63,7 +65,13 @@ export default function FavoritesScreen() {
           ))}
         </View>
       )}
-      {closer ? <LookCloserCard plant={closer.plant} prompt={closer.prompt} month={month} /> : null}
+      </>
+      ) : (
+        <AppText accessibilityLiveRegion="polite" kind="title1">
+          Loading plants…
+        </AppText>
+      )}
+      {catalog.ready && closer ? <LookCloserCard plant={closer.plant} prompt={closer.prompt} month={month} /> : null}
       <AppButton
         label="🗺️ Show favorites on map"
         href={{ pathname: "/map", params: { saved: "1" } }}

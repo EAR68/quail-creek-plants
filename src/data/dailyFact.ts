@@ -1,4 +1,5 @@
 import type { PlantView } from "@/data/types";
+import { bundledCatalog } from "@/services/catalogSource";
 
 export type DailyFact = {
   plantId: string;
@@ -42,15 +43,35 @@ export function firstSentence(summary: string | undefined): string | undefined {
   return sentence || undefined;
 }
 
+/** Local calendar day. The day's fact is chosen from this key, not from the catalog length. */
+export function factDayKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 /** Same local calendar day always picks the same fact. Offset walks to another one. */
 export function dailyFactIndex(count: number, date: Date, offset = 0): number {
   if (count <= 0) return 0;
-  const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const [year, month, day] = factDayKey(date).split("-").map(Number);
+  const utc = Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1);
   const start = Date.UTC(2024, 0, 1);
-  const days = Math.round((day - start) / 86_400_000);
+  const days = Math.round((utc - start) / 86_400_000);
   const base = ((days % count) + count) % count;
   const step = ((offset % count) + count) % count;
   return (base + step) % count;
+}
+
+let stableRoster: readonly PlantView[] | undefined;
+
+/** The shipped fact list. A staging catalog must not change which fact the day key picks. */
+export function stableFactRoster(): readonly PlantView[] {
+  stableRoster ??= bundledCatalog.listPlants();
+  return stableRoster;
+}
+
+export function stableFactOfTheDay(date: Date, offset = 0): DailyFact | undefined {
+  return factOfTheDay(stableFactRoster(), date, offset);
 }
 
 export function factOfTheDay(
