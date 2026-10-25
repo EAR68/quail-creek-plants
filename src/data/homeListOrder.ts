@@ -72,8 +72,9 @@ export function reduceHomeList(state: HomeListState, event: HomeListEvent): Home
       return settle(next, event.fix);
     }
     case "timeout": {
-      if (state.permission !== "granted") return state;
-      return settle(state, state.cached ?? state.live);
+      if (state.pinned !== undefined) return state;
+      if (state.permission === "granted") return settle(state, state.cached ?? state.live);
+      return settle(state, null);
     }
     case "refresh": {
       const origin = event.fix !== undefined ? event.fix : (state.live ?? state.cached);

@@ -1,6 +1,6 @@
-import { Link } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { openPlantDetails } from "@/components/plantDetails";
 import { AppText } from "@/components/ui";
 import type { DailyFact } from "@/data/dailyFact";
 import { theme } from "@/theme/theme";
@@ -33,17 +33,16 @@ export function FactOfTheDay({
             </AppText>
           </Pressable>
         ) : (
-          <Link href={{ pathname: "/plant/[id]", params: { id: fact.plantId } }} asChild>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`See this plant, ${fact.commonName}`}
-              style={styles.primary}
-            >
-              <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
-                See this plant
-              </AppText>
-            </Pressable>
-          </Link>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`See this plant, ${fact.commonName}`}
+            onPress={() => openPlantDetails(fact.plantId)}
+            style={styles.primary}
+          >
+            <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
+              See this plant
+            </AppText>
+          </Pressable>
         )}
         <Pressable
           accessibilityRole="button"

@@ -1,15 +1,17 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View, type TextStyle } from "react-native";
 
 import { readFontScale } from "@/components/fontScale";
 import { AppText } from "@/components/ui";
+import { plantFooterChoice } from "@/data/plantFooter";
 import {
   plantButtonAccessLabel,
   plantButtonLabel,
+  plantCounterLabel,
   plantEdgeHint,
-  plantFooterLayout,
-  plantPlaceLabel,
 } from "@/data/plantSwipe";
 import { theme } from "@/theme/theme";
+
+const unbreakable: TextStyle = Platform.OS === "web" ? ({ hyphens: "none" } as TextStyle) : {};
 
 export function PlantSwipeFooter({
   index,
@@ -26,11 +28,12 @@ export function PlantSwipeFooter({
   onPrevious: () => void;
   onNext: () => void;
 }) {
-  const counterAbove = plantFooterLayout(readFontScale()).counterAbove;
+  const windowWidth = useWindowDimensions().width;
+  const tier = plantFooterChoice(windowWidth, readFontScale(), index, count);
   const place = (
-    <View style={counterAbove ? styles.placeLine : styles.place}>
-      <AppText accessibilityLabel={`Plant ${plantPlaceLabel(index, count)}`} kind="title3" style={styles.placeText}>
-        {plantPlaceLabel(index, count)}
+    <View style={tier === "row" ? styles.place : styles.placeLine}>
+      <AppText accessibilityLabel={plantCounterLabel(index, count)} kind="title3" style={styles.placeText}>
+        {plantCounterLabel(index, count)}
       </AppText>
     </View>
   );
@@ -42,7 +45,7 @@ export function PlantSwipeFooter({
       accessibilityState={{ disabled: !previousName }}
       disabled={!previousName}
       onPress={onPrevious}
-      style={[styles.button, counterAbove ? styles.buttonHalf : null, !previousName ? styles.disabled : null]}
+      style={[styles.button, tier === "split" ? styles.buttonHalf : null, tier === "stack" ? styles.buttonFull : null, !previousName ? styles.disabled : null]}
     >
       <AppText kind="button" style={styles.label} color={previousName ? theme.colors.ink : theme.colors.inkMuted}>
         {plantButtonLabel("previous")}
@@ -57,7 +60,7 @@ export function PlantSwipeFooter({
       accessibilityState={{ disabled: !nextName }}
       disabled={!nextName}
       onPress={onNext}
-      style={[styles.button, counterAbove ? styles.buttonHalf : null, !nextName ? styles.disabled : null]}
+      style={[styles.button, tier === "split" ? styles.buttonHalf : null, tier === "stack" ? styles.buttonFull : null, !nextName ? styles.disabled : null]}
     >
       <AppText kind="button" style={styles.label} color={nextName ? theme.colors.ink : theme.colors.inkMuted}>
         {plantButtonLabel("next")}
@@ -65,7 +68,17 @@ export function PlantSwipeFooter({
     </Pressable>
   );
 
-  if (counterAbove) {
+  if (tier === "stack") {
+    return (
+      <View style={styles.stacked}>
+        {place}
+        {previous}
+        {next}
+      </View>
+    );
+  }
+
+  if (tier === "split") {
     return (
       <View style={styles.stacked}>
         {place}
@@ -105,6 +118,7 @@ const styles = StyleSheet.create({
   halfRow: {
     flexDirection: "row",
     alignItems: "stretch",
+    gap: theme.space.sm,
   },
   button: {
     flex: 1,
@@ -119,10 +133,13 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
   },
   buttonHalf: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+  },
+  buttonFull: {
     flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: "50%",
-    width: "50%",
+    width: "100%",
   },
   disabled: {
     borderColor: theme.colors.border,
@@ -130,6 +147,7 @@ const styles = StyleSheet.create({
   },
   label: {
     textAlign: "center",
+    ...unbreakable,
   },
   place: {
     alignItems: "center",

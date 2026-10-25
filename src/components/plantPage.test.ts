@@ -19,7 +19,7 @@ const { gestures, plants, route, setParams } = vi.hoisted(() => {
   return {
     gestures: [] as RecordedGesture[],
     plants: {} as Record<string, PlantView>,
-    route: { id: "lantana" },
+    route: { id: "lantana", trail: "" },
     setParams: vi.fn(),
   };
 });
@@ -117,7 +117,7 @@ vi.mock("expo-router", () => {
   Stack.Screen = host("Stack.Screen");
   return {
     router: { setParams, back: vi.fn(), push: vi.fn() },
-    useLocalSearchParams: () => ({ id: route.id }),
+    useLocalSearchParams: () => ({ id: route.id, trail: route.trail }),
     Stack,
   };
 });
@@ -235,7 +235,7 @@ describe("plant page navigation", () => {
     plants.ocotillo = plant("ocotillo", "Ocotillo");
     plants.lantana = plant("lantana", "Lantana");
     plants.yucca = plant("yucca", "Red Yucca");
-    beginPlantSession(["ocotillo", "lantana", "yucca"], "list");
+    route.trail = beginPlantSession(["ocotillo", "lantana", "yucca"], "list").token;
   });
 
   afterEach(() => {
@@ -270,7 +270,7 @@ describe("plant page navigation", () => {
     const lines = visibleText(page);
     expect(lines).toContain("‹\u00A0Previous plant");
     expect(lines).toContain("Next plant\u00A0›");
-    expect(lines).toContain("2 of 3");
+    expect(lines).toContain("Plant 2 of 3");
 
     const previous = button(page, "Previous plant, Ocotillo");
     const next = button(page, "Next plant, Red Yucca");
@@ -284,13 +284,13 @@ describe("plant page navigation", () => {
     act(() => {
       next.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "yucca", yard: "" });
+    expect(setParams).toHaveBeenCalledWith({ id: "yucca", yard: "", trail: route.trail });
 
     setParams.mockClear();
     act(() => {
       previous.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "ocotillo", yard: "" });
+    expect(setParams).toHaveBeenCalledWith({ id: "ocotillo", yard: "", trail: route.trail });
   });
 
   it("speaks the end hint on the disabled footer button", () => {
@@ -323,6 +323,6 @@ describe("plant page navigation", () => {
     act(() => {
       lastPrevious.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "" });
+    expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail });
   });
 });

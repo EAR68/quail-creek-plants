@@ -60,6 +60,10 @@ describe("home list order", () => {
     expect(homeListFrames(plants, [])).toEqual([{ ids: null }]);
   });
 
+  it("shows the default order when the wait ends before permission answers", () => {
+    expect(ordered(homeListFrames(plants, [{ type: "timeout" }]))).toEqual([{ ids: ["far", "near", "none"] }]);
+  });
+
   it("falls back to the default order at the timeout and ignores a late fix", () => {
     expect(HOME_LIST_LOCATION_WAIT_MS).toBe(3000);
     const frames = homeListFrames(plants, [

@@ -8,7 +8,7 @@ import { PlantFilters } from "@/components/PlantFilters";
 import { PlantRow } from "@/components/PlantRow";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
-import { openPlantFromList } from "@/components/plantDetails";
+import { openPlantDetails, openPlantFromList } from "@/components/plantDetails";
 import { usePlantListReturn } from "@/components/usePlantListReturn";
 import { AppButton, AppText } from "@/components/ui";
 import { dailyFactEntries, factOfTheDay, nextFactOffset } from "@/data/dailyFact";
@@ -65,13 +65,7 @@ export default function NearMeScreen() {
         <FactOfTheDay
           fact={fact}
           onAnother={() => setFactOffset((current) => nextFactOffset(current, factCount))}
-          onOpen={() =>
-            openPlantFromList(
-              fact.plantId,
-              order.includes(fact.plantId) ? order : [fact.plantId, ...order],
-              "list",
-            )
-          }
+          onOpen={() => openPlantDetails(fact.plantId)}
         />
       ) : null}
       <Pressable

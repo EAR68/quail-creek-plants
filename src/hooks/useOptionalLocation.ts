@@ -48,10 +48,10 @@ export function useOptionalLocation() {
   }, []);
 
   useEffect(() => {
-    if (list.permission !== "granted" || list.pinned !== undefined) return;
+    if (list.pinned !== undefined) return;
     const timer = setTimeout(() => dispatch({ type: "timeout" }), HOME_LIST_LOCATION_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [list.permission, list.pinned]);
+  }, [list.pinned]);
 
   const pinListOrder = useCallback(() => {
     dispatch({ type: "refresh" });

@@ -4,20 +4,40 @@ export type PlantSwipeMove = "next" | "previous" | "none";
 export type PlantSession = {
   ids: readonly string[];
   source: PlantTrailSource;
+  /** Set only by a list open. A deep link has no token, so it cannot reuse this visit. */
+  token: string;
 };
 
 let session: PlantSession | null = null;
 let returnPlantId: string | null = null;
+let nextToken = 0;
 
 /** The order the user opened, copied so a later GPS sort cannot change it. */
 export function beginPlantSession(ids: readonly string[], source: PlantTrailSource): PlantSession {
-  session = { ids: ids.slice(), source };
-  return session;
+  nextToken += 1;
+  session = { ids: ids.slice(), source, token: String(nextToken) };
+  return { ids: session.ids.slice(), source: session.source, token: session.token };
 }
 
 export function readPlantSession(): PlantSession | null {
   if (!session) return null;
-  return { ids: session.ids.slice(), source: session.source };
+  return { ids: session.ids.slice(), source: session.source, token: session.token };
+}
+
+/** A fact card, deep link, or other open that has no list. */
+export function clearPlantSession(): void {
+  session = null;
+}
+
+/**
+ * The plant page claims the snapshot once.
+ * The token matches only the list open that just navigated here.
+ * Any other entry drops the previous list so N of M cannot stay stale.
+ */
+export function plantSessionForEntry(token: string | null | undefined): PlantSession | null {
+  if (session && token && token === session.token) return readPlantSession();
+  session = null;
+  return null;
 }
 
 export function rememberReturnPlant(id: string): void {
@@ -55,6 +75,11 @@ export function plantPlaceLabel(index: number, count: number): string {
   return `${place} of ${count}`;
 }
 
+/** Visible counter. The neighbor's name is not part of this line. */
+export function plantCounterLabel(index: number, count: number): string {
+  return `Plant ${plantPlaceLabel(index, count)}`;
+}
+
 /** A non-breaking space keeps the arrow on the same line as its word. */
 export function plantButtonLabel(direction: "previous" | "next"): string {
   return direction === "previous" ? "‹\u00A0Previous plant" : "Next plant\u00A0›";
@@ -64,12 +89,6 @@ export function plantButtonLabel(direction: "previous" | "next"): string {
 export function plantButtonAccessLabel(direction: "previous" | "next", name: string | null): string {
   const action = direction === "previous" ? "Previous plant" : "Next plant";
   return name ? `${action}, ${name}` : action;
-}
-
-/** At 1.5x the place sits on its own line and the two buttons split the row. */
-export function plantFooterLayout(fontScale = 1): { counterAbove: boolean } {
-  const scale = Math.max(0.1, Number(fontScale) || 1);
-  return { counterAbove: scale >= 1.5 };
 }
 
 export function plantChangeAnnouncement(name: string, index: number, count: number): string {

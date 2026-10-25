@@ -8,13 +8,13 @@ import {
   plantButtonAccessLabel,
   plantButtonLabel,
   plantEdgeHint,
-  plantFooterLayout,
   plantPlaceLabel,
   plantReturnOffset,
   plantReturnScroll,
   queuePlantReturn,
   plantSwipeEnabled,
   plantSwipeTarget,
+  plantSessionForEntry,
   readPlantSession,
 } from "@/data/plantSwipe";
 
@@ -27,6 +27,21 @@ describe("plant to plant swipe", () => {
     expect(opened?.source).toBe("list");
     expect(readPlantSession()?.ids).toEqual(["yucca", "ocotillo", "lantana"]);
     expect(readPlantSession()?.ids).not.toBe(opened?.ids);
+  });
+
+  it("clears the previous list when a plant opens without one", () => {
+    const opened = beginPlantSession(["ocotillo", "lantana", "yucca"], "list");
+    const listed = plantSessionForEntry(opened.token);
+    expect(listed?.ids).toEqual(["ocotillo", "lantana", "yucca"]);
+    expect(readPlantSession()?.ids).toEqual(["ocotillo", "lantana", "yucca"]);
+
+    beginPlantSession(["ocotillo", "lantana", "yucca"], "list");
+    expect(plantSessionForEntry(undefined)).toBeNull();
+    expect(readPlantSession()).toBeNull();
+
+    beginPlantSession(["ocotillo", "lantana", "yucca"], "favorites");
+    expect(plantSessionForEntry("not-this-visit")).toBeNull();
+    expect(readPlantSession()).toBeNull();
   });
 
   it("stops at the ends without wrapping", () => {
@@ -49,10 +64,6 @@ describe("plant to plant swipe", () => {
     expect(plantButtonAccessLabel("next", null)).toBe("Next plant");
     expect(plantButtonAccessLabel("previous", "Lantana")).not.toMatch(/[‹›]/);
     expect(plantButtonAccessLabel("next", "Red Yucca")).not.toMatch(/[‹›]/);
-    expect(plantFooterLayout(1).counterAbove).toBe(false);
-    expect(plantFooterLayout(1.49).counterAbove).toBe(false);
-    expect(plantFooterLayout(1.5).counterAbove).toBe(true);
-    expect(plantFooterLayout(1.8).counterAbove).toBe(true);
     expect(plantPlaceLabel(2, 11)).toBe("3 of 11");
     expect(plantChangeAnnouncement("Ocotillo", 2, 11)).toBe("Ocotillo, 3 of 11");
     expect(plantReturnOffset(140, 80)).toBe(212);
@@ -127,13 +138,21 @@ describe("plant to plant swipe", () => {
     expect(footer).toContain("plantButtonLabel");
     expect(footer).toContain("plantButtonAccessLabel");
     expect(footer).toContain("plantEdgeHint");
-    expect(footer).toContain("plantFooterLayout");
+    expect(footer).toContain("plantFooterChoice");
+    expect(footer).toContain("plantCounterLabel");
     expect(footer).not.toContain("edgeNote");
     expect(footer).not.toContain("numberOfLines");
     expect(footer).toContain('minHeight: theme.size.button');
     expect(footer).not.toMatch(/height:\s*theme\.size\.button/);
-    expect(footer).toContain('width: "50%"');
+    expect(footer).toContain("gap: theme.space.sm");
     expect(footer).toContain('alignItems: "center"');
+    expect(footer).toContain('hyphens: "none"');
+    const page = readFileSync("src/app/plant/[id].tsx", "utf8");
+    expect(page).toContain("plantSessionForEntry");
+    expect(page).toContain("plantFooterIsSticky");
+    expect(readFileSync("src/components/plantDetails.ts", "utf8")).toContain("clearPlantSession");
+    expect(readFileSync("src/components/FactOfTheDay.tsx", "utf8")).toContain("openPlantDetails");
+    expect(readFileSync("src/app/(tabs)/index.tsx", "utf8")).toContain("openPlantDetails(fact.plantId)");
     expect(detail).not.toContain("First plant in this list");
     expect(detail).not.toContain("edgeNote");
     const screen = readFileSync("src/components/Screen.tsx", "utf8");
