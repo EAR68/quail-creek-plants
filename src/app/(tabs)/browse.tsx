@@ -5,6 +5,8 @@ import { PlantFilters } from "@/components/PlantFilters";
 import { PlantRow } from "@/components/PlantRow";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
+import { openPlantFromList } from "@/components/plantDetails";
+import { usePlantListReturn } from "@/components/usePlantListReturn";
 import { AppText } from "@/components/ui";
 import { applyFilters } from "@/data/filters";
 import { closestMeters } from "@/data/distance";
@@ -17,6 +19,7 @@ export default function BrowseScreen() {
   const plants = catalog.plants;
   const { filters, active, clear } = usePlantFilters();
   const { location } = useUserLocation();
+  const { scrollRef, onListLayout, onRowLayout } = usePlantListReturn();
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => applyFilters(plants, filters), [filters, plants]);
@@ -25,9 +28,11 @@ export default function BrowseScreen() {
     if (trimmed.length < 2) return filtered;
     return searchPlants(filtered, trimmed);
   }, [filtered, query]);
+  const order = useMemo(() => visible.map((plant) => plant.id), [visible]);
 
   return (
     <Screen
+      scrollRef={scrollRef}
       landmark="Browse Plants"
       refreshing={catalog.refreshing}
       onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
@@ -78,12 +83,14 @@ export default function BrowseScreen() {
           </Pressable>
         ) : null}
       </View>
-      <View style={styles.list}>
+      <View onLayout={onListLayout} style={styles.list}>
         {visible.map((plant) => (
           <PlantRow
             key={plant.id}
             plant={plant}
             meters={location ? closestMeters(location, plant.locations) : undefined}
+            onLayout={onRowLayout(plant.id)}
+            onOpen={() => openPlantFromList(plant.id, order, "list")}
           />
         ))}
       </View>

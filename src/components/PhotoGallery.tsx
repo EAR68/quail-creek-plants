@@ -72,6 +72,8 @@ import {
 } from "@/components/photoZoom";
 import {
   photoOpenLabel,
+  photoPagerLabel,
+  photoPagerLayout,
   shouldOpenPhotoOnRelease,
   touchPoint,
   viewerAnnouncement,
@@ -307,18 +309,12 @@ export function PhotoGallery({
         </ScrollView>
       </View>
       <View style={styles.inset}>
-        <View style={styles.pager}>
-          <PagerButton label="Previous photo" text="‹ Prev" disabled={index === 0} onPress={() => go(-1)} />
-          <AppText accessibilityLiveRegion="polite">
-            · {index + 1} of {photos.length} ·
-          </AppText>
-          <PagerButton
-            label="Next photo"
-            text="Next ›"
-            disabled={index >= photos.length - 1}
-            onPress={() => go(1)}
-          />
-        </View>
+        <PhotoPager
+          index={index}
+          count={photos.length}
+          onPrevious={() => go(-1)}
+          onNext={() => go(1)}
+        />
         <AppButton
           label="View full size"
           tone="secondary"
@@ -343,6 +339,45 @@ export function PhotoGallery({
 
 function photoAccessLabel(photo: PlantPhoto) {
   return photo.caption;
+}
+
+function PhotoPager({
+  index,
+  count,
+  onPrevious,
+  onNext,
+}: {
+  index: number;
+  count: number;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  const counterAbove = photoPagerLayout(readFontScale()).counterAbove;
+  const counter = (
+    <AppText accessibilityLiveRegion="polite" style={styles.photoCount}>
+      {photoPagerLabel(index, count)}
+    </AppText>
+  );
+  const previous = <PagerButton label="Previous photo" text="‹ Prev" disabled={index === 0} onPress={onPrevious} />;
+  const next = <PagerButton label="Next photo" text="Next ›" disabled={index >= count - 1} onPress={onNext} />;
+  if (counterAbove) {
+    return (
+      <View style={styles.pagerStack}>
+        <View style={styles.photoCountLine}>{counter}</View>
+        <View style={styles.pager}>
+          {previous}
+          {next}
+        </View>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.pager}>
+      {previous}
+      {counter}
+      {next}
+    </View>
+  );
 }
 
 function PagerButton({
@@ -1249,6 +1284,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: theme.space.sm,
+  },
+  pagerStack: {
+    gap: theme.space.xs,
+  },
+  photoCountLine: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  photoCount: {
+    textAlign: "center",
   },
   pagerButton: {
     minHeight: theme.size.minTap,
