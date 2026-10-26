@@ -154,6 +154,25 @@ describe("home list order", () => {
     expect(stableRowOrder(["slipper-plant"], ["lantana", "ocotillo"])).toEqual(["lantana", "ocotillo"]);
   });
 
+  it("keeps the no-location alphabetical order when staging arrives late", () => {
+    const bundled = [
+      { id: "ocotillo", commonName: "Ocotillo", locations: [] },
+      { id: "lantana", commonName: "Lantana", locations: [] },
+    ];
+    const settled = sortByDistance(bundled, null).map((row) => row.plant.id);
+    expect(settled).toEqual(["lantana", "ocotillo"]);
+    const staging = [
+      ...bundled,
+      { id: "creosote-bush", commonName: "Creosote Bush", locations: [] },
+    ];
+    const resorted = sortByDistance(staging, null).map((row) => row.plant.id);
+    expect(resorted).toEqual(["creosote-bush", "lantana", "ocotillo"]);
+    expect(stableRowOrder(settled, resorted)).toEqual(["lantana", "ocotillo", "creosote-bush"]);
+    const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
+    expect(home.match(/setLockedOrder\(null\)/g)).toHaveLength(1);
+    expect(home).toContain("stableRowOrder");
+  });
+
   it("keeps the home list hidden until that single order is ready", () => {
     const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
     const hook = readFileSync("src/hooks/useOptionalLocation.ts", "utf8");

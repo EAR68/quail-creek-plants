@@ -8,7 +8,9 @@ describe("home list plant name", () => {
     const titleAt = row.indexOf('kind="title3"');
     const title = row.slice(titleAt, row.indexOf("</AppText>", titleAt));
     expect(title).toContain("{plant.commonName}");
-    expect(title).toContain('android_hyphenationFrequency="none"');
+    expect(title).toContain("{...unbroken}");
+    expect(row).toContain('textBreakStrategy: "simple"');
+    expect(row).toContain('android_hyphenationFrequency: "none"');
     expect(row).toContain('hyphens: "none"');
     expect(title).not.toContain("numberOfLines");
   });

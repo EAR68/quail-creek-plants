@@ -11,6 +11,7 @@ import { Screen } from "@/components/Screen";
 import { openPlantDetails, openPlantFromList } from "@/components/plantDetails";
 import { plantNamedOnCard } from "@/data/factCardOpen";
 import { usePlantListReturn } from "@/components/usePlantListReturn";
+import { useListCardTier } from "@/components/useLargeType";
 import { AppButton, AppText } from "@/components/ui";
 import { nextFactOffset } from "@/data/dailyFact";
 import { applyFilters } from "@/data/filters";
@@ -42,6 +43,9 @@ export default function NearMeScreen() {
   if (sortedIds && lockedOrder === null) setLockedOrder(sortedIds);
   const shownIds = sortedIds ? stableRowOrder(lockedOrder ?? sortedIds, sortedIds) : null;
   const order = shownIds ?? [];
+  const cardTier = useListCardTier(
+    order.map((id) => filtered.find((plant) => plant.id === id)?.commonName ?? ""),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -110,6 +114,7 @@ export default function NearMeScreen() {
                   key={plant.id}
                   plant={plant}
                   meters={row.meters}
+                  tier={cardTier}
                   onLayout={onRowLayout(plant.id)}
                   onOpen={() => openPlantFromList(plant.id, order, "list")}
                 />

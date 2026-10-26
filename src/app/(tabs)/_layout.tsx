@@ -1,10 +1,15 @@
 import { TabList, TabSlot, Tabs, TabTrigger, type TabTriggerSlotProps } from "expo-router/ui";
 import { useEffect, useRef } from "react";
-import { Platform, Pressable, StyleSheet, Text, type PressableProps } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, type PressableProps, type TextStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { readFontScale } from "@/components/fontScale";
+import { TAB_LABEL_FLOOR_PX, TAB_ROW_MIN_DP, TAB_SLOT_PAD, type TabBarLayout } from "@/components/largeType";
 import { watchTabLabel } from "@/components/tabLabel";
+import { useTabBarLayout } from "@/components/useLargeType";
 import { theme } from "@/theme/theme";
+
+const noHyphen = { hyphens: "none" } as TextStyle;
 
 const TABS = [
   { name: "index", href: "/", label: "Near Me", icon: "📍" },
@@ -15,6 +20,7 @@ const TABS = [
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const layout = useTabBarLayout(TABS.map((tab) => tab.label));
   return (
     <Tabs style={styles.tabs}>
       <TabSlot style={styles.slot} />
@@ -23,12 +29,15 @@ export default function TabLayout() {
         accessibilityLabel="Sections"
         style={{
           ...styles.bar,
+          flexWrap: layout.rows === 2 ? "wrap" : "nowrap",
           paddingBottom: Math.max(insets.bottom, theme.space.sm),
         }}
       >
         {TABS.map((tab) => (
           <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
-            <TabButton icon={tab.icon}>{tab.label}</TabButton>
+            <TabButton icon={tab.icon} layout={layout}>
+              {tab.label}
+            </TabButton>
           </TabTrigger>
         ))}
       </TabList>
@@ -36,16 +45,27 @@ export default function TabLayout() {
   );
 }
 
-function TabButton({ children, icon, isFocused, ...props }: TabTriggerSlotProps & { icon?: string }) {
+function TabButton({
+  children,
+  icon,
+  isFocused,
+  layout,
+  ...props
+}: TabTriggerSlotProps & { icon?: string; layout: TabBarLayout }) {
   const label = typeof children === "string" ? children : "Tab";
   const focused = Boolean(isFocused);
   const labelRef = useRef<Text>(null);
+  const fontScale = readFontScale();
+  const rendered = layout.fontSize;
+  const styleSize = Platform.OS === "web" ? rendered : rendered / fontScale;
+  const lineRatio = theme.lineHeight.caption / theme.fontSize.caption;
+  const stacked = layout.rows === 2;
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const node = labelRef.current as unknown as HTMLElement | null;
     if (!node) return;
     return watchTabLabel(node);
-  }, [label]);
+  }, [label, rendered]);
   return (
     <Pressable
       {...(props as PressableProps)}
@@ -53,9 +73,16 @@ function TabButton({ children, icon, isFocused, ...props }: TabTriggerSlotProps 
       accessibilityLabel={label}
       accessibilityState={{ selected: focused }}
       aria-current={focused ? "page" : undefined}
-      style={[styles.tab, focused ? styles.tabOn : styles.tabOff]}
+      style={[
+        styles.tab,
+        stacked
+          ? { width: `${100 / layout.columns}%`, flexGrow: 0, flexBasis: "auto", minHeight: TAB_ROW_MIN_DP }
+          : styles.tabGrow,
+        focused ? styles.tabOn : styles.tabOff,
+      ]}
     >
       <Text
+        allowFontScaling={false}
         accessibilityElementsHidden
         importantForAccessibility="no"
         style={[styles.icon, focused ? styles.iconOn : styles.iconOff]}
@@ -64,10 +91,17 @@ function TabButton({ children, icon, isFocused, ...props }: TabTriggerSlotProps 
       </Text>
       <Text
         ref={labelRef}
-        numberOfLines={Platform.OS === "web" ? undefined : 2}
-        adjustsFontSizeToFit={Platform.OS !== "web"}
-        minimumFontScale={0.5}
-        style={[styles.label, focused ? styles.labelOn : styles.labelOff]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={Math.min(1, TAB_LABEL_FLOOR_PX / rendered)}
+        textBreakStrategy="simple"
+        android_hyphenationFrequency="none"
+        style={[
+          styles.label,
+          noHyphen,
+          { fontSize: styleSize, lineHeight: styleSize * lineRatio },
+          focused ? styles.labelOn : styles.labelOff,
+        ]}
       >
         {children}
       </Text>
@@ -87,23 +121,23 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 2,
     paddingTop: 6,
-    paddingHorizontal: 2,
     minHeight: theme.size.tabBar,
     backgroundColor: theme.colors.surface,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
   },
   tab: {
-    flex: 1,
     minHeight: theme.size.minTap,
     minWidth: theme.size.minTap,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 2,
+    paddingHorizontal: TAB_SLOT_PAD,
     paddingVertical: 4,
+  },
+  tabGrow: {
+    flex: 1,
   },
   tabOn: {
     backgroundColor: theme.colors.sandDeep,
@@ -113,7 +147,7 @@ const styles = StyleSheet.create({
   },
   icon: {
     fontSize: theme.size.iconTab,
-    lineHeight: 30,
+    lineHeight: 32,
   },
   iconOn: {
     color: theme.colors.saguaro,
@@ -123,8 +157,6 @@ const styles = StyleSheet.create({
   },
   label: {
     width: "100%",
-    fontSize: theme.fontSize.caption,
-    lineHeight: theme.lineHeight.caption,
     textAlign: "center",
   },
   labelOn: {

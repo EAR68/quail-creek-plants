@@ -7,6 +7,7 @@ import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { openPlantFromList } from "@/components/plantDetails";
 import { usePlantListReturn } from "@/components/usePlantListReturn";
+import { useListCardTier } from "@/components/useLargeType";
 import { AppButton, AppText } from "@/components/ui";
 import { closestMeters } from "@/data/distance";
 import { firstLookCloser } from "@/data/lookCloser";
@@ -28,6 +29,7 @@ export default function FavoritesScreen() {
     [catalog, ids],
   );
   const order = useMemo(() => saved.map((plant) => plant.id), [saved]);
+  const cardTier = useListCardTier(saved.map((plant) => plant.commonName));
   const closer = firstLookCloser(saved, month);
 
   return (
@@ -59,6 +61,7 @@ export default function FavoritesScreen() {
               key={plant.id}
               plant={plant}
               meters={location ? closestMeters(location, plant.locations) : undefined}
+              tier={cardTier}
               onLayout={onRowLayout(plant.id)}
               onOpen={() => openPlantFromList(plant.id, order, "favorites")}
             />
