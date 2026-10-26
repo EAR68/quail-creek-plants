@@ -15,6 +15,12 @@ export const LOCATION_SERVICES_POLL_MS = 8_000;
 /** Shorter wait for a lower-accuracy or watch fallback after the balanced request fails. */
 export const LOCATION_FALLBACK_WAIT_MS = 4_000;
 
+/**
+ * LocationManager waits 5s for a provider update. This deadline is longer, so a
+ * fix that arrives in that last second is still applied.
+ */
+export const LOCATION_DEVICE_WAIT_MS = 6_000;
+
 export const LOCATION_LOG_TAG = "QC.Location";
 
 export function locationPhaseLine(phase: LocationPhase, detail: string): string {

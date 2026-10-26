@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { distanceMeters } from "@/data/distance";
+import { locationStrip } from "@/data/locationStrip";
 import { sortByDistance } from "@/data/nearby";
 import {
   HOME_LIST_CACHE_MAX_AGE_MS,
@@ -103,15 +104,32 @@ describe("home list order", () => {
     expect(ordered(homeListFrames(plants, [{ type: "timeout" }]))).toEqual([{ ids: ["far", "near", "none"] }]);
   });
 
-  it("falls back to the default order at the timeout and ignores a late fix", () => {
+  it("falls back to the default order when the wait ends before a fix", () => {
     expect(HOME_LIST_LOCATION_WAIT_MS).toBe(3000);
     const frames = homeListFrames(plants, [
       { type: "permission", status: "granted" },
       { type: "cached", fix: null },
       { type: "timeout" },
-      { type: "fix", fix: here },
     ]);
     expect(ordered(frames)).toEqual([{ ids: ["far", "near", "none"] }]);
+  });
+
+  it("re-sorts on the first fix after the A to Z timeout and does not claim closest-first before that", () => {
+    const frames = homeListFrames(plants, [
+      { type: "permission", status: "granted" },
+      { type: "cached", fix: null },
+      { type: "timeout" },
+      { type: "fix", fix: here },
+      { type: "fix", fix: farPoint },
+    ]);
+    expect(ordered(frames)).toEqual([
+      { ids: ["far", "near", "none"] },
+      { ids: ["near", "far", "none"] },
+    ]);
+    expect(homeListStripPhase(true, null, "on")).toBe("idle");
+    expect(locationStrip(homeListStripPhase(true, null, "on")).message).not.toContain("Closest plants first");
+    expect(homeListStripPhase(true, here, "on")).toBe("on");
+    expect(locationStrip(homeListStripPhase(true, here, "on")).message).toContain("Closest plants first");
   });
 
   it("does not sort by a cached fix when the fresh fix never arrives", () => {

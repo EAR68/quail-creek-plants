@@ -1,11 +1,12 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { act, create } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as Location from "expo-location";
 
-import { replaceLockOnOriginChange } from "@/data/homeListOrder";
-import { LOCATION_SERVICES_POLL_MS } from "@/data/locationStrip";
+import { homeListStripPhase, replaceLockOnOriginChange } from "@/data/homeListOrder";
+import { LOCATION_FALLBACK_WAIT_MS, LOCATION_SERVICES_POLL_MS, locationStrip } from "@/data/locationStrip";
 import { sortByDistance } from "@/data/nearby";
 import { useOptionalLocation } from "@/hooks/useOptionalLocation";
 import { readDeviceFix } from "@/services/deviceLocation";
@@ -493,6 +494,216 @@ describe("home location wait", () => {
     expect(view().phase).toBe("on");
     expect(view().origin).toEqual(FIX);
     expectNearestFirst(view().origin!);
+  });
+
+  it("removes the location watcher on deadline, success, unmount, and blur", async () => {
+    vi.useFakeTimers();
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockRejectedValue(new Error("Current location is unavailable."));
+
+    async function flushUntilWatch() {
+      for (let i = 0; i < 30 && vi.mocked(Location.watchPositionAsync).mock.calls.length === 0; i += 1) {
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+    }
+
+    async function startWatch(
+      install: (
+        options: unknown,
+        callback: (update: { coords: { latitude: number; longitude: number } }) => void,
+      ) => Promise<{ remove: () => void }>,
+    ) {
+      vi.mocked(Location.watchPositionAsync).mockReset();
+      vi.mocked(Location.watchPositionAsync).mockImplementation(install as never);
+      let renderer: ReturnType<typeof create> | null = null;
+      await act(async () => {
+        renderer = create(createElement(Probe));
+      });
+      await flushUntilWatch();
+      expect(Location.watchPositionAsync).toHaveBeenCalled();
+      return renderer!;
+    }
+
+    const lateRemove = vi.fn();
+    let resolveLate: (subscription: { remove: () => void }) => void = () => undefined;
+    const late = await startWatch(
+      () =>
+        new Promise((resolve) => {
+          resolveLate = resolve;
+        }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCATION_FALLBACK_WAIT_MS);
+    });
+    await act(async () => {
+      resolveLate({ remove: lateRemove });
+      await Promise.resolve();
+    });
+    expect(lateRemove).toHaveBeenCalled();
+    await act(async () => {
+      late.unmount();
+    });
+
+    const earlyRemove = vi.fn();
+    let resolveEarly: (subscription: { remove: () => void }) => void = () => undefined;
+    let earlyCallback: (update: { coords: { latitude: number; longitude: number } }) => void = () => undefined;
+    const early = await startWatch((options, callback) => {
+      void options;
+      earlyCallback = callback;
+      return new Promise((resolve) => {
+        resolveEarly = resolve;
+      });
+    });
+    await act(async () => {
+      earlyCallback({ coords: FIX });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolveEarly({ remove: earlyRemove });
+      await Promise.resolve();
+    });
+    expect(earlyRemove).toHaveBeenCalled();
+    await act(async () => {
+      early.unmount();
+    });
+
+    const unmountRemove = vi.fn();
+    let resolveUnmount: (subscription: { remove: () => void }) => void = () => undefined;
+    const mounted = await startWatch(
+      () =>
+        new Promise((resolve) => {
+          resolveUnmount = resolve;
+        }),
+    );
+    await act(async () => {
+      resolveUnmount({ remove: unmountRemove });
+      await Promise.resolve();
+    });
+    expect(unmountRemove).not.toHaveBeenCalled();
+    await act(async () => {
+      mounted.unmount();
+    });
+    expect(unmountRemove).toHaveBeenCalled();
+
+    const blurRemove = vi.fn();
+    let resolveBlur: (subscription: { remove: () => void }) => void = () => undefined;
+    const blurred = await startWatch(
+      () =>
+        new Promise((resolve) => {
+          resolveBlur = resolve;
+        }),
+    );
+    await act(async () => {
+      blurred.root.findByType(ProbeView).props.noteHomeBlur();
+    });
+    await act(async () => {
+      resolveBlur({ remove: blurRemove });
+      await Promise.resolve();
+    });
+    expect(blurRemove).toHaveBeenCalled();
+    await act(async () => {
+      blurred.unmount();
+    });
+  });
+
+  it("keeps a device fix that arrives after 4 seconds and before the native wait ends", async () => {
+    vi.useFakeTimers();
+    let resolveDevice: (fix: { latitude: number; longitude: number; ageMs: number; provider: string }) => void = () =>
+      undefined;
+    vi.mocked(readDeviceFix).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDevice = resolve;
+        }),
+    );
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockRejectedValue(new Error("Current location is unavailable."));
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+    });
+    for (let i = 0; i < 20 && vi.mocked(readDeviceFix).mock.calls.length === 0; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    expect(readDeviceFix).toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_500);
+    });
+    await act(async () => {
+      resolveDevice({ latitude: FIX.latitude, longitude: FIX.longitude, ageMs: 100, provider: "gps" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const view = renderer!.root.findByType(ProbeView).props;
+    expect(view.origin).toEqual(FIX);
+    expect(view.phase).toBe("on");
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+    const kotlin = readFileSync(
+      "modules/qc-location/android/src/main/java/expo/modules/qclocation/QcLocationModule.kt",
+      "utf8",
+    );
+    const nativeWait = Number(/UPDATE_WAIT_MS = (\d[\d_]*)L/.exec(kotlin)?.[1]?.replaceAll("_", ""));
+    const jsWait = Number(
+      /LOCATION_DEVICE_WAIT_MS = (\d[\d_]*)/.exec(readFileSync("src/data/locationStrip.ts", "utf8"))?.[1]?.replaceAll(
+        "_",
+        "",
+      ),
+    );
+    expect(nativeWait).toBe(5_000);
+    expect(jsWait).toBeGreaterThan(nativeWait);
+    expect(readFileSync("src/hooks/useOptionalLocation.ts", "utf8")).toContain(
+      "withDeadline(readDeviceFix(), LOCATION_DEVICE_WAIT_MS)",
+    );
+  });
+
+  it("re-sorts when the first fix arrives after the list is already A to Z", async () => {
+    vi.useFakeTimers();
+    const current = deferred<{ coords: { latitude: number; longitude: number } }>();
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockReturnValue(current.promise as never);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+    });
+    const view = () => renderer!.root.findByType(ProbeView).props;
+    for (let i = 0; i < 20 && vi.mocked(Location.getCurrentPositionAsync).mock.calls.length === 0; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(view().ready).toBe(true);
+    expect(view().origin).toBeNull();
+    expect(locationStrip(homeListStripPhase(view().ready, view().origin, view().phase)).message).not.toContain(
+      "Closest plants first",
+    );
+    expect(sortByDistance(PLACED, view().origin).map((row) => row.plant.id)).toEqual(["agave", "creosote-bush"]);
+
+    await act(async () => {
+      current.resolve({ coords: FIX });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(view().origin).toEqual(FIX);
+    expect(view().phase).toBe("on");
+    expect(locationStrip(homeListStripPhase(view().ready, view().origin, view().phase)).message).toContain(
+      "Closest plants first",
+    );
+    expectNearestFirst(view().origin);
   });
 
   it("keeps a denied permission on its own message", async () => {

@@ -70,7 +70,10 @@ function consider(state: HomeListState): HomeListState {
   return settle(state, state.live);
 }
 
-/** The list paints once. A later fix stays off the list until pull-to-refresh. */
+/**
+ * The list paints once. The first fix may replace an A-to-Z pin. A later fix
+ * stays off the list until pull-to-refresh.
+ */
 export function reduceHomeList(state: HomeListState, event: HomeListEvent): HomeListState {
   switch (event.type) {
     case "permission": {
@@ -85,8 +88,12 @@ export function reduceHomeList(state: HomeListState, event: HomeListEvent): Home
         cacheAgeMs: event.ageMs ?? null,
       });
     }
-    case "fix":
-      return consider({ ...state, live: event.fix });
+    case "fix": {
+      const next = { ...state, live: event.fix };
+      if (state.pinned === undefined) return consider(next);
+      if (state.pinned === null && state.permission === "granted") return { ...next, pinned: event.fix };
+      return next;
+    }
     case "timeout": {
       if (state.pinned !== undefined) return state;
       if (state.permission === "granted") return settle(state, state.live);

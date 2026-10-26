@@ -11,6 +11,7 @@ import {
   type HomeListFix,
 } from "@/data/homeListOrder";
 import {
+  LOCATION_DEVICE_WAIT_MS,
   LOCATION_FALLBACK_WAIT_MS,
   LOCATION_FIX_WAIT_MS,
   LOCATION_LAST_KNOWN_WAIT_MS,
@@ -35,6 +36,7 @@ export function useOptionalLocation() {
   const readingRef = useRef(false);
   const attemptRef = useRef(0);
   const recheckRef = useRef<() => Promise<void>>(async () => undefined);
+  const watches = useRef(createWatchControl());
   const logPhase = useCallback((next: LocationPhase, detail: string) => {
     if (loggedPhase.current === next) return;
     loggedPhase.current = next;
@@ -52,9 +54,11 @@ export function useOptionalLocation() {
   );
 
   useEffect(() => {
+    const control = watches.current;
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      control.stopAll();
     };
   }, []);
 
@@ -70,7 +74,7 @@ export function useOptionalLocation() {
         if (current.status === "granted") {
           dispatch({ type: "permission", status: "granted" });
           attemptRef.current += 1;
-          await readKnownThenCurrent(() => gate.current, publish, dispatch, attemptRef.current);
+          await readKnownThenCurrent(() => gate.current, publish, dispatch, attemptRef.current, watches.current);
           return;
         }
         if (current.status === "denied") {
@@ -105,6 +109,7 @@ export function useOptionalLocation() {
 
   const noteHomeBlur = useCallback(() => {
     setHomeFocused(false);
+    watches.current.stopAll();
   }, []);
 
   const recheckServices = useCallback(async () => {
@@ -128,7 +133,7 @@ export function useOptionalLocation() {
       phaseRef.current = "asking";
       setPhase("asking");
       logPhase("asking", phaseNow === "services-off" ? "services=true" : `attempt=${attempt}`);
-      await readKnownThenCurrent(() => mountedRef.current, commit, dispatch, attempt);
+      await readKnownThenCurrent(() => mountedRef.current, commit, dispatch, attempt, watches.current);
       if (!mountedRef.current) return;
       dispatch({ type: "refresh" });
     } finally {
@@ -177,7 +182,7 @@ export function useOptionalLocation() {
       }
       dispatch({ type: "permission", status: "granted" });
       attemptRef.current += 1;
-      await readKnownThenCurrent(() => true, publish, dispatch, attemptRef.current);
+      await readKnownThenCurrent(() => true, publish, dispatch, attemptRef.current, watches.current);
       dispatch({ type: "refresh" });
     } catch {
       publish(null, "nofix", "error");
@@ -227,6 +232,7 @@ async function readKnownThenCurrent(
   publish: (fix: UserLocation | null, phase: LocationPhase, detail: string) => void,
   dispatch: (event: HomeListEvent) => void,
   attempt: number,
+  watches: WatchControl,
 ) {
   let servicesEnabled: boolean | null = null;
   try {
@@ -248,7 +254,7 @@ async function readKnownThenCurrent(
   logLocationAttempt(`attempt=${attempt} device`);
   let device: Awaited<ReturnType<typeof readDeviceFix>> = null;
   try {
-    device = await withDeadline(readDeviceFix(), LOCATION_FALLBACK_WAIT_MS);
+    device = await withDeadline(readDeviceFix(), LOCATION_DEVICE_WAIT_MS);
   } catch {
     device = null;
   }
@@ -317,7 +323,7 @@ async function readKnownThenCurrent(
   }
 
   logLocationAttempt(`attempt=${attempt} watch accuracy=lowest`);
-  const watched = await watchOnce(LOCATION_FALLBACK_WAIT_MS);
+  const watched = await watchOnce(LOCATION_FALLBACK_WAIT_MS, watches);
   if (!stillActive()) return;
   if (watched) {
     publish(watched, "on", "fix");
@@ -362,8 +368,50 @@ async function requestCurrent(
   }
 }
 
-async function watchOnce(waitMs: number): Promise<UserLocation | null> {
-  const subscription: { current: { remove: () => void } | null } = { current: null };
+type Watcher = { remove: () => void };
+
+type WatchControl = {
+  generation: { current: number };
+  watches: Set<Watcher>;
+  stopAll: () => void;
+};
+
+function createWatchControl(): WatchControl {
+  const active = new Set<Watcher>();
+  const generation = { current: 0 };
+  return {
+    generation,
+    watches: active,
+    stopAll() {
+      generation.current += 1;
+      for (const watcher of active) watcher.remove();
+      active.clear();
+    },
+  };
+}
+
+function onceWatcher(subscription: Watcher): Watcher {
+  let removed = false;
+  return {
+    remove() {
+      if (removed) return;
+      removed = true;
+      subscription.remove();
+    },
+  };
+}
+
+async function watchOnce(waitMs: number, control: WatchControl): Promise<UserLocation | null> {
+  const generation = control.generation.current;
+  let settled = false;
+  let watcher: Watcher | null = null;
+  const finish = () => {
+    settled = true;
+    if (!watcher) return;
+    control.watches.delete(watcher);
+    watcher.remove();
+    watcher = null;
+  };
   try {
     const position = await withDeadline(
       new Promise<Awaited<ReturnType<typeof Location.getCurrentPositionAsync>>>((resolve, reject) => {
@@ -375,15 +423,23 @@ async function watchOnce(waitMs: number): Promise<UserLocation | null> {
             distanceInterval: 0,
           },
           (update) => {
-            subscription.current?.remove();
-            subscription.current = null;
+            finish();
             resolve(update);
           },
         ).then(
           (next) => {
-            subscription.current = next;
+            const wrapped = onceWatcher(next);
+            if (settled || generation !== control.generation.current) {
+              wrapped.remove();
+              return;
+            }
+            watcher = wrapped;
+            control.watches.add(wrapped);
           },
-          (error: unknown) => reject(error),
+          (error: unknown) => {
+            settled = true;
+            reject(error);
+          },
         );
       }),
       waitMs,
@@ -392,7 +448,7 @@ async function watchOnce(waitMs: number): Promise<UserLocation | null> {
   } catch {
     return null;
   } finally {
-    subscription.current?.remove();
+    finish();
   }
 }
 
