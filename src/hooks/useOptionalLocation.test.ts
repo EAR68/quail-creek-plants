@@ -25,7 +25,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function ProbeView(_props: { ready: boolean; origin: unknown; phase: string }) {
+function ProbeView(_props: { ready: boolean; origin: unknown; phase: string; showMe: () => Promise<void> }) {
   return null;
 }
 
@@ -35,12 +35,20 @@ function Probe() {
     ready: location.listReady,
     origin: location.listOrigin,
     phase: location.phase,
+    showMe: location.showMe,
   });
 }
 
 describe("home location wait", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
   afterEach(() => {
+    warn.mockRestore();
     vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
   beforeEach(() => {
@@ -158,7 +166,45 @@ describe("home location wait", () => {
     });
     const probe = renderer!.root.findByType(ProbeView).props;
     expect(probe.phase).toBe("services-off");
+    expect(Location.getLastKnownPositionAsync).not.toHaveBeenCalled();
     expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+    expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).toContain(
+      "QC.Location phase=services-off services=false",
+    );
+  });
+
+  it("reports the phone location is off while the last known fix never returns", async () => {
+    vi.useFakeTimers();
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(false);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(renderer!.root.findByType(ProbeView).props.phase).toBe("services-off");
+    expect(Location.getLastKnownPositionAsync).not.toHaveBeenCalled();
+    await act(async () => {
+      await renderer!.root.findByType(ProbeView).props.showMe();
+    });
+    expect(renderer!.root.findByType(ProbeView).props.phase).toBe("services-off");
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({
+      coords: { latitude: 31.89, longitude: -110.94 },
+    } as never);
+    await act(async () => {
+      await renderer!.root.findByType(ProbeView).props.showMe();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const probe = renderer!.root.findByType(ProbeView).props;
+    expect(probe.phase).toBe("on");
+    expect(probe.origin).toEqual({ latitude: 31.89, longitude: -110.94 });
   });
 
   it("says it could not find you when permission is granted and the fix fails", async () => {

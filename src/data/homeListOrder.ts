@@ -119,8 +119,22 @@ export function homeListStripPhase(
 ): LocationPhase {
   if (!ready) return "asking";
   if (origin) return "on";
-  if (phase === "denied" || phase === "services-off" || phase === "nofix") return phase;
+  if (phase === "denied" || phase === "services-off" || phase === "nofix" || phase === "asking") return phase;
   return "idle";
+}
+
+/**
+ * A catalog update keeps the locked order. A new location origin replaces it,
+ * so "Show plants closest to me" can sort the rows the user already sees.
+ */
+export function replaceLockOnOriginChange(
+  locked: readonly string[] | null,
+  previousKey: string,
+  nextKey: string,
+  sorted: readonly string[] | null,
+): readonly string[] | null {
+  if (previousKey !== nextKey) return sorted;
+  return locked;
 }
 
 function rowIds<T extends ListedPlant>(plants: readonly T[], origin: HomeListFix | null | undefined): readonly string[] | null {

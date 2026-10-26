@@ -10,6 +10,7 @@ import {
   HOME_LIST_LOCATION_WAIT_MS,
   homeListFrames,
   homeListStripPhase,
+  replaceLockOnOriginChange,
   stableRowOrder,
   type HomeListFrame,
 } from "@/data/homeListOrder";
@@ -168,6 +169,14 @@ describe("home list order", () => {
     const resorted = sortByDistance(staging, null).map((row) => row.plant.id);
     expect(resorted).toEqual(["creosote-bush", "lantana", "ocotillo"]);
     expect(stableRowOrder(settled, resorted)).toEqual(["lantana", "ocotillo", "creosote-bush"]);
+    expect(replaceLockOnOriginChange(["lantana", "ocotillo"], "", "31.89,-110.94", ["ocotillo", "lantana"])).toEqual([
+      "ocotillo",
+      "lantana",
+    ]);
+    expect(replaceLockOnOriginChange(["lantana", "ocotillo"], "", "", ["ocotillo", "lantana"])).toEqual([
+      "lantana",
+      "ocotillo",
+    ]);
     const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
     expect(home.match(/setLockedOrder\(null\)/g)).toHaveLength(1);
     expect(home).toContain("stableRowOrder");
@@ -193,6 +202,7 @@ describe("home list order", () => {
     expect(beforeFix).not.toContain('"on"');
     expect(hook).toContain("ageMs");
     expect(hook).toContain("getLastKnownPositionAsync");
+    expect(hook.indexOf("hasServicesEnabledAsync")).toBeLessThan(hook.indexOf("getLastKnownPositionAsync"));
     expect(hook.indexOf("getLastKnownPositionAsync")).toBeLessThan(hook.indexOf("getCurrentPositionAsync"));
     expect(hook).toContain("HOME_LIST_LOCATION_WAIT_MS");
     expect(homeListStripPhase(false, null, "idle")).toBe("asking");
@@ -200,6 +210,7 @@ describe("home list order", () => {
     expect(homeListStripPhase(true, null, "denied")).toBe("denied");
     expect(homeListStripPhase(true, null, "services-off")).toBe("services-off");
     expect(homeListStripPhase(true, null, "nofix")).toBe("nofix");
+    expect(homeListStripPhase(true, null, "asking")).toBe("asking");
     expect(homeListStripPhase(true, null, "on")).toBe("idle");
   });
 });

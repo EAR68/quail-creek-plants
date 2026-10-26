@@ -15,7 +15,7 @@ import { useListCardTier } from "@/components/useLargeType";
 import { AppButton, AppText } from "@/components/ui";
 import { nextFactOffset } from "@/data/dailyFact";
 import { applyFilters } from "@/data/filters";
-import { homeListStripPhase, stableRowOrder } from "@/data/homeListOrder";
+import { homeListStripPhase, replaceLockOnOriginChange, stableRowOrder } from "@/data/homeListOrder";
 import { homeScreenModel } from "@/data/homeScreen";
 import { useCatalog, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { theme } from "@/theme/theme";
@@ -40,8 +40,16 @@ export default function NearMeScreen() {
     factOffset,
   });
   const sortedIds = model.rows?.map((row) => row.id) ?? null;
-  if (sortedIds && lockedOrder === null) setLockedOrder(sortedIds);
-  const shownIds = sortedIds ? stableRowOrder(lockedOrder ?? sortedIds, sortedIds) : null;
+  const originKey = listOrigin ? `${listOrigin.latitude},${listOrigin.longitude}` : "";
+  const [lockedKey, setLockedKey] = useState(originKey);
+  const originChanged = lockedKey !== originKey;
+  if (originChanged) {
+    setLockedKey(originKey);
+    setLockedOrder(replaceLockOnOriginChange(lockedOrder, lockedKey, originKey, sortedIds));
+  }
+  const locked = originChanged ? replaceLockOnOriginChange(lockedOrder, lockedKey, originKey, sortedIds) : lockedOrder;
+  if (!originChanged && sortedIds && locked === null) setLockedOrder(sortedIds);
+  const shownIds = sortedIds ? stableRowOrder(locked ?? sortedIds, sortedIds) : null;
   const order = shownIds ?? [];
   const cardTier = useListCardTier(
     order.map((id) => filtered.find((plant) => plant.id === id)?.commonName ?? ""),

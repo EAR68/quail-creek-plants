@@ -1,5 +1,5 @@
 import * as Location from "expo-location";
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import {
   HOME_LIST_LOCATION_WAIT_MS,
@@ -8,7 +8,13 @@ import {
   type HomeListEvent,
   type HomeListFix,
 } from "@/data/homeListOrder";
-import { LOCATION_FIX_WAIT_MS, locationAttemptPhase, type LocationPhase } from "@/data/locationStrip";
+import {
+  LOCATION_FIX_WAIT_MS,
+  LOCATION_LAST_KNOWN_WAIT_MS,
+  locationAttemptPhase,
+  warnLocationPhase,
+  type LocationPhase,
+} from "@/data/locationStrip";
 
 export type UserLocation = HomeListFix;
 
@@ -16,13 +22,20 @@ export function useOptionalLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
   const [phase, setPhase] = useState<LocationPhase>("idle");
   const [list, dispatch] = useReducer(reduceHomeList, undefined, initialHomeListState);
+  const loggedPhase = useRef<LocationPhase>("idle");
+  const logPhase = (next: LocationPhase, detail: string) => {
+    if (loggedPhase.current === next) return;
+    loggedPhase.current = next;
+    warnLocationPhase(next, detail);
+  };
 
   useEffect(() => {
     const gate = { current: true };
-    const publish = (fix: UserLocation | null, nextPhase: LocationPhase) => {
+    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
       if (!gate.current) return;
       setLocation(fix);
       setPhase(nextPhase);
+      logPhase(nextPhase, detail);
     };
     Location.getForegroundPermissionsAsync()
       .then(async (current) => {
@@ -34,7 +47,7 @@ export function useOptionalLocation() {
         }
         if (current.status === "denied") {
           dispatch({ type: "permission", status: "denied" });
-          publish(null, "denied");
+          publish(null, "denied", "permission=denied");
           return;
         }
         dispatch({ type: "permission", status: "undetermined" });
@@ -63,9 +76,11 @@ export function useOptionalLocation() {
 
   async function showMe() {
     setPhase("asking");
-    const publish = (fix: UserLocation | null, nextPhase: LocationPhase) => {
+    logPhase("asking", "button");
+    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
       setLocation(fix);
       setPhase(nextPhase);
+      logPhase(nextPhase, detail);
     };
     try {
       const current = await Location.getForegroundPermissionsAsync();
@@ -75,7 +90,7 @@ export function useOptionalLocation() {
         status = asked.status;
       }
       if (status !== "granted") {
-        publish(null, "denied");
+        publish(null, "denied", "permission=denied");
         dispatch({ type: "permission", status: "denied" });
         dispatch({ type: "refresh", fix: null });
         return;
@@ -84,7 +99,7 @@ export function useOptionalLocation() {
       await readKnownThenCurrent(() => true, publish, dispatch);
       dispatch({ type: "refresh" });
     } catch {
-      publish(null, "nofix");
+      publish(null, "nofix", "error");
       dispatch({ type: "refresh", fix: null });
     }
   }
@@ -92,6 +107,7 @@ export function useOptionalLocation() {
   function hide() {
     setLocation(null);
     setPhase("idle");
+    logPhase("idle", "hide");
     dispatch({ type: "refresh", fix: null });
   }
 
@@ -114,13 +130,30 @@ export function useOptionalLocation() {
 
 async function readKnownThenCurrent(
   stillActive: () => boolean,
-  publish: (fix: UserLocation | null, phase: LocationPhase) => void,
+  publish: (fix: UserLocation | null, phase: LocationPhase, detail: string) => void,
   dispatch: (event: HomeListEvent) => void,
 ) {
+  let servicesEnabled: boolean | null = null;
+  try {
+    servicesEnabled = await Location.hasServicesEnabledAsync();
+  } catch {
+    servicesEnabled = null;
+  }
+  if (!stillActive()) return;
+  if (servicesEnabled === false) {
+    publish(
+      null,
+      locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }),
+      "services=false",
+    );
+    dispatch({ type: "timeout" });
+    return;
+  }
+
   let cached: UserLocation | null = null;
   let ageMs: number | null = null;
   try {
-    const last = await Location.getLastKnownPositionAsync();
+    const last = await withDeadline(Location.getLastKnownPositionAsync(), LOCATION_LAST_KNOWN_WAIT_MS);
     if (last) {
       cached = { latitude: last.coords.latitude, longitude: last.coords.longitude };
       ageMs = Math.max(0, Date.now() - last.timestamp);
@@ -132,19 +165,6 @@ async function readKnownThenCurrent(
   if (!stillActive()) return;
   dispatch({ type: "cached", fix: cached, ageMs });
 
-  let servicesEnabled: boolean | null = null;
-  try {
-    servicesEnabled = await Location.hasServicesEnabledAsync();
-  } catch {
-    servicesEnabled = null;
-  }
-  if (!stillActive()) return;
-  if (servicesEnabled === false) {
-    publish(null, locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }));
-    dispatch({ type: "timeout" });
-    return;
-  }
-
   try {
     const position = await withDeadline(
       Location.getCurrentPositionAsync({
@@ -155,11 +175,15 @@ async function readKnownThenCurrent(
     );
     if (!stillActive()) return;
     const fix = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-    publish(fix, "on");
+    publish(fix, "on", "fix");
     dispatch({ type: "fix", fix });
   } catch {
     if (!stillActive()) return;
-    publish(null, locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }));
+    publish(
+      null,
+      locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }),
+      "fix=failed",
+    );
     dispatch({ type: "timeout" });
   }
 }

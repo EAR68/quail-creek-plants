@@ -3,6 +3,20 @@ export type LocationPhase = "idle" | "asking" | "on" | "denied" | "services-off"
 /** How long a granted fix request may sit before we say we could not find you. */
 export const LOCATION_FIX_WAIT_MS = 15_000;
 
+/** The fused last-known lookup has no native deadline. Do not wait on it forever. */
+export const LOCATION_LAST_KNOWN_WAIT_MS = 2_000;
+
+export const LOCATION_LOG_TAG = "QC.Location";
+
+export function locationPhaseLine(phase: LocationPhase, detail: string): string {
+  const extra = detail.trim();
+  return extra.length > 0 ? `${LOCATION_LOG_TAG} phase=${phase} ${extra}` : `${LOCATION_LOG_TAG} phase=${phase}`;
+}
+
+export function warnLocationPhase(phase: LocationPhase, detail: string): void {
+  console.warn(locationPhaseLine(phase, detail));
+}
+
 export type LocationStrip = {
   message: string;
   action: "ask" | "retry" | "settings" | "location-settings" | "none";
