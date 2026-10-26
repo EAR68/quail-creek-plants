@@ -70,6 +70,8 @@ function ProbeView(_props: {
   noteHomeFocus: () => void;
   noteHomeBlur: () => void;
   recheckServices: () => Promise<void>;
+  offerDistanceSort: boolean;
+  sortByDistance: () => void;
 }) {
   return null;
 }
@@ -84,6 +86,8 @@ function Probe() {
     noteHomeFocus: location.noteHomeFocus,
     noteHomeBlur: location.noteHomeBlur,
     recheckServices: location.recheckServices,
+    offerDistanceSort: location.offerDistanceSort,
+    sortByDistance: location.pinListOrder,
   });
 }
 
@@ -136,7 +140,7 @@ describe("home location wait", () => {
     expect(renderer!.root.findByType(ProbeView).props.ready).toBe(false);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(30_000);
     });
 
     const probe = renderer!.root.findByType(ProbeView).props;
@@ -303,6 +307,12 @@ describe("home location wait", () => {
     });
     const lines = warn.mock.calls.map((call: unknown[]) => String(call[0]));
     expect(view().phase).toBe("on");
+    expect(view().origin).toBeNull();
+    expect(view().offerDistanceSort).toBe(true);
+    expect(sortByDistance(PLACED, null).map((row) => row.plant.id)).toEqual(["agave", "creosote-bush"]);
+    await act(async () => {
+      view().sortByDistance();
+    });
     expect(view().origin).toEqual(FIX);
     expectNearestFirst(view().origin!);
     expect(lines).toEqual(
@@ -412,6 +422,11 @@ describe("home location wait", () => {
       await Promise.resolve();
     });
     expect(view().phase).toBe("on");
+    expect(view().origin).toBeNull();
+    expect(view().offerDistanceSort).toBe(true);
+    await act(async () => {
+      view().sortByDistance();
+    });
     expect(view().origin).toEqual(FIX);
     expectNearestFirst(view().origin!);
     expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).toEqual(
@@ -463,6 +478,11 @@ describe("home location wait", () => {
       await vi.advanceTimersByTimeAsync(LOCATION_SERVICES_POLL_MS);
     });
     expect(view().phase).toBe("on");
+    expect(view().origin).toBeNull();
+    expect(view().offerDistanceSort).toBe(true);
+    await act(async () => {
+      view().sortByDistance();
+    });
     expect(view().origin).toEqual(FIX);
     expectNearestFirst(view().origin!);
     expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).toEqual(
@@ -492,6 +512,11 @@ describe("home location wait", () => {
       await Promise.resolve();
     });
     expect(view().phase).toBe("on");
+    expect(view().origin).toBeNull();
+    expect(view().offerDistanceSort).toBe(true);
+    await act(async () => {
+      view().sortByDistance();
+    });
     expect(view().origin).toEqual(FIX);
     expectNearestFirst(view().origin!);
   });
@@ -664,7 +689,7 @@ describe("home location wait", () => {
     );
   });
 
-  it("re-sorts when the first fix arrives after the list is already A to Z", async () => {
+  it("paints the in-flight fix once when it arrives before the give-up", async () => {
     vi.useFakeTimers();
     const current = deferred<{ coords: { latitude: number; longitude: number } }>();
     vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
@@ -685,10 +710,10 @@ describe("home location wait", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_000);
     });
-    expect(view().ready).toBe(true);
+    expect(view().ready).toBe(false);
     expect(view().origin).toBeNull();
-    expect(locationStrip(homeListStripPhase(view().ready, view().origin, view().phase)).message).not.toContain(
-      "Closest plants first",
+    expect(locationStrip(homeListStripPhase(view().ready, view().origin, view().phase)).message).toBe(
+      "📍 Finding you…",
     );
     expect(sortByDistance(PLACED, view().origin).map((row) => row.plant.id)).toEqual(["agave", "creosote-bush"]);
 
@@ -704,6 +729,138 @@ describe("home location wait", () => {
       "Closest plants first",
     );
     expectNearestFirst(view().origin);
+  });
+
+  async function mountSlowFix() {
+    const current = deferred<{ coords: { latitude: number; longitude: number } }>();
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockReturnValue(current.promise as never);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+    });
+    for (let i = 0; i < 20 && vi.mocked(Location.getCurrentPositionAsync).mock.calls.length === 0; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    const view = () => renderer!.root.findByType(ProbeView).props;
+    return { current, view };
+  }
+
+  function paintedIds(origin: { latitude: number; longitude: number } | null) {
+    return sortByDistance(PLACED, origin).map((row) => row.plant.id);
+  }
+
+  function stripMessage(view: object) {
+    const props = view as {
+      ready: boolean;
+      origin: { latitude: number; longitude: number } | null;
+      phase: "idle";
+    };
+    return locationStrip(homeListStripPhase(props.ready, props.origin, props.phase)).message;
+  }
+
+  it("holds the list until a fix at 3 seconds, then paints that order once", async () => {
+    vi.useFakeTimers();
+    const { current, view } = await mountSlowFix();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(view().ready).toBe(false);
+    expect(stripMessage(view())).toBe("📍 Finding you…");
+
+    await act(async () => {
+      current.resolve({ coords: FIX });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const first = paintedIds(view().origin);
+    expect(view().ready).toBe(true);
+    expect(view().origin).toEqual(FIX);
+    expect(first).toEqual(["creosote-bush", "agave"]);
+    expect(stripMessage(view())).toBe("📍 Using your location. Closest plants first.");
+    expect(view().offerDistanceSort).toBe(false);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(paintedIds(view().origin)).toEqual(first);
+    expect(stripMessage(view())).toBe("📍 Using your location. Closest plants first.");
+  });
+
+  it("holds the list until a fix at 10 seconds, then paints that order once", async () => {
+    vi.useFakeTimers();
+    const { current, view } = await mountSlowFix();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(view().ready).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7_000);
+    });
+    expect(view().ready).toBe(false);
+    expect(stripMessage(view())).toBe("📍 Finding you…");
+
+    await act(async () => {
+      current.resolve({ coords: FIX });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const first = paintedIds(view().origin);
+    expect(first).toEqual(["creosote-bush", "agave"]);
+    expect(stripMessage(view())).toBe("📍 Using your location. Closest plants first.");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(paintedIds(view().origin)).toEqual(first);
+    expect(view().offerDistanceSort).toBe(false);
+  });
+
+  it("paints A to Z at 30 seconds and does not re-sort when the fix arrives at 35 seconds", async () => {
+    vi.useFakeTimers();
+    const { view } = await mountSlowFix();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(view().ready).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7_000);
+    });
+    expect(view().ready).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(view().ready).toBe(true);
+    expect(view().origin).toBeNull();
+    const first = paintedIds(null);
+    expect(first).toEqual(["agave", "creosote-bush"]);
+    expect(stripMessage(view())).toBe("📍 Showing all Quail Creek plants, A to Z.");
+
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({ coords: FIX } as never);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+      await view().recheckServices();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(view().origin).toBeNull();
+    expect(paintedIds(view().origin)).toEqual(first);
+    expect(stripMessage(view())).toBe("📍 Showing all Quail Creek plants, A to Z.");
+    expect(view().offerDistanceSort).toBe(true);
+    expect(readFileSync("src/app/(tabs)/index.tsx", "utf8")).toContain("Sort by distance");
+
+    await act(async () => {
+      view().sortByDistance();
+    });
+    expect(view().origin).toEqual(FIX);
+    expect(paintedIds(view().origin)).toEqual(["creosote-bush", "agave"]);
+    expect(stripMessage(view())).toBe("📍 Using your location. Closest plants first.");
+    expect(view().offerDistanceSort).toBe(false);
   });
 
   it("keeps a denied permission on its own message", async () => {

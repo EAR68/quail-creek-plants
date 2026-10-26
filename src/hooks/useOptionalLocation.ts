@@ -134,8 +134,6 @@ export function useOptionalLocation() {
       setPhase("asking");
       logPhase("asking", phaseNow === "services-off" ? "services=true" : `attempt=${attempt}`);
       await readKnownThenCurrent(() => mountedRef.current, commit, dispatch, attempt, watches.current);
-      if (!mountedRef.current) return;
-      dispatch({ type: "refresh" });
     } finally {
       readingRef.current = false;
     }
@@ -197,6 +195,7 @@ export function useOptionalLocation() {
 
   const listReady = list.pinned !== undefined;
   const listOrigin = list.pinned === undefined ? null : list.pinned;
+  const offerDistanceSort = list.pinned === null && location !== null;
 
   return {
     location,
@@ -207,6 +206,7 @@ export function useOptionalLocation() {
     hide,
     listReady,
     listOrigin,
+    offerDistanceSort,
     pinListOrder,
     noteHomeFocus,
     noteHomeBlur,
@@ -223,7 +223,6 @@ function deliverFix(
 ) {
   dispatch({ type: "cached", fix: point, ageMs });
   dispatch({ type: "fix", fix: point });
-  dispatch({ type: "refresh", fix: point });
   publish(point, "on", detail);
 }
 

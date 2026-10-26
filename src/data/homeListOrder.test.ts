@@ -105,7 +105,7 @@ describe("home list order", () => {
   });
 
   it("falls back to the default order when the wait ends before a fix", () => {
-    expect(HOME_LIST_LOCATION_WAIT_MS).toBe(3000);
+    expect(HOME_LIST_LOCATION_WAIT_MS).toBe(30_000);
     const frames = homeListFrames(plants, [
       { type: "permission", status: "granted" },
       { type: "cached", fix: null },
@@ -114,7 +114,7 @@ describe("home list order", () => {
     expect(ordered(frames)).toEqual([{ ids: ["far", "near", "none"] }]);
   });
 
-  it("re-sorts on the first fix after the A to Z timeout and does not claim closest-first before that", () => {
+  it("keeps the A to Z order when a fix arrives after the list has painted", () => {
     const frames = homeListFrames(plants, [
       { type: "permission", status: "granted" },
       { type: "cached", fix: null },
@@ -122,10 +122,7 @@ describe("home list order", () => {
       { type: "fix", fix: here },
       { type: "fix", fix: farPoint },
     ]);
-    expect(ordered(frames)).toEqual([
-      { ids: ["far", "near", "none"] },
-      { ids: ["near", "far", "none"] },
-    ]);
+    expect(ordered(frames)).toEqual([{ ids: ["far", "near", "none"] }]);
     expect(homeListStripPhase(true, null, "on")).toBe("idle");
     expect(locationStrip(homeListStripPhase(true, null, "on")).message).not.toContain("Closest plants first");
     expect(homeListStripPhase(true, here, "on")).toBe("on");
@@ -171,6 +168,22 @@ describe("home list order", () => {
     ]);
     expect(stableRowOrder(null, ["lantana", "ocotillo"])).toEqual(["lantana", "ocotillo"]);
     expect(stableRowOrder(["slipper-plant"], ["lantana", "ocotillo"])).toEqual(["lantana", "ocotillo"]);
+  });
+
+  it("does not reorder when staging arrives after the first paint", () => {
+    const frames = homeListFrames(plants, [
+      { type: "permission", status: "granted" },
+      { type: "cached", fix: null },
+      { type: "timeout" },
+      { type: "fix", fix: here },
+    ]);
+    const visible = ordered(frames);
+    expect(visible).toEqual([{ ids: ["far", "near", "none"] }]);
+    const withStaging = stableRowOrder(["far", "near", "none"], ["near", "creosote-bush", "far", "none"]);
+    expect(withStaging).toEqual(["far", "near", "none", "creosote-bush"]);
+    expect(locationStrip(homeListStripPhase(true, null, "on")).message).toBe(
+      "📍 Showing all Quail Creek plants, A to Z.",
+    );
   });
 
   it("keeps the no-location alphabetical order when staging arrives late", () => {
@@ -227,8 +240,8 @@ describe("home list order", () => {
     expect(homeListStripPhase(true, here, "on")).toBe("on");
     expect(homeListStripPhase(true, null, "denied")).toBe("denied");
     expect(homeListStripPhase(true, null, "services-off")).toBe("services-off");
-    expect(homeListStripPhase(true, null, "nofix")).toBe("nofix");
-    expect(homeListStripPhase(true, null, "asking")).toBe("asking");
+    expect(homeListStripPhase(true, null, "nofix")).toBe("idle");
+    expect(homeListStripPhase(true, null, "asking")).toBe("idle");
     expect(homeListStripPhase(true, null, "on")).toBe("idle");
   });
 });

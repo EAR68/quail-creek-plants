@@ -3,7 +3,7 @@ import type { LocationPhase } from "@/data/locationStrip";
 import { sortByDistance } from "@/data/nearby";
 
 /** How long the home list waits for a first fix before showing A to Z. */
-export const HOME_LIST_LOCATION_WAIT_MS = 3000;
+export const HOME_LIST_LOCATION_WAIT_MS = 30_000;
 
 /** A cached fix may sort the list only when it is this recent and this close to the live fix. */
 export const HOME_LIST_CACHE_MAX_AGE_MS = 60_000;
@@ -71,8 +71,8 @@ function consider(state: HomeListState): HomeListState {
 }
 
 /**
- * The list paints once. The first fix may replace an A-to-Z pin. A later fix
- * stays off the list until pull-to-refresh.
+ * The list paints once, and that order stays until the user sorts or pulls to refresh.
+ * A fix that arrives after the A-to-Z paint is remembered and does not move the rows.
  */
 export function reduceHomeList(state: HomeListState, event: HomeListEvent): HomeListState {
   switch (event.type) {
@@ -91,7 +91,6 @@ export function reduceHomeList(state: HomeListState, event: HomeListEvent): Home
     case "fix": {
       const next = { ...state, live: event.fix };
       if (state.pinned === undefined) return consider(next);
-      if (state.pinned === null && state.permission === "granted") return { ...next, pinned: event.fix };
       return next;
     }
     case "timeout": {
@@ -126,7 +125,7 @@ export function homeListStripPhase(
 ): LocationPhase {
   if (!ready) return "asking";
   if (origin) return "on";
-  if (phase === "denied" || phase === "services-off" || phase === "nofix" || phase === "asking") return phase;
+  if (phase === "denied" || phase === "services-off") return phase;
   return "idle";
 }
 

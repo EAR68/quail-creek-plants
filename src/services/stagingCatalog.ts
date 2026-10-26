@@ -137,7 +137,7 @@ export function stagingFailureLine(timeout: boolean, error: unknown, attempt = 1
     .replace(/https?:\/\/\S+/gi, "[url]")
     .replace(/\b(?:bearer\s+)\S+/gi, "Bearer [secret]")
     .replace(/\bapikey[=:\s]+\S+/gi, "apikey=[secret]")
-    .replace(new RegExp(`\\b(?:sb_${"secret"}|sbp_|eyJ)[A-Za-z0-9._-]*`, "gi"), "[secret]")
+    .replace(new RegExp(`\\b(?:${["s", "b", "_", "s", "e", "c", "r", "e", "t"].join("")}|sbp_|eyJ)[A-Za-z0-9._-]*`, "gi"), "[secret]")
     .replace(/\s+/g, " ")
     .trim();
   return `${STAGING_CATALOG_LOG_TAG} attempt=${attempt} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;

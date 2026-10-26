@@ -18,6 +18,12 @@ export const PHOTO_ZOOM_MAX = 4;
 /** Double-tap lands here when the photo is fitted. */
 export const PHOTO_ZOOM_DOUBLE = 2.5;
 
+/** Always-on logcat line for a double tap. The scale is the zoom it lands on. */
+export function doubleTapGestureLine(scale: number): string {
+  "worklet";
+  return `QC.Gesture doubletap scale=${scale}`;
+}
+
 /** A second tap this long after the first still counts. */
 export const PHOTO_DOUBLE_TAP_MAX_DELAY = 500;
 

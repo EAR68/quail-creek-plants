@@ -8,10 +8,12 @@ export function LocationStrip({
   phase,
   onAsk,
   onLocationSettingsReturned,
+  hideAsk = false,
 }: {
   phase: LocationPhase;
   onAsk: () => void;
   onLocationSettingsReturned: () => void;
+  hideAsk?: boolean;
 }) {
   const strip = locationStrip(phase);
   return (
@@ -20,7 +22,7 @@ export function LocationStrip({
         {phase === "asking" ? <ActivityIndicator color={theme.colors.saguaro} /> : null}
         <AppText style={styles.message}>{strip.message}</AppText>
       </View>
-      {strip.action === "ask" || strip.action === "retry" ? (
+      {!hideAsk && (strip.action === "ask" || strip.action === "retry") ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={strip.actionLabel ?? "Try again"}

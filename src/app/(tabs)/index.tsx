@@ -24,8 +24,17 @@ export default function NearMeScreen() {
   const catalog = useCatalog();
   const plants = catalog.plants;
   const { filters, active } = usePlantFilters();
-  const { phase, showMe, listReady, listOrigin, pinListOrder, noteHomeFocus, noteHomeBlur, recheckServices } =
-    useUserLocation();
+  const {
+    phase,
+    showMe,
+    listReady,
+    listOrigin,
+    offerDistanceSort,
+    pinListOrder,
+    noteHomeFocus,
+    noteHomeBlur,
+    recheckServices,
+  } = useUserLocation();
   const { scrollRef, onListLayout, onRowLayout } = usePlantListReturn();
   const [showFilters, setShowFilters] = useState(false);
   const [factOffset, setFactOffset] = useState(0);
@@ -82,7 +91,9 @@ export default function NearMeScreen() {
         phase={homeListStripPhase(listReady, listOrigin, phase)}
         onAsk={() => void showMe()}
         onLocationSettingsReturned={() => void recheckServices()}
+        hideAsk={offerDistanceSort}
       />
+      {offerDistanceSort ? <AppButton label="Sort by distance" onPress={pinListOrder} /> : null}
       {model.fact ? (
         <FactOfTheDay
           fact={model.fact}

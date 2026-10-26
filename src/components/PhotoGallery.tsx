@@ -45,6 +45,7 @@ import {
   PHOTO_PAN_ACTIVE_OFFSET,
   PHOTO_ZOOM_MAX,
   PHOTO_ZOOM_SPRING,
+  doubleTapGestureLine,
   doubleTapPhotoZoom,
   finalizePinchTrack,
   focalFromCenter,
@@ -562,6 +563,10 @@ function FullSizeViewer({
     AccessibilityInfo.announceForAccessibility(zoomLevelAnnouncement(nextScale));
   }
 
+  function warnDoubleTap(line: string) {
+    console.warn(line);
+  }
+
   function traceGesture(
     gesture: string,
     state: string,
@@ -797,6 +802,7 @@ function FullSizeViewer({
         if (PHOTO_GESTURE_DEBUG) {
           runOnJS(traceGesture)("tap", "end", event.numberOfPointers, tap.x, tap.y, next.scale, next.translateX, next.translateY, false);
         }
+        runOnJS(warnDoubleTap)(doubleTapGestureLine(next.scale));
         runOnJS(finishZoom)(next);
       });
 

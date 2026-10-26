@@ -14,6 +14,7 @@ import {
   applyFocalZoom,
   clampPhotoPan,
   clampPhotoScale,
+  doubleTapGestureLine,
   doubleTapPhotoZoom,
   panPhoto,
   photoPagingLocked,
@@ -319,6 +320,13 @@ describe("photo zoom math", () => {
     expect(held.translateY).toBeCloseTo(twoFinger.translateY);
     const dragged = panDeltaAfterLift(95, -40, 80, -50);
     expect(dragged).toEqual({ translationX: 15, translationY: 10 });
+  });
+
+  it("logs a double tap as QC.Gesture with the resulting scale", () => {
+    expect(doubleTapGestureLine(PHOTO_ZOOM_DOUBLE)).toBe(`QC.Gesture doubletap scale=${PHOTO_ZOOM_DOUBLE}`);
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    expect(gallery).toContain("doubleTapGestureLine(next.scale)");
+    expect(gallery).toContain("console.warn");
   });
 
   it("lets a double tap through the pager and logs the native gesture", () => {
