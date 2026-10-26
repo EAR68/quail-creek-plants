@@ -6,6 +6,7 @@ import { measureText } from "@/components/measuredText";
 import { bundledCatalog } from "@/services/catalogSource";
 import {
   TAB_LABEL_FLOOR_PX,
+  TAB_SLOT_PAD,
   favoriteButtonWidth,
   homeListCardTier,
   homeTitleLines,
@@ -21,14 +22,13 @@ import { theme } from "@/theme/theme";
 
 const SCALES = [1, 1.3, 1.5, 2] as const;
 const WIDTHS = [320, 390] as const;
-const TAB_LABELS = ["Near Me", "Map", "Browse", "Favorites"] as const;
+const TAB_LABELS = ["Near Me", "Map", "Browse", "Saved"] as const;
 
 const titles = bundledCatalog.listPlants().map((plant) => plant.commonName);
 
 /**
- * Tiers measured from Roboto (semibold 600 for titles, bold 700 for tabs)
- * at these sizes. Tier C is the four-tab bar at 320dp: "Favorites" at the
- * 18px floor is wider than the 64px slot.
+ * Tiers measured from Roboto (semibold 600 for titles, bold 700 for tabs).
+ * The tab label is "Saved". Side padding is 4dp, so four tabs stay on one row.
  */
 const HOME_TIERS: Record<string, ListCardTier> = {
   "320@1": "B",
@@ -42,12 +42,12 @@ const HOME_TIERS: Record<string, ListCardTier> = {
 };
 
 const TAB_TIERS: Record<string, TabTier> = {
-  "320@1": "C",
-  "320@1.3": "C",
-  "320@1.5": "C",
-  "320@2": "C",
+  "320@1": "A",
+  "320@1.3": "B",
+  "320@1.5": "B",
+  "320@2": "B",
   "390@1": "A",
-  "390@1.3": "B",
+  "390@1.3": "A",
   "390@1.5": "B",
   "390@2": "B",
 };
@@ -66,9 +66,9 @@ describe("large type tiers", () => {
     expect(measureText("Barbados)", 21, "semibold")).toBeCloseTo(97.14, 1);
     expect(measureText("Desert", 21, "semibold")).toBeCloseTo(62.2, 1);
     expect(measureText("Thorn-", 21, "semibold")).toBeCloseTo(63.52, 1);
-    expect(measureText("Favorites", 16, "bold")).toBeCloseTo(66.38, 1);
+    expect(measureText("Saved", 16, "bold")).toBeCloseTo(43.95, 1);
+    expect(measureText("Near Me", 16, "bold")).toBeCloseTo(60.98, 1);
     expect(measureText("Browse", 16, "bold")).toBeCloseTo(53.48, 1);
-    expect(measureText("Favorites", 32, "bold")).toBeCloseTo(132.69, 1);
   });
 
   it("keeps home titles on whole words at every checked size", () => {
@@ -134,16 +134,33 @@ describe("large type tiers", () => {
     }
   });
 
-  it("covers three and four tabs at 320dp without going below the floor except by adding a row", () => {
-    const four = tabBarLayout(320, 2, TAB_LABELS);
-    const three = tabBarLayout(320, 2, ["Near Me", "Map", "Browse"]);
-    expect(four.tier).toBe("C");
-    expect(three.tier).toBe("B");
-    expect(three.fontSize).toBeGreaterThanOrEqual(TAB_LABEL_FLOOR_PX);
-    expect(tabSlotWidth(320, 4)).toBe(64);
-    expect(measureText("Favorites", TAB_LABEL_FLOOR_PX, "bold")).toBeGreaterThan(tabSlotWidth(320, 4));
-    expect(four.slot).toBe(tabSlotWidth(320, 2));
-    expect(measureText("Favorites", four.fontSize, "bold")).toBeLessThanOrEqual(four.slot);
+  it("keeps all four tabs on one row and records the widest label against the slot", () => {
+    expect(TAB_SLOT_PAD).toBe(4);
+    const measured = [
+      { width: 320, scale: 1, slot: 72, labelPx: 60.9765625, tier: "A" as const },
+      { width: 320, scale: 1.3, slot: 72, labelPx: 79.26953125, tier: "B" as const },
+      { width: 320, scale: 1.5, slot: 72, labelPx: 91.46484375, tier: "B" as const },
+      { width: 320, scale: 2, slot: 72, labelPx: 121.953125, tier: "B" as const },
+      { width: 390, scale: 1, slot: 89.5, labelPx: 60.9765625, tier: "A" as const },
+      { width: 390, scale: 1.3, slot: 89.5, labelPx: 79.26953125, tier: "A" as const },
+      { width: 390, scale: 1.5, slot: 89.5, labelPx: 91.46484375, tier: "B" as const },
+      { width: 390, scale: 2, slot: 89.5, labelPx: 121.953125, tier: "B" as const },
+    ];
+    for (const row of measured) {
+      const natural = theme.fontSize.caption * row.scale;
+      const widest = TAB_LABELS.map((label) => ({
+        label,
+        px: measureText(label, natural, "bold"),
+      })).reduce((best, item) => (item.px > best.px ? item : best));
+      const layout = tabBarLayout(row.width, row.scale, TAB_LABELS);
+      expect(widest.label, `${row.width}@${row.scale}`).toBe("Near Me");
+      expect(widest.px, `${row.width}@${row.scale}`).toBeCloseTo(row.labelPx, 2);
+      expect(tabSlotWidth(row.width, 4), `${row.width}@${row.scale}`).toBe(row.slot);
+      expect(layout.slot).toBe(row.slot);
+      expect(layout.tier).toBe(row.tier);
+      expect(layout.rows).toBe(1);
+      expect(layout.tier).not.toBe("C");
+    }
   });
 
   it("wires the measured tier into the home cards and the tab bar", () => {
@@ -168,6 +185,20 @@ describe("large type tiers", () => {
     expect(tabs).toContain("allowFontScaling={false}");
     expect(tabs).toContain("minHeight: TAB_ROW_MIN_DP");
     expect(tabs).toContain("accessibilityLabel={label}");
+    expect(tabs).toContain('label: "Saved"');
+    expect(tabs).toContain('icon: "♥"');
+    expect(tabs).toContain('name: "favorites"');
+    expect(tabs).toContain('href: "/favorites"');
+    expect(tabs).not.toContain('label: "Favorites"');
+    expect(favorites).toContain('landmark="Saved"');
+    expect(favorites).toContain("Show saved on map");
+    expect(favorites).not.toContain("My Favorites");
+    expect(favorites).not.toContain("favorites on map");
+    expect(favorites).toContain('openPlantFromList(plant.id, order, "favorites")');
+    expect(ui).not.toContain("Save to Favorites");
+    expect(ui).not.toContain("from favorites");
+    expect(ui).toContain("Add to Saved");
+    expect(ui).toContain("from Saved");
     const favoriteAt = ui.indexOf("\n  favorite:");
     const favorite = ui.slice(favoriteAt, ui.indexOf("favoriteLarge:", favoriteAt));
     expect(favorite).toContain("borderWidth: 1.5");

@@ -17,7 +17,7 @@ export const FAVORITE_LABEL = "Saved";
 
 /** Rendered floor for a shrunk tab label. It does not grow with the font scale. */
 export const TAB_LABEL_FLOOR_PX = 18;
-export const TAB_SLOT_PAD = 8;
+export const TAB_SLOT_PAD = 4;
 export const TAB_ROW_MIN_DP = 56;
 
 const TITLE_SIZE = theme.fontSize.title3;

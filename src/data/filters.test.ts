@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +15,7 @@ import {
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { sortByDistance } from "@/data/nearby";
 import type { PlantView } from "@/data/types";
-import { createFavoritesStore, createMemoryStore } from "@/services/favoritesStore";
+import { FAVORITES_KEY, createFavoritesStore, createMemoryStore } from "@/services/favoritesStore";
 import { adaptCatalog } from "@/data/adaptPlant";
 import catalog from "../../catalog/plants.json";
 
@@ -120,6 +122,18 @@ describe("filters and nearby", () => {
     expect(jubilee).toBeDefined();
     expect(lookCloserForMonth(jubilee?.lookCloser ?? [], 10).length).toBeGreaterThan(0);
     expect(lookCloserForMonth(jubilee?.lookCloser ?? [], 3)).toEqual([]);
+  });
+
+  it("loads favorites that were already stored under the saved-plants key", async () => {
+    expect(FAVORITES_KEY).toBe("quail-creek-plants.saved");
+    const memory = createMemoryStore({
+      [FAVORITES_KEY]: JSON.stringify(["ocotillo", "lantana"]),
+    });
+    const store = createFavoritesStore(memory);
+    expect(await store.load()).toEqual(["ocotillo", "lantana"]);
+    const provider = readFileSync("src/state/AppState.tsx", "utf8");
+    expect(provider).toContain("deviceFavorites.load()");
+    expect(provider).toContain("deviceFavorites.save(");
   });
 
   it("saves favorite ids on the device store", async () => {

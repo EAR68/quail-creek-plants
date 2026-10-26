@@ -15,7 +15,7 @@ const TABS = [
   { name: "index", href: "/", label: "Near Me", icon: "📍" },
   { name: "map", href: "/map", label: "Map", icon: "🗺️" },
   { name: "browse", href: "/browse", label: "Browse", icon: "🔎" },
-  { name: "favorites", href: "/favorites", label: "Favorites", icon: "♥" },
+  { name: "favorites", href: "/favorites", label: "Saved", icon: "♥" },
 ] as const;
 
 export default function TabLayout() {

@@ -35,13 +35,13 @@ export default function FavoritesScreen() {
   return (
     <Screen
       scrollRef={scrollRef}
-      landmark="My Favorites"
+      landmark="Saved"
       refreshing={catalog.refreshing}
       onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
     >
       <SavedPlantsNote />
       <AppText kind="title1" accessibilityRole="header">
-        My Favorites
+        Saved
       </AppText>
       {catalog.ready ? (
       <>
@@ -76,10 +76,10 @@ export default function FavoritesScreen() {
       )}
       {catalog.ready && closer ? <LookCloserCard plant={closer.plant} prompt={closer.prompt} month={month} /> : null}
       <AppButton
-        label="🗺️ Show favorites on map"
+        label="🗺️ Show saved on map"
         href={{ pathname: "/map", params: { saved: "1" } }}
         tone="secondary"
-        accessibilityLabel="Show favorites on map"
+        accessibilityLabel="Show saved on map"
       />
     </Screen>
   );
