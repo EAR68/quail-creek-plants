@@ -126,6 +126,7 @@ export function homeListStripPhase(
   if (!ready) return "asking";
   if (origin) return "on";
   if (phase === "denied" || phase === "services-off") return phase;
+  if (phase === "on") return "found";
   return "idle";
 }
 

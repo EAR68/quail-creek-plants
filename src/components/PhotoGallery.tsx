@@ -31,6 +31,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { OFFLINE_TEXT_BREAK } from "@/components/mapFallback";
 import {
   acceptPhotoIndex,
+  photoIndexForPlant,
   photoIndexFromScroll,
   VIEWER_CAPTION_DRAG_FALLBACK_MS,
   viewerCaptionIndex,
@@ -100,9 +101,11 @@ const PHOTO_HEIGHT = 220;
 export function PhotoGallery({
   photos,
   plantName,
+  plantId,
 }: {
   photos: PlantPhoto[];
   plantName: string;
+  plantId: string;
 }) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const frameNode = useRef<ComponentRef<typeof View>>(null);
@@ -111,6 +114,19 @@ export function PhotoGallery({
   const [index, setIndex] = useState(0);
   const indexRef = useRef(0);
   const lockedIndex = useRef<number | null>(null);
+  const [shownPlant, setShownPlant] = useState(plantId);
+  const [scrollGeneration, setScrollGeneration] = useState(0);
+  const plantChanged = shownPlant !== plantId;
+  let displayIndex = photoIndexForPlant(plantChanged, index, photos.length);
+  if (plantChanged) {
+    setShownPlant(plantId);
+    setIndex(0);
+    setScrollGeneration((generation) => generation + 1);
+    displayIndex = 0;
+  } else if (displayIndex !== index) {
+    setIndex(displayIndex);
+    setScrollGeneration((generation) => generation + 1);
+  }
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerEpoch, setViewerEpoch] = useState(0);
   const viewerFailed = useRef(false);
@@ -139,10 +155,21 @@ export function PhotoGallery({
   }
 
   function rememberIndex(next: number) {
-    const clamped = Math.min(photos.length - 1, Math.max(0, next));
+    const clamped = photoIndexForPlant(false, next, photos.length);
     indexRef.current = clamped;
     setIndex(clamped);
   }
+
+  useLayoutEffect(() => {
+    const next = photoIndexForPlant(false, index, photos.length);
+    indexRef.current = next;
+    lockedIndex.current = null;
+    scrollX.current = frameWidth.current * next;
+    scroller.current?.scrollTo({ x: frameWidth.current * next, animated: false });
+    // index is current on the render that bumps scrollGeneration. Listing it would
+    // snap the pager on every Previous and Next and bring the caption flicker back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollGeneration]);
 
   function go(delta: number) {
     const next = Math.min(photos.length - 1, Math.max(0, indexRef.current + delta));
@@ -272,6 +299,7 @@ export function PhotoGallery({
         }}
       >
         <ScrollView
+          key={plantId}
           ref={scroller}
           horizontal
           pagingEnabled
@@ -311,7 +339,7 @@ export function PhotoGallery({
       </View>
       <View style={styles.inset}>
         <PhotoPager
-          index={index}
+          index={displayIndex}
           count={photos.length}
           onPrevious={() => go(-1)}
           onNext={() => go(1)}
@@ -325,10 +353,11 @@ export function PhotoGallery({
       </View>
       <ViewerErrorBoundary key={viewerEpoch} debug={PHOTO_GESTURE_DEBUG} open={viewerOpen} onClose={recoverViewer}>
         <FullSizeViewer
+          plantId={plantId}
           plantName={plantName}
           visible={viewerOpen}
           photos={photos}
-          index={index}
+          index={displayIndex}
           reduceMotion={reduceMotion}
           onIndexChange={onViewerIndex}
           onClose={closeViewer}
@@ -471,6 +500,7 @@ function PhotoGestureDebugOverlay() {
 }
 
 function FullSizeViewer({
+  plantId,
   plantName,
   visible,
   photos,
@@ -479,6 +509,7 @@ function FullSizeViewer({
   onIndexChange,
   onClose,
 }: {
+  plantId: string;
   plantName: string;
   visible: boolean;
   photos: PlantPhoto[];
@@ -528,6 +559,14 @@ function FullSizeViewer({
   const frameWidth = useRef(320);
   const indexRef = useRef(index);
   const stepScroll = useRef<{ index: number; animated: boolean } | null>(null);
+  const [seenPlant, setSeenPlant] = useState(plantId);
+  const [seenCount, setSeenCount] = useState(photos.length);
+  const [scrollGeneration, setScrollGeneration] = useState(0);
+  if (seenPlant !== plantId || seenCount !== photos.length) {
+    if (seenPlant !== plantId) setSeenPlant(plantId);
+    if (seenCount !== photos.length) setSeenCount(photos.length);
+    setScrollGeneration((generation) => generation + 1);
+  }
   const buttonPage = useRef<number | null>(null);
   const [seenIndex, setSeenIndex] = useState(index);
   if (index !== seenIndex) {
@@ -1032,6 +1071,15 @@ function FullSizeViewer({
   }, []);
 
   useLayoutEffect(() => {
+    const next = photoIndexForPlant(false, index, photos.length);
+    indexRef.current = next;
+    buttonPage.current = null;
+    scroller.current?.scrollTo({ x: frameWidth.current * next, animated: false });
+    // Same as the mini pager: only a plant change or an out-of-range clamp may move this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollGeneration]);
+
+  useLayoutEffect(() => {
     indexRef.current = index;
     const identity = resetPhotoZoom();
     zoomTarget.current = identity;
@@ -1093,6 +1141,7 @@ function FullSizeViewer({
         >
           <GestureDetector gesture={photoGesture}>
           <GestureScrollView
+            key={plantId}
             ref={scroller}
             // The pager's native handler runs with the double tap. Waiting for it
             // held every one-finger swipe until the tap timed out.

@@ -123,8 +123,10 @@ describe("home list order", () => {
       { type: "fix", fix: farPoint },
     ]);
     expect(ordered(frames)).toEqual([{ ids: ["far", "near", "none"] }]);
-    expect(homeListStripPhase(true, null, "on")).toBe("idle");
-    expect(locationStrip(homeListStripPhase(true, null, "on")).message).not.toContain("Closest plants first");
+    expect(homeListStripPhase(true, null, "on")).toBe("found");
+    expect(locationStrip(homeListStripPhase(true, null, "on")).message).toBe(
+      "Location found. Tap Sort by distance.",
+    );
     expect(homeListStripPhase(true, here, "on")).toBe("on");
     expect(locationStrip(homeListStripPhase(true, here, "on")).message).toContain("Closest plants first");
   });
@@ -182,6 +184,9 @@ describe("home list order", () => {
     const withStaging = stableRowOrder(["far", "near", "none"], ["near", "creosote-bush", "far", "none"]);
     expect(withStaging).toEqual(["far", "near", "none", "creosote-bush"]);
     expect(locationStrip(homeListStripPhase(true, null, "on")).message).toBe(
+      "Location found. Tap Sort by distance.",
+    );
+    expect(locationStrip(homeListStripPhase(true, null, "nofix")).message).toBe(
       "📍 Showing all Quail Creek plants, A to Z.",
     );
   });
@@ -242,6 +247,6 @@ describe("home list order", () => {
     expect(homeListStripPhase(true, null, "services-off")).toBe("services-off");
     expect(homeListStripPhase(true, null, "nofix")).toBe("idle");
     expect(homeListStripPhase(true, null, "asking")).toBe("idle");
-    expect(homeListStripPhase(true, null, "on")).toBe("idle");
+    expect(homeListStripPhase(true, null, "on")).toBe("found");
   });
 });

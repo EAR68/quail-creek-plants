@@ -1,3 +1,13 @@
+/**
+ * Photo 1 when the plant changed. Otherwise the same index, never past the last photo.
+ * A carried index that is past the new plant's photos would leave a blank page.
+ */
+export function photoIndexForPlant(plantChanged: boolean, index: number, count: number): number {
+  if (plantChanged || count <= 0) return 0;
+  const next = Number.isFinite(index) ? Math.trunc(index) : 0;
+  return Math.min(count - 1, Math.max(0, next));
+}
+
 /** Which photo the counter should show. A locked target ignores stray scroll offsets. */
 export function photoIndexFromScroll(offset: number, width: number, count: number): number {
   if (width <= 0 || count <= 0) return 0;

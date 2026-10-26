@@ -850,7 +850,7 @@ describe("home location wait", () => {
     });
     expect(view().origin).toBeNull();
     expect(paintedIds(view().origin)).toEqual(first);
-    expect(stripMessage(view())).toBe("📍 Showing all Quail Creek plants, A to Z.");
+    expect(stripMessage(view())).toBe("Location found. Tap Sort by distance.");
     expect(view().offerDistanceSort).toBe(true);
     expect(readFileSync("src/app/(tabs)/index.tsx", "utf8")).toContain("Sort by distance");
 

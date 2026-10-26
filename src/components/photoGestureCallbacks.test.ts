@@ -172,6 +172,7 @@ describe("full-size photo gesture callbacks", () => {
         createElement(PhotoGallery, {
           photos: [{ file: "lantana_1_shrub.jpg", caption: "Shrub" }],
           plantName: "Lantana",
+          plantId: "lantana",
         }),
       );
     });

@@ -3,6 +3,8 @@ import { createElement, forwardRef, useImperativeHandle, type ReactNode, type Re
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as photoViewer from "@/components/photoViewer";
+import { captionReverts } from "@/components/photoPager";
 import { beginPlantSession } from "@/data/plantSwipe";
 import type { PlantView } from "@/data/types";
 import PlantDetailScreen from "@/app/plant/[id]";
@@ -14,17 +16,33 @@ type RecordedGesture = {
   handlers: Record<string, GestureHandler>;
 };
 
-const { gestures, plants, route, setParams } = vi.hoisted(() => {
+const { gestures, plants, route, setParams, scrolls } = vi.hoisted(() => {
   (globalThis as { __DEV__?: boolean }).__DEV__ = false;
   return {
     gestures: [] as RecordedGesture[],
     plants: {} as Record<string, PlantView>,
     route: { id: "lantana", trail: "", name: "" },
     setParams: vi.fn(),
+    scrolls: [] as { kind: string; x: number; animated?: boolean }[],
   };
 });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function scroller(name: string) {
+  return forwardRef(function Scroller(
+    props: { children?: ReactNode },
+    ref: Ref<{ scrollTo: (opts: { x: number; animated?: boolean }) => void }>,
+  ) {
+    useImperativeHandle(ref, () => ({
+      scrollTo(opts: { x: number; animated?: boolean }) {
+        scrolls.push({ kind: name, x: opts.x, animated: opts.animated });
+      },
+    }));
+    const { children, ...rest } = props;
+    return createElement(name, rest, children);
+  });
+}
 
 function host(name: string) {
   return function Host(props: { children?: ReactNode | ((state: { pressed: boolean }) => ReactNode) }) {
@@ -62,7 +80,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "android", select: (options: { android?: unknown }) => options.android },
   Pressable: host("Pressable"),
   RefreshControl: host("RefreshControl"),
-  ScrollView: host("ScrollView"),
+  ScrollView: scroller("ScrollView"),
   StatusBar: { currentHeight: 24 },
   StyleSheet: { create: (styles: unknown) => styles, absoluteFillObject: {}, hairlineWidth: 1 },
   Text: host("Text"),
@@ -102,7 +120,7 @@ vi.mock("react-native-gesture-handler", () => {
     GestureDetector: host("GestureDetector"),
     GestureHandlerRootView: host("GestureHandlerRootView"),
     NativeViewGestureHandler,
-    ScrollView: host("GestureScrollView"),
+    ScrollView: scroller("GestureScrollView"),
   };
 });
 
@@ -327,6 +345,117 @@ describe("plant page navigation", () => {
       lastPrevious.props.onPress();
     });
     expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail });
+  });
+
+  function withPhotos(id: string, count: number) {
+    plants[id].photos = Array.from({ length: count }, (_, photo) => ({
+      file: `${id}_${photo}.jpg`,
+      caption: `Shot ${photo + 1}`,
+    }));
+  }
+
+  function pressText(renderer: ReactTestRenderer, text: string): ReactTestInstance {
+    const matches = renderer.root.findAll((node) => {
+      if (String(node.type) !== "Pressable") return false;
+      if (node.props?.accessibilityRole !== "button" || typeof node.props.onPress !== "function") return false;
+      const lines: string[] = [];
+      const visit = (item: ReactTestInstance) => {
+        for (const child of item.children ?? []) {
+          if (typeof child === "string") lines.push(child);
+          else visit(child);
+        }
+      };
+      visit(node);
+      return lines.includes(text);
+    });
+    expect(matches, text).toHaveLength(1);
+    return matches[0];
+  }
+
+  function showPlant(id: string) {
+    route.id = id;
+    act(() => {
+      renderer?.update(createElement(PlantDetailScreen));
+    });
+  }
+
+  it("opens the next plant on photo 1 when the old index is past its photos", () => {
+    withPhotos("lantana", 10);
+    withPhotos("yucca", 2);
+    const page = renderPage();
+    const nextPhoto = pressText(page, "Next ›");
+    act(() => {
+      for (let step = 0; step < 8; step += 1) nextPhoto.props.onPress();
+    });
+    expect(visibleText(page)).toContain("Photo 9 of 10");
+    expect(visibleText(page)).toContain("9 of 10");
+
+    scrolls.length = 0;
+    const captions: string[] = [];
+    const pager = vi.spyOn(photoViewer, "photoPagerLabel").mockImplementation((index: number, count: number) => {
+      const place = Math.min(Math.max(count, 1), Math.max(1, index + 1));
+      const label = `Photo ${place} of ${count}`;
+      captions.push(label);
+      return label;
+    });
+    const counter = vi.spyOn(photoViewer, "viewerCounterLabel").mockImplementation((index: number, count: number) => {
+      const place = Math.min(Math.max(count, 1), Math.max(1, index + 1));
+      const label = `${place} of ${count}`;
+      captions.push(label);
+      return label;
+    });
+    try {
+      showPlant("yucca");
+      const lines = visibleText(renderer!);
+      expect(lines).toContain("Photo 1 of 2");
+      expect(lines).toContain("1 of 2");
+      expect(lines).not.toContain("Photo 9 of 2");
+      expect(lines).not.toContain("9 of 2");
+      expect(captions.filter((label) => label.startsWith("Photo ")).every((label) => label === "Photo 1 of 2")).toBe(true);
+      expect(captions.filter((label) => !label.startsWith("Photo ")).every((label) => label === "1 of 2")).toBe(true);
+      expect(captionReverts(captions.map(() => 0))).toBe(false);
+      expect(scrolls.filter((scroll) => scroll.kind === "ScrollView").some((scroll) => scroll.x === 0 && scroll.animated === false)).toBe(true);
+      expect(scrolls.filter((scroll) => scroll.kind === "GestureScrollView").some((scroll) => scroll.x === 0 && scroll.animated === false)).toBe(true);
+    } finally {
+      pager.mockRestore();
+      counter.mockRestore();
+    }
+  });
+
+  it("resets the full-size viewer when Previous or Next plant opens another plant", () => {
+    withPhotos("ocotillo", 4);
+    withPhotos("lantana", 10);
+    withPhotos("yucca", 2);
+    const page = renderPage();
+    act(() => {
+      for (let step = 0; step < 8; step += 1) pressText(page, "Next ›").props.onPress();
+    });
+    act(() => {
+      button(page, "View full size photo of Lantana").props.onPress();
+    });
+    expect(visibleText(page)).toContain("9 of 10");
+
+    scrolls.length = 0;
+    act(() => {
+      button(page, "Next plant, Red Yucca").props.onPress();
+    });
+    showPlant("yucca");
+    expect(visibleText(renderer!)).toContain("1 of 2");
+    expect(visibleText(renderer!)).toContain("Photo 1 of 2");
+    expect(scrolls.some((scroll) => scroll.kind === "GestureScrollView" && scroll.x === 0 && scroll.animated === false)).toBe(true);
+
+    act(() => {
+      for (let step = 0; step < 1; step += 1) pressText(renderer!, "Next ›").props.onPress();
+    });
+    scrolls.length = 0;
+    act(() => {
+      button(renderer!, "Previous plant, Lantana").props.onPress();
+    });
+    showPlant("lantana");
+    expect(visibleText(renderer!)).toContain("1 of 10");
+    expect(visibleText(renderer!)).toContain("Photo 1 of 10");
+    expect(scrolls.some((scroll) => scroll.kind === "ScrollView" && scroll.x === 0 && scroll.animated === false)).toBe(true);
+    expect(scrolls.some((scroll) => scroll.kind === "GestureScrollView" && scroll.x === 0 && scroll.animated === false)).toBe(true);
   });
 
   it("does not substitute another plant when the fact id is missing", () => {

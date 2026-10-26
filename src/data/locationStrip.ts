@@ -1,4 +1,4 @@
-export type LocationPhase = "idle" | "asking" | "on" | "denied" | "services-off" | "nofix";
+export type LocationPhase = "idle" | "asking" | "on" | "denied" | "services-off" | "nofix" | "found";
 
 /** How long a granted fix request may sit before we say we could not find you. */
 export const LOCATION_FIX_WAIT_MS = 15_000;
@@ -58,6 +58,13 @@ export function locationAttemptPhase(input: {
 
 /** The Near Me strip. Permission is asked only from the button, never on its own. */
 export function locationStrip(phase: LocationPhase): LocationStrip {
+  if (phase === "found") {
+    return {
+      message: "Location found. Tap Sort by distance.",
+      action: "none",
+      actionLabel: null,
+    };
+  }
   if (phase === "asking") {
     return { message: "📍 Finding you…", action: "none", actionLabel: null };
   }

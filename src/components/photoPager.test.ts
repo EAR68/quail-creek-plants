@@ -5,11 +5,13 @@ import { describe, expect, it } from "vitest";
 import {
   acceptPhotoIndex,
   captionReverts,
+  photoIndexForPlant,
   photoIndexFromScroll,
   viewerCaptionFrames,
   viewerSettledIndex,
   VIEWER_CAPTION_HYSTERESIS,
 } from "@/components/photoPager";
+import { photoPagerLabel, viewerCounterLabel } from "@/components/photoViewer";
 
 describe("photo counter", () => {
   it("changes once when the next photo is chosen", () => {
@@ -116,5 +118,19 @@ describe("photo counter", () => {
 
     const swipe = viewerSettledIndex(0, width, width, count, null);
     expect(swipe).toEqual({ index: 1, buttonTarget: null, publish: true });
+  });
+
+  it("resets to photo 1 when the carried index is past the new plant, without a caption flicker", () => {
+    const carried = 8;
+    const nextCount = 3;
+    expect(carried).toBeGreaterThanOrEqual(nextCount);
+    const index = photoIndexForPlant(true, carried, nextCount);
+    const frames = [viewerCounterLabel(index, nextCount)];
+    expect(index).toBe(0);
+    expect(frames).toEqual(["1 of 3"]);
+    expect(photoPagerLabel(index, nextCount)).toBe("Photo 1 of 3");
+    expect(captionReverts([index])).toBe(false);
+    expect(photoIndexForPlant(false, carried, nextCount)).toBe(nextCount - 1);
+    expect(viewerCounterLabel(photoIndexForPlant(false, carried, nextCount), nextCount)).toBe("3 of 3");
   });
 });

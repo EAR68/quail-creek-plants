@@ -166,7 +166,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
 
   return (
     <View style={styles.column}>
-      <PhotoGallery photos={plant.photos} plantName={plant.commonName} />
+      <PhotoGallery photos={plant.photos} plantName={plant.commonName} plantId={plant.id} />
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
