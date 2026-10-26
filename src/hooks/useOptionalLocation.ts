@@ -8,7 +8,7 @@ import {
   type HomeListEvent,
   type HomeListFix,
 } from "@/data/homeListOrder";
-import type { LocationPhase } from "@/data/locationStrip";
+import { LOCATION_FIX_WAIT_MS, locationAttemptPhase, type LocationPhase } from "@/data/locationStrip";
 
 export type UserLocation = HomeListFix;
 
@@ -34,7 +34,7 @@ export function useOptionalLocation() {
         }
         if (current.status === "denied") {
           dispatch({ type: "permission", status: "denied" });
-          publish(null, "off");
+          publish(null, "denied");
           return;
         }
         dispatch({ type: "permission", status: "undetermined" });
@@ -75,7 +75,7 @@ export function useOptionalLocation() {
         status = asked.status;
       }
       if (status !== "granted") {
-        publish(null, "off");
+        publish(null, "denied");
         dispatch({ type: "permission", status: "denied" });
         dispatch({ type: "refresh", fix: null });
         return;
@@ -84,7 +84,7 @@ export function useOptionalLocation() {
       await readKnownThenCurrent(() => true, publish, dispatch);
       dispatch({ type: "refresh" });
     } catch {
-      publish(null, "off");
+      publish(null, "nofix");
       dispatch({ type: "refresh", fix: null });
     }
   }
@@ -132,19 +132,50 @@ async function readKnownThenCurrent(
   if (!stillActive()) return;
   dispatch({ type: "cached", fix: cached, ageMs });
 
+  let servicesEnabled: boolean | null = null;
   try {
-    const position = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
-    });
+    servicesEnabled = await Location.hasServicesEnabledAsync();
+  } catch {
+    servicesEnabled = null;
+  }
+  if (!stillActive()) return;
+  if (servicesEnabled === false) {
+    publish(null, locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }));
+    dispatch({ type: "timeout" });
+    return;
+  }
+
+  try {
+    const position = await withDeadline(
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+        mayShowUserSettingsDialog: false,
+      }),
+      LOCATION_FIX_WAIT_MS,
+    );
     if (!stillActive()) return;
     const fix = { latitude: position.coords.latitude, longitude: position.coords.longitude };
     publish(fix, "on");
     dispatch({ type: "fix", fix });
   } catch {
     if (!stillActive()) return;
-    if (!cached) {
-      publish(null, "off");
-      dispatch({ type: "timeout" });
-    }
+    publish(null, locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }));
+    dispatch({ type: "timeout" });
   }
+}
+
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Location fix timed out.")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }

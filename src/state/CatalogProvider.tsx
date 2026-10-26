@@ -1,6 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Network from "expo-network";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 
+import { networkBecameReachable, type NetworkSnapshot } from "@/components/mapRecovery";
 import { adaptCatalog } from "@/data/adaptPlant";
 import { bundledCatalogRecords } from "@/data/catalog";
 import {
@@ -14,6 +17,13 @@ import {
   type StagingSession,
 } from "@/data/catalogPublish";
 import type { PlantView } from "@/data/types";
+import {
+  initialStagingRetry,
+  queueStagingRetry,
+  reduceStagingRetry,
+  type StagingRetryEvent,
+  type StagingRetryState,
+} from "@/services/catalogRetry";
 import { bundledCatalog } from "@/services/catalogSource";
 import {
   CATALOG_CACHE_KEY,
@@ -47,6 +57,38 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   );
   const [refreshing, setRefreshing] = useState(false);
   const session = useRef<StagingSession>({ attempt: 0, timedOut: false, outcome: "pending" });
+  const retry = useRef<StagingRetryState>(initialStagingRetry());
+  const retryTimer = useRef<{ cancel: () => void } | null>(null);
+  const loadRef = useRef<(attempt: number) => Promise<void>>(async () => undefined);
+
+  const clearRetryTimer = useCallback(() => {
+    retryTimer.current?.cancel();
+    retryTimer.current = null;
+  }, []);
+
+  const beginRetry = useCallback(() => {
+    const effect = reduceStagingRetry(retry.current, { type: "start" });
+    retry.current = effect.state;
+    if (!effect.start) return;
+    clearRetryTimer();
+    const next = openStagingSession(session.current.attempt);
+    session.current = next;
+    loadRef.current(next.attempt).catch(() => undefined);
+  }, [clearRetryTimer]);
+
+  const applyRetry = useCallback((event: StagingRetryEvent) => {
+    if (event.type === "start") return;
+    const effect = reduceStagingRetry(retry.current, event);
+    retry.current = effect.state;
+    clearRetryTimer();
+    if (effect.delayMs != null && effect.delayMs > 0) {
+      retryTimer.current = queueStagingRetry(effect.delayMs, () => {
+        retryTimer.current = null;
+        beginRetry();
+      });
+    }
+    if (effect.start) beginRetry();
+  }, [beginRetry, clearRetryTimer]);
 
   const load = useCallback(async (attempt: number) => {
     const online = await phoneIsOnline();
@@ -60,6 +102,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         write: (text) => AsyncStorage.setItem(CATALOG_CACHE_KEY, text),
       },
       bundled: bundledCatalogRecords,
+      attempt,
     });
     if (!stagingResultIsCurrent(session.current, attempt)) return;
     session.current = stagingSessionResolved(session.current, result.origin === "remote");
@@ -68,10 +111,17 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       plants: withRemotePhotos(adaptCatalog(result.records), true),
       savedNote: result.savedNote,
     });
-  }, [env.anonKey]);
+    applyRetry({ type: "result", kind: result.failure, savedNote: result.savedNote });
+  }, [applyRetry, env.anonKey]);
+
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
 
   const refresh = useCallback(async () => {
     if (!env.staging) return;
+    clearRetryTimer();
+    retry.current = { ...initialStagingRetry(), inFlight: true };
     const next = openStagingSession(session.current.attempt);
     session.current = next;
     setRefreshing(true);
@@ -80,22 +130,43 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     } finally {
       if (stagingResultIsCurrent(session.current, next.attempt)) setRefreshing(false);
     }
-  }, [env.staging, load]);
+  }, [clearRetryTimer, env.staging, load]);
 
   useEffect(() => {
     if (!env.staging) return;
     const next = openStagingSession(session.current.attempt);
     session.current = next;
+    retry.current = { ...retry.current, inFlight: true };
     const timer = setTimeout(() => {
       if (!stagingResultIsCurrent(session.current, next.attempt)) return;
       if (session.current.outcome === "remote") return;
       session.current = stagingSessionTimedOut(session.current);
-      warnStagingFailure(true, new Error("Staging catalog was still loading."));
+      warnStagingFailure(true, new Error("Staging catalog was still loading."), next.attempt);
       dispatchPublish({ type: "timeout" });
     }, STAGING_CATALOG_WAIT_MS);
     void load(next.attempt).finally(() => clearTimeout(timer));
-    return () => clearTimeout(timer);
-  }, [env.staging, load]);
+    return () => {
+      clearTimeout(timer);
+      clearRetryTimer();
+    };
+  }, [clearRetryTimer, env.staging, load]);
+
+  useEffect(() => {
+    if (!env.staging) return;
+    const app = AppState.addEventListener("change", (next) => {
+      if (next === "active") applyRetry({ type: "foreground" });
+    });
+    let previous: NetworkSnapshot | null = null;
+    const net = Network.addNetworkStateListener((state) => {
+      const became = networkBecameReachable(previous, state);
+      previous = state;
+      if (became) applyRetry({ type: "online" });
+    });
+    return () => {
+      app.remove();
+      net.remove();
+    };
+  }, [applyRetry, env.staging]);
 
   useEffect(() => {
     if (!__DEV__ || typeof window === "undefined") return;

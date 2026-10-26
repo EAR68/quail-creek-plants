@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { act, create } from "react-test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as Location from "expo-location";
 
@@ -14,6 +14,7 @@ vi.mock("expo-location", () => ({
   requestForegroundPermissionsAsync: vi.fn(() => new Promise(() => undefined)),
   getLastKnownPositionAsync: vi.fn(() => new Promise(() => undefined)),
   getCurrentPositionAsync: vi.fn(() => new Promise(() => undefined)),
+  hasServicesEnabledAsync: vi.fn(async () => true),
 }));
 
 function deferred<T>() {
@@ -24,7 +25,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function ProbeView(_props: { ready: boolean; origin: unknown }) {
+function ProbeView(_props: { ready: boolean; origin: unknown; phase: string }) {
   return null;
 }
 
@@ -33,12 +34,26 @@ function Probe() {
   return createElement(ProbeView, {
     ready: location.listReady,
     origin: location.listOrigin,
+    phase: location.phase,
   });
 }
 
 describe("home location wait", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    vi.mocked(Location.getForegroundPermissionsAsync).mockReset();
+    vi.mocked(Location.getForegroundPermissionsAsync).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(Location.requestForegroundPermissionsAsync).mockReset();
+    vi.mocked(Location.requestForegroundPermissionsAsync).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(Location.getLastKnownPositionAsync).mockReset();
+    vi.mocked(Location.getLastKnownPositionAsync).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(Location.getCurrentPositionAsync).mockReset();
+    vi.mocked(Location.getCurrentPositionAsync).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(Location.hasServicesEnabledAsync).mockReset();
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
   });
 
   it("shows the list when the permission check never finishes", async () => {
@@ -128,5 +143,51 @@ describe("home location wait", () => {
       await Promise.resolve();
     });
     expect(renderer!.root.findByType(ProbeView).props.origin).toEqual(recent);
+  });
+
+  it("says the phone location is off without calling for a fix", async () => {
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(false);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const probe = renderer!.root.findByType(ProbeView).props;
+    expect(probe.phase).toBe("services-off");
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+  });
+
+  it("says it could not find you when permission is granted and the fix fails", async () => {
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getCurrentPositionAsync).mockRejectedValue(new Error("Current location is unavailable."));
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(renderer!.root.findByType(ProbeView).props.phase).toBe("nofix");
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalled();
+  });
+
+  it("keeps a denied permission on its own message", async () => {
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "denied" } as never);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(renderer!.root.findByType(ProbeView).props.phase).toBe("denied");
+    expect(Location.hasServicesEnabledAsync).not.toHaveBeenCalled();
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
   });
 });

@@ -119,7 +119,7 @@ export function homeListStripPhase(
 ): LocationPhase {
   if (!ready) return "asking";
   if (origin) return "on";
-  if (phase === "off") return "off";
+  if (phase === "denied" || phase === "services-off" || phase === "nofix") return phase;
   return "idle";
 }
 

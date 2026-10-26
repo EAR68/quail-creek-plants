@@ -1,4 +1,5 @@
 import type { PlantView } from "@/data/types";
+import { stagingErrorKind, type StagingErrorKind } from "@/services/catalogRetry";
 
 /**
  * Staging builds set EXPO_PUBLIC_CATALOG_SOURCE=staging.
@@ -70,6 +71,8 @@ export type CatalogLoad = {
   records: unknown[];
   origin: "remote" | "cache" | "bundle";
   savedNote: boolean;
+  /** Null when the remote catalog arrived. Validation failures are not retried. */
+  failure: StagingErrorKind | null;
 };
 
 type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
@@ -127,7 +130,7 @@ export function withRemotePhotos(plants: readonly PlantView[], staging: boolean)
 }
 
 /** One logcat line. Keys and URLs are removed so a release build can print it. */
-export function stagingFailureLine(timeout: boolean, error: unknown): string {
+export function stagingFailureLine(timeout: boolean, error: unknown, attempt = 1): string {
   const name = error instanceof Error && error.name ? error.name : "Error";
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "Staging catalog failed.";
   const message = raw
@@ -137,11 +140,11 @@ export function stagingFailureLine(timeout: boolean, error: unknown): string {
     .replace(new RegExp(`\\b(?:sb_${"secret"}|sbp_|eyJ)[A-Za-z0-9._-]*`, "gi"), "[secret]")
     .replace(/\s+/g, " ")
     .trim();
-  return `${STAGING_CATALOG_LOG_TAG} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
+  return `${STAGING_CATALOG_LOG_TAG} attempt=${attempt} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
 }
 
-export function warnStagingFailure(timeout: boolean, error: unknown): void {
-  console.warn(stagingFailureLine(timeout, error));
+export function warnStagingFailure(timeout: boolean, error: unknown, attempt = 1): void {
+  console.warn(stagingFailureLine(timeout, error, attempt));
 }
 
 export async function loadStagingCatalog(options: {
@@ -151,13 +154,15 @@ export async function loadStagingCatalog(options: {
   fetcher: Fetcher;
   cache: CatalogCache;
   bundled: unknown[];
+  attempt?: number;
 }): Promise<CatalogLoad> {
   if (!options.staging) {
-    return { records: options.bundled, origin: "bundle", savedNote: false };
+    return { records: options.bundled, origin: "bundle", savedNote: false, failure: null };
   }
   const saved = await options.cache.read();
   try {
-    if (!options.online || !options.anonKey) throw new Error("Staging catalog is unavailable.");
+    if (!options.anonKey) throw new Error("Staging catalog is unavailable.");
+    if (!options.online) throw new Error("Staging catalog is offline.");
     const headers = stagingAuthHeaders(options.anonKey);
     const [plants, photos, locations] = await Promise.all([
       readTable(options.fetcher, "plants", PLANT_COLUMNS, headers),
@@ -167,11 +172,16 @@ export async function loadStagingCatalog(options: {
     const assembled = assembleStagingRows(plants, photos, locations);
     if (!assembled) throw new Error("Staging catalog was incomplete.");
     await options.cache.write(JSON.stringify(assembled));
-    return { records: assembled, origin: "remote", savedNote: false };
+    return { records: assembled, origin: "remote", savedNote: false, failure: null };
   } catch (error) {
-    warnStagingFailure(false, error);
+    warnStagingFailure(false, error, options.attempt ?? 1);
     const fallback = recordsFromCache(saved, options.bundled);
-    return { records: fallback.records, origin: fallback.origin, savedNote: true };
+    return {
+      records: fallback.records,
+      origin: fallback.origin,
+      savedNote: true,
+      failure: stagingErrorKind(error),
+    };
   }
 }
 
