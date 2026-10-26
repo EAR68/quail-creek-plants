@@ -4,6 +4,8 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { adaptCatalog } from "@/data/adaptPlant";
+import { plants as bundledPlants } from "@/data/catalog";
+import { initialCatalogPublish, reduceCatalogPublish } from "@/data/catalogPublish";
 import { choosePlantImage } from "@/services/plantImageSource";
 import {
   LOCATION_COLUMNS,
@@ -213,9 +215,33 @@ describe("staging catalog", () => {
     expect(cache.text()).toBe(saved);
     expect(result.origin).toBe("cache");
     expect(result.savedNote).toBe(true);
-    expect(SAVED_PLANTS_NOTE).toBe("Showing saved plants");
     expect(adaptCatalog(result.records)[0]?.commonName).toBe("Cached Ocotillo");
     expect(adaptCatalog(result.records)[0]?.locations).toHaveLength(1);
+  });
+
+  it("names the on-phone list without saying saved, and hides that note after staging arrives", () => {
+    expect(SAVED_PLANTS_NOTE).toBe("Showing plants stored on this phone");
+    expect(SAVED_PLANTS_NOTE.toLowerCase()).not.toContain("saved");
+    const note = readFileSync(path.join(process.cwd(), "src/components/SavedPlantsNote.tsx"), "utf8");
+    expect(note).toContain("accessibilityLabel={SAVED_PLANTS_NOTE}");
+    expect(note).not.toMatch(/Showing saved/i);
+    const screens = ["index.tsx", "browse.tsx", "favorites.tsx", "map.tsx", "plant/[id].tsx"];
+    for (const screen of screens) {
+      const file = screen.startsWith("plant/")
+        ? path.join(process.cwd(), "src/app", screen)
+        : path.join(process.cwd(), "src/app/(tabs)", screen);
+      expect(readFileSync(file, "utf8")).not.toMatch(/Showing saved/i);
+    }
+
+    const waiting = reduceCatalogPublish(initialCatalogPublish(true, bundledPlants), { type: "timeout" });
+    expect(waiting.savedNote).toBe(true);
+    expect(waiting.plants.map((plant) => plant.id)).toEqual(bundledPlants.map((plant) => plant.id));
+    const staging = bundledPlants.map((plant) =>
+      plant.id === "ocotillo" ? { ...plant, commonName: "Staging Ocotillo" } : plant,
+    );
+    const arrived = reduceCatalogPublish(waiting, { type: "resolved", plants: staging, savedNote: false });
+    expect(arrived.savedNote).toBe(false);
+    expect(arrived.plants.find((plant) => plant.id === "ocotillo")?.commonName).toBe("Staging Ocotillo");
   });
 
   it("logs a staging failure without keys or secret URLs", async () => {

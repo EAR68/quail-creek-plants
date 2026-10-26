@@ -9,7 +9,13 @@ export function SavedPlantsNote({ style }: { style?: StyleProp<ViewStyle> }) {
   const { savedNote } = useCatalog();
   if (!savedNote) return null;
   return (
-    <View accessibilityLiveRegion="polite" style={[styles.note, style]}>
+    <View
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={SAVED_PLANTS_NOTE}
+      accessibilityLiveRegion="polite"
+      style={[styles.note, style]}
+    >
       <AppText kind="caption" color={theme.colors.inkMuted}>
         {SAVED_PLANTS_NOTE}
       </AppText>

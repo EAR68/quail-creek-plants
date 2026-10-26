@@ -7,7 +7,7 @@ import type { PlantView } from "@/data/types";
  */
 export const STAGING_SUPABASE_URL = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
 export const PLANT_PHOTO_BUCKET = "plant-photos";
-export const SAVED_PLANTS_NOTE = "Showing saved plants";
+export const SAVED_PLANTS_NOTE = "Showing plants stored on this phone";
 export const STAGING_CATALOG_LOG_TAG = "QC.StagingCatalog";
 export const CATALOG_CACHE_KEY = "quail-creek.staging-catalog.v1";
 
