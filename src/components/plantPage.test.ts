@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as photoViewer from "@/components/photoViewer";
 import { captionReverts } from "@/components/photoPager";
+import { PHOTO_GESTURE_DEBUG } from "@/components/photoZoom";
 import { beginPlantSession } from "@/data/plantSwipe";
 import type { PlantView } from "@/data/types";
 import PlantDetailScreen from "@/app/plant/[id]";
@@ -98,6 +99,7 @@ vi.mock("react-native-reanimated", () => ({
   useAnimatedStyle: (style: () => unknown) => style(),
   useReducedMotion: () => false,
   useSharedValue: (value: unknown) => ({ value }),
+  withSpring: (value: unknown) => value,
   withTiming: (value: unknown) => value,
 }));
 
@@ -456,6 +458,43 @@ describe("plant page navigation", () => {
     expect(visibleText(renderer!)).toContain("Photo 1 of 10");
     expect(scrolls.some((scroll) => scroll.kind === "ScrollView" && scroll.x === 0 && scroll.animated === false)).toBe(true);
     expect(scrolls.some((scroll) => scroll.kind === "GestureScrollView" && scroll.x === 0 && scroll.animated === false)).toBe(true);
+  });
+
+  it("renders no gesture debug panel and still logs pinch and double tap", () => {
+    expect(PHOTO_GESTURE_DEBUG).toBe(false);
+    const page = renderPage();
+    act(() => {
+      button(page, "View full size photo of Lantana").props.onPress();
+    });
+    expect(visibleText(page)).not.toContain("gesture log");
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const doubleTap = gestures.find((gesture) => gesture.kind === "Tap" && gesture.handlers.onEnd);
+      expect(doubleTap).toBeTruthy();
+      act(() => {
+        doubleTap!.handlers.onEnd?.({ x: 40, y: 50, numberOfPointers: 1 }, { activate() {}, fail() {} });
+      });
+
+      const pinch = gestures.find((gesture) => gesture.kind === "Pinch" && gesture.handlers.onFinalize);
+      expect(pinch).toBeTruthy();
+      act(() => {
+        pinch!.handlers.onStart?.({ focalX: 20, focalY: 30, numberOfPointers: 2, scale: 1 }, { activate() {}, fail() {} });
+        pinch!.handlers.onUpdate?.({ focalX: 20, focalY: 30, numberOfPointers: 2, scale: 2 }, { activate() {}, fail() {} });
+        pinch!.handlers.onFinalize?.({}, { activate() {}, fail() {} });
+      });
+
+      const lines = warn.mock.calls.map((call) => String(call[0]));
+      expect(lines).toContain("QC.Gesture doubletap scale=2.5");
+      expect(lines.some((line) => line.startsWith("QC.Gesture pinch scale="))).toBe(true);
+      const logged = log.mock.calls.map((call) => String(call[0]));
+      expect(logged.some((line) => line.startsWith("pinch ") || line.startsWith("tap ") || line.startsWith("pan "))).toBe(false);
+      expect(visibleText(page)).not.toContain("gesture log");
+    } finally {
+      warn.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it("does not substitute another plant when the fact id is missing", () => {

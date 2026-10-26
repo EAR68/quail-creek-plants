@@ -24,6 +24,12 @@ export function doubleTapGestureLine(scale: number): string {
   return `QC.Gesture doubletap scale=${scale}`;
 }
 
+/** Always-on logcat line for a pinch. The scale is the zoom it lands on. */
+export function pinchGestureLine(scale: number): string {
+  "worklet";
+  return `QC.Gesture pinch scale=${scale}`;
+}
+
 /** A second tap this long after the first still counts. */
 export const PHOTO_DOUBLE_TAP_MAX_DELAY = 500;
 
@@ -33,7 +39,11 @@ export const PHOTO_DOUBLE_TAP_MAX_DISTANCE = 48;
 /** How far a zoomed one-finger drag must move before it pans. */
 export const PHOTO_PAN_ACTIVE_OFFSET = 24;
 
-/** Phone log. Off unless EXPO_PUBLIC_PHOTO_GESTURE_DEBUG is "1" or "true". */
+/**
+ * On-screen gesture panel.
+ * Off unless EXPO_PUBLIC_PHOTO_GESTURE_DEBUG is "1" or "true".
+ * QC.Gesture logcat lines for pinch and double tap stay on either way.
+ */
 export function photoGestureDebugEnabled(
   flag: string | undefined = process.env.EXPO_PUBLIC_PHOTO_GESTURE_DEBUG,
 ): boolean {

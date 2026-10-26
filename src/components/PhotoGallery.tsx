@@ -48,6 +48,7 @@ import {
   PHOTO_ZOOM_SPRING,
   doubleTapGestureLine,
   doubleTapPhotoZoom,
+  pinchGestureLine,
   finalizePinchTrack,
   focalFromCenter,
   leftoverPanDecision,
@@ -602,7 +603,7 @@ function FullSizeViewer({
     AccessibilityInfo.announceForAccessibility(zoomLevelAnnouncement(nextScale));
   }
 
-  function warnDoubleTap(line: string) {
+  function warnGesture(line: string) {
     console.warn(line);
   }
 
@@ -841,7 +842,7 @@ function FullSizeViewer({
         if (PHOTO_GESTURE_DEBUG) {
           runOnJS(traceGesture)("tap", "end", event.numberOfPointers, tap.x, tap.y, next.scale, next.translateX, next.translateY, false);
         }
-        runOnJS(warnDoubleTap)(doubleTapGestureLine(next.scale));
+        runOnJS(warnGesture)(doubleTapGestureLine(next.scale));
         runOnJS(finishZoom)(next);
       });
 
@@ -921,6 +922,7 @@ function FullSizeViewer({
         if (PHOTO_GESTURE_DEBUG) {
           runOnJS(traceGesture)("pinch", "end", lastPointers.value, 0, 0, settled.scale, settled.translateX, settled.translateY, false);
         }
+        runOnJS(warnGesture)(pinchGestureLine(settled.scale));
         runOnJS(finishPinch)(settled);
       });
 

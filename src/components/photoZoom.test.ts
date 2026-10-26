@@ -16,6 +16,7 @@ import {
   clampPhotoScale,
   doubleTapGestureLine,
   doubleTapPhotoZoom,
+  pinchGestureLine,
   panPhoto,
   photoPagingLocked,
   photoPanLimit,
@@ -327,6 +328,17 @@ describe("photo zoom math", () => {
     const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
     expect(gallery).toContain("doubleTapGestureLine(next.scale)");
     expect(gallery).toContain("console.warn");
+  });
+
+  it("logs a pinch as QC.Gesture with the resulting scale", () => {
+    expect(pinchGestureLine(2)).toBe("QC.Gesture pinch scale=2");
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    const finalize = gallery.slice(gallery.indexOf(".onFinalize("), gallery.indexOf("const pan = Gesture.Pan()"));
+    expect(finalize).toContain("pinchGestureLine(settled.scale)");
+    const debugGate = finalize.indexOf("if (PHOTO_GESTURE_DEBUG)");
+    const logCall = finalize.indexOf("runOnJS(warnGesture)(pinchGestureLine(settled.scale))");
+    expect(debugGate).toBeGreaterThanOrEqual(0);
+    expect(logCall).toBeGreaterThan(finalize.indexOf("}", debugGate));
   });
 
   it("lets a double tap through the pager and logs the native gesture", () => {
