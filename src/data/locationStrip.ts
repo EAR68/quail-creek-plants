@@ -7,10 +7,13 @@ export const LOCATION_FIX_WAIT_MS = 15_000;
 export const LOCATION_LAST_KNOWN_WAIT_MS = 2_000;
 
 /**
- * expo-location does not emit provider changes. While services are off, a focused
- * screen asks again on this interval, inside the 5–10 second window.
+ * expo-location does not emit provider changes. While services are off, or a fix
+ * has failed, a focused screen asks again on this interval, inside the 5–10 second window.
  */
 export const LOCATION_SERVICES_POLL_MS = 8_000;
+
+/** Shorter wait for a lower-accuracy or watch fallback after the balanced request fails. */
+export const LOCATION_FALLBACK_WAIT_MS = 4_000;
 
 export const LOCATION_LOG_TAG = "QC.Location";
 
@@ -21,6 +24,11 @@ export function locationPhaseLine(phase: LocationPhase, detail: string): string 
 
 export function warnLocationPhase(phase: LocationPhase, detail: string): void {
   console.warn(locationPhaseLine(phase, detail));
+}
+
+/** One line per try. Repeated attempts stay visible when the phase does not change. */
+export function logLocationAttempt(detail: string): void {
+  console.warn(`${LOCATION_LOG_TAG} ${detail}`);
 }
 
 export type LocationStrip = {

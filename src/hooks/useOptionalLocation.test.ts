@@ -8,6 +8,7 @@ import { replaceLockOnOriginChange } from "@/data/homeListOrder";
 import { LOCATION_SERVICES_POLL_MS } from "@/data/locationStrip";
 import { sortByDistance } from "@/data/nearby";
 import { useOptionalLocation } from "@/hooks/useOptionalLocation";
+import { readDeviceFix } from "@/services/deviceLocation";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,12 +37,19 @@ vi.mock("react-native", () => ({
   },
 }));
 
+vi.mock("@/services/deviceLocation", () => ({
+  readDeviceFix: vi.fn(async () => null),
+}));
+
 vi.mock("expo-location", () => ({
-  Accuracy: { Balanced: 3 },
+  Accuracy: { Lowest: 1, Balanced: 3, High: 4 },
   getForegroundPermissionsAsync: vi.fn(() => new Promise(() => undefined)),
   requestForegroundPermissionsAsync: vi.fn(() => new Promise(() => undefined)),
   getLastKnownPositionAsync: vi.fn(() => new Promise(() => undefined)),
   getCurrentPositionAsync: vi.fn(() => new Promise(() => undefined)),
+  watchPositionAsync: vi.fn(async () => {
+    throw new Error("watch unavailable");
+  }),
   hasServicesEnabledAsync: vi.fn(async () => true),
 }));
 
@@ -110,6 +118,12 @@ describe("home location wait", () => {
     vi.mocked(Location.getCurrentPositionAsync).mockImplementation(() => new Promise(() => undefined));
     vi.mocked(Location.hasServicesEnabledAsync).mockReset();
     vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.watchPositionAsync).mockReset();
+    vi.mocked(Location.watchPositionAsync).mockImplementation(async () => {
+      throw new Error("watch unavailable");
+    });
+    vi.mocked(readDeviceFix).mockReset();
+    vi.mocked(readDeviceFix).mockResolvedValue(null);
   });
 
   it("shows the list when the permission check never finishes", async () => {
@@ -253,6 +267,106 @@ describe("home location wait", () => {
     const probe = renderer!.root.findByType(ProbeView).props;
     expect(probe.phase).toBe("on");
     expect(probe.origin).toEqual({ latitude: 31.89, longitude: -110.94 });
+  });
+
+  it("sorts by distance when the first fix fails and a later one arrives", async () => {
+    vi.useFakeTimers();
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockRejectedValue(new Error("Current location is unavailable."));
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const view = () => renderer!.root.findByType(ProbeView).props;
+    expect(view().phase).toBe("nofix");
+    expect(view().origin).toBeNull();
+    expect(sortByDistance(PLACED, null).map((row) => row.plant.id)).toEqual(["agave", "creosote-bush"]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCATION_SERVICES_POLL_MS);
+    });
+    expect(view().phase).toBe("nofix");
+
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({ coords: FIX } as never);
+    await act(async () => {
+      view().noteHomeFocus();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCATION_SERVICES_POLL_MS);
+    });
+    const lines = warn.mock.calls.map((call: unknown[]) => String(call[0]));
+    expect(view().phase).toBe("on");
+    expect(view().origin).toEqual(FIX);
+    expectNearestFirst(view().origin!);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("QC.Location attempt=1"),
+        expect.stringContaining("QC.Location phase=nofix fix=failed"),
+        expect.stringContaining("QC.Location attempt=2"),
+        expect.stringContaining("QC.Location phase=on fix"),
+      ]),
+    );
+  });
+
+  it("sorts by a device provider fix when the fused request fails", async () => {
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockRejectedValue(new Error("Current location is unavailable."));
+    vi.mocked(readDeviceFix).mockResolvedValue({
+      latitude: FIX.latitude,
+      longitude: FIX.longitude,
+      ageMs: 500,
+      provider: "gps",
+    });
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const probe = renderer!.root.findByType(ProbeView).props;
+    expect(probe.phase).toBe("on");
+    expect(probe.origin).toEqual(FIX);
+    expectNearestFirst(probe.origin);
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+    expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).toEqual(
+      expect.arrayContaining([expect.stringContaining("QC.Location attempt=1 device provider=gps")]),
+    );
+  });
+
+  it("uses a fresh last-known fix when every current request fails", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-25T15:00:00Z"));
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue({
+      coords: FIX,
+      timestamp: Date.now() - 1_000,
+    } as never);
+    vi.mocked(Location.getCurrentPositionAsync).mockRejectedValue(new Error("Current location is unavailable."));
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const probe = renderer!.root.findByType(ProbeView).props;
+    expect(probe.phase).toBe("on");
+    expect(probe.origin).toEqual(FIX);
+    expectNearestFirst(probe.origin);
   });
 
   it("says it could not find you when permission is granted and the fix fails", async () => {

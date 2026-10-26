@@ -3,6 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import {
+  HOME_LIST_CACHE_MAX_AGE_MS,
   HOME_LIST_LOCATION_WAIT_MS,
   initialHomeListState,
   reduceHomeList,
@@ -10,13 +11,16 @@ import {
   type HomeListFix,
 } from "@/data/homeListOrder";
 import {
+  LOCATION_FALLBACK_WAIT_MS,
   LOCATION_FIX_WAIT_MS,
   LOCATION_LAST_KNOWN_WAIT_MS,
   LOCATION_SERVICES_POLL_MS,
   locationAttemptPhase,
+  logLocationAttempt,
   warnLocationPhase,
   type LocationPhase,
 } from "@/data/locationStrip";
+import { readDeviceFix } from "@/services/deviceLocation";
 
 export type UserLocation = HomeListFix;
 
@@ -29,6 +33,7 @@ export function useOptionalLocation() {
   const phaseRef = useRef<LocationPhase>("idle");
   const mountedRef = useRef(true);
   const readingRef = useRef(false);
+  const attemptRef = useRef(0);
   const recheckRef = useRef<() => Promise<void>>(async () => undefined);
   const logPhase = useCallback((next: LocationPhase, detail: string) => {
     if (loggedPhase.current === next) return;
@@ -64,7 +69,8 @@ export function useOptionalLocation() {
         if (!gate.current) return;
         if (current.status === "granted") {
           dispatch({ type: "permission", status: "granted" });
-          await readKnownThenCurrent(() => gate.current, publish, dispatch);
+          attemptRef.current += 1;
+          await readKnownThenCurrent(() => gate.current, publish, dispatch, attemptRef.current);
           return;
         }
         if (current.status === "denied") {
@@ -102,20 +108,27 @@ export function useOptionalLocation() {
   }, []);
 
   const recheckServices = useCallback(async () => {
-    if (!mountedRef.current || phaseRef.current !== "services-off" || readingRef.current) return;
+    if (!mountedRef.current || readingRef.current) return;
+    const phaseNow = phaseRef.current;
+    if (phaseNow !== "services-off" && phaseNow !== "nofix") return;
     readingRef.current = true;
     try {
-      let servicesEnabled = false;
-      try {
-        servicesEnabled = await Location.hasServicesEnabledAsync();
-      } catch {
-        servicesEnabled = false;
+      if (phaseNow === "services-off") {
+        let servicesEnabled = false;
+        try {
+          servicesEnabled = await Location.hasServicesEnabledAsync();
+        } catch {
+          servicesEnabled = false;
+        }
+        if (!mountedRef.current || phaseRef.current !== "services-off" || !servicesEnabled) return;
       }
-      if (!mountedRef.current || phaseRef.current !== "services-off" || !servicesEnabled) return;
+      if (!mountedRef.current) return;
+      attemptRef.current += 1;
+      const attempt = attemptRef.current;
       phaseRef.current = "asking";
       setPhase("asking");
-      logPhase("asking", "services=true");
-      await readKnownThenCurrent(() => mountedRef.current, commit, dispatch);
+      logPhase("asking", phaseNow === "services-off" ? "services=true" : `attempt=${attempt}`);
+      await readKnownThenCurrent(() => mountedRef.current, commit, dispatch, attempt);
       if (!mountedRef.current) return;
       dispatch({ type: "refresh" });
     } finally {
@@ -135,7 +148,7 @@ export function useOptionalLocation() {
   }, []);
 
   useEffect(() => {
-    if (phase !== "services-off" || !homeFocused) return;
+    if (!homeFocused || (phase !== "services-off" && phase !== "nofix")) return;
     const timer = setInterval(() => {
       void recheckRef.current();
     }, LOCATION_SERVICES_POLL_MS);
@@ -163,7 +176,8 @@ export function useOptionalLocation() {
         return;
       }
       dispatch({ type: "permission", status: "granted" });
-      await readKnownThenCurrent(() => true, publish, dispatch);
+      attemptRef.current += 1;
+      await readKnownThenCurrent(() => true, publish, dispatch, attemptRef.current);
       dispatch({ type: "refresh" });
     } catch {
       publish(null, "nofix", "error");
@@ -195,10 +209,24 @@ export function useOptionalLocation() {
   };
 }
 
+function deliverFix(
+  point: UserLocation,
+  ageMs: number | null,
+  detail: string,
+  publish: (fix: UserLocation | null, phase: LocationPhase, detail: string) => void,
+  dispatch: (event: HomeListEvent) => void,
+) {
+  dispatch({ type: "cached", fix: point, ageMs });
+  dispatch({ type: "fix", fix: point });
+  dispatch({ type: "refresh", fix: point });
+  publish(point, "on", detail);
+}
+
 async function readKnownThenCurrent(
   stillActive: () => boolean,
   publish: (fix: UserLocation | null, phase: LocationPhase, detail: string) => void,
   dispatch: (event: HomeListEvent) => void,
+  attempt: number,
 ) {
   let servicesEnabled: boolean | null = null;
   try {
@@ -217,8 +245,29 @@ async function readKnownThenCurrent(
     return;
   }
 
+  logLocationAttempt(`attempt=${attempt} device`);
+  let device: Awaited<ReturnType<typeof readDeviceFix>> = null;
+  try {
+    device = await withDeadline(readDeviceFix(), LOCATION_FALLBACK_WAIT_MS);
+  } catch {
+    device = null;
+  }
+  if (!stillActive()) return;
+  if (device && device.ageMs >= 0 && device.ageMs <= HOME_LIST_CACHE_MAX_AGE_MS) {
+    logLocationAttempt(`attempt=${attempt} device provider=${device.provider} age=${device.ageMs}`);
+    deliverFix(
+      { latitude: device.latitude, longitude: device.longitude },
+      device.ageMs,
+      "fix",
+      publish,
+      dispatch,
+    );
+    return;
+  }
+
   let cached: UserLocation | null = null;
   let ageMs: number | null = null;
+  logLocationAttempt(`attempt=${attempt} last-known`);
   try {
     const last = await withDeadline(Location.getLastKnownPositionAsync(), LOCATION_LAST_KNOWN_WAIT_MS);
     if (last) {
@@ -232,6 +281,7 @@ async function readKnownThenCurrent(
   if (!stillActive()) return;
   dispatch({ type: "cached", fix: cached, ageMs });
 
+  logLocationAttempt(`attempt=${attempt} current accuracy=balanced`);
   try {
     const position = await withDeadline(
       Location.getCurrentPositionAsync({
@@ -244,14 +294,105 @@ async function readKnownThenCurrent(
     const fix = { latitude: position.coords.latitude, longitude: position.coords.longitude };
     publish(fix, "on", "fix");
     dispatch({ type: "fix", fix });
+    return;
   } catch {
-    if (!stillActive()) return;
-    publish(
-      null,
-      locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }),
-      "fix=failed",
+    logLocationAttempt(`attempt=${attempt} current accuracy=balanced failed`);
+  }
+  if (!stillActive()) return;
+
+  const lowest = await requestCurrent(attempt, "lowest", Location.Accuracy.Lowest, LOCATION_FALLBACK_WAIT_MS);
+  if (!stillActive()) return;
+  if (lowest) {
+    publish(lowest, "on", "fix");
+    dispatch({ type: "fix", fix: lowest });
+    return;
+  }
+
+  const high = await requestCurrent(attempt, "high", Location.Accuracy.High, LOCATION_FALLBACK_WAIT_MS);
+  if (!stillActive()) return;
+  if (high) {
+    publish(high, "on", "fix");
+    dispatch({ type: "fix", fix: high });
+    return;
+  }
+
+  logLocationAttempt(`attempt=${attempt} watch accuracy=lowest`);
+  const watched = await watchOnce(LOCATION_FALLBACK_WAIT_MS);
+  if (!stillActive()) return;
+  if (watched) {
+    publish(watched, "on", "fix");
+    dispatch({ type: "fix", fix: watched });
+    return;
+  }
+  logLocationAttempt(`attempt=${attempt} watch accuracy=lowest failed`);
+
+  if (cached && ageMs !== null && ageMs >= 0 && ageMs <= HOME_LIST_CACHE_MAX_AGE_MS) {
+    logLocationAttempt(`attempt=${attempt} last-known age=${ageMs}`);
+    deliverFix(cached, ageMs, "fix", publish, dispatch);
+    return;
+  }
+
+  publish(
+    null,
+    locationAttemptPhase({ permission: "granted", servicesEnabled, position: "failed" }),
+    `fix=failed attempt=${attempt}`,
+  );
+  dispatch({ type: "timeout" });
+}
+
+async function requestCurrent(
+  attempt: number,
+  label: string,
+  accuracy: number,
+  waitMs: number,
+): Promise<UserLocation | null> {
+  logLocationAttempt(`attempt=${attempt} current accuracy=${label}`);
+  try {
+    const position = await withDeadline(
+      Location.getCurrentPositionAsync({
+        accuracy,
+        mayShowUserSettingsDialog: false,
+      }),
+      waitMs,
     );
-    dispatch({ type: "timeout" });
+    return { latitude: position.coords.latitude, longitude: position.coords.longitude };
+  } catch {
+    logLocationAttempt(`attempt=${attempt} current accuracy=${label} failed`);
+    return null;
+  }
+}
+
+async function watchOnce(waitMs: number): Promise<UserLocation | null> {
+  const subscription: { current: { remove: () => void } | null } = { current: null };
+  try {
+    const position = await withDeadline(
+      new Promise<Awaited<ReturnType<typeof Location.getCurrentPositionAsync>>>((resolve, reject) => {
+        Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Lowest,
+            mayShowUserSettingsDialog: false,
+            timeInterval: 1_000,
+            distanceInterval: 0,
+          },
+          (update) => {
+            subscription.current?.remove();
+            subscription.current = null;
+            resolve(update);
+          },
+        ).then(
+          (next) => {
+            subscription.current = next;
+          },
+          (error: unknown) => reject(error),
+        );
+      }),
+      waitMs,
+    );
+    return { latitude: position.coords.latitude, longitude: position.coords.longitude };
+  } catch {
+    return null;
+  } finally {
+    subscription.current?.remove();
   }
 }
 
