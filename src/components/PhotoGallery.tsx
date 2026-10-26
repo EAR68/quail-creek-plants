@@ -565,7 +565,11 @@ function FullSizeViewer({
   const [seenCount, setSeenCount] = useState(photos.length);
   const [scrollGeneration, setScrollGeneration] = useState(0);
   if (seenPlant !== plantId || seenCount !== photos.length) {
-    if (seenPlant !== plantId) setSeenPlant(plantId);
+    if (seenPlant !== plantId) {
+      setSeenPlant(plantId);
+      setScale(1);
+      setPinching(false);
+    }
     if (seenCount !== photos.length) setSeenCount(photos.length);
     setScrollGeneration((generation) => generation + 1);
   }
@@ -1079,23 +1083,6 @@ function FullSizeViewer({
     const next = photoIndexForPlant(false, index, photos.length);
     indexRef.current = next;
     buttonPage.current = null;
-    const identity = resetPhotoZoom();
-    zoomTarget.current = identity;
-    scaleRef.current = identity.scale;
-    scaleSv.value = identity.scale;
-    txSv.value = identity.translateX;
-    tySv.value = identity.translateY;
-    pagingLocked.value = photoPagingLocked(identity.scale);
-    savedScale.value = identity.scale;
-    savedTx.value = identity.translateX;
-    savedTy.value = identity.translateY;
-    pinchLive.value = false;
-    pinchAnchored.value = false;
-    originEventScale.value = 1;
-    panAdopt.value = false;
-    tapDirection.value = "up";
-    setScale(identity.scale);
-    setPinching(false);
     scroller.current?.scrollTo({ x: frameWidth.current * next, animated: false });
     // Same as the mini pager: only a plant change or an out-of-range clamp may move this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1117,14 +1104,11 @@ function FullSizeViewer({
     pinchAnchored.value = false;
     originEventScale.value = 1;
     panAdopt.value = false;
-    tapDirection.value = "up";
-    setScale(identity.scale);
-    setPinching(false);
     const pending = stepScroll.current;
     if (!pending || pending.index !== index) return;
     stepScroll.current = null;
     scroller.current?.scrollTo({ x: frameWidth.current * index, animated: pending.animated });
-  }, [index, indexRef, originEventScale, pagingLocked, panAdopt, pinchAnchored, pinchLive, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, tapDirection, txSv, tySv]);
+  }, [plantId, index, indexRef, originEventScale, pagingLocked, panAdopt, pinchAnchored, pinchLive, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
 
   const zoomStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: txSv.value }, { translateY: tySv.value }, { scale: scaleSv.value }],
