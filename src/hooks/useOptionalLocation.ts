@@ -1,5 +1,6 @@
 import * as Location from "expo-location";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { AppState } from "react-native";
 
 import {
   HOME_LIST_LOCATION_WAIT_MS,
@@ -11,6 +12,7 @@ import {
 import {
   LOCATION_FIX_WAIT_MS,
   LOCATION_LAST_KNOWN_WAIT_MS,
+  LOCATION_SERVICES_POLL_MS,
   locationAttemptPhase,
   warnLocationPhase,
   type LocationPhase,
@@ -21,21 +23,41 @@ export type UserLocation = HomeListFix;
 export function useOptionalLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
   const [phase, setPhase] = useState<LocationPhase>("idle");
+  const [homeFocused, setHomeFocused] = useState(false);
   const [list, dispatch] = useReducer(reduceHomeList, undefined, initialHomeListState);
   const loggedPhase = useRef<LocationPhase>("idle");
-  const logPhase = (next: LocationPhase, detail: string) => {
+  const phaseRef = useRef<LocationPhase>("idle");
+  const mountedRef = useRef(true);
+  const readingRef = useRef(false);
+  const recheckRef = useRef<() => Promise<void>>(async () => undefined);
+  const logPhase = useCallback((next: LocationPhase, detail: string) => {
     if (loggedPhase.current === next) return;
     loggedPhase.current = next;
     warnLocationPhase(next, detail);
-  };
+  }, []);
+  const commit = useCallback(
+    (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
+      if (!mountedRef.current) return;
+      setLocation(fix);
+      phaseRef.current = nextPhase;
+      setPhase(nextPhase);
+      logPhase(nextPhase, detail);
+    },
+    [logPhase],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const gate = { current: true };
     const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
       if (!gate.current) return;
-      setLocation(fix);
-      setPhase(nextPhase);
-      logPhase(nextPhase, detail);
+      commit(fix, nextPhase, detail);
     };
     Location.getForegroundPermissionsAsync()
       .then(async (current) => {
@@ -58,7 +80,7 @@ export function useOptionalLocation() {
     return () => {
       gate.current = false;
     };
-  }, []);
+  }, [commit]);
 
   useEffect(() => {
     if (list.pinned !== undefined) return;
@@ -71,16 +93,61 @@ export function useOptionalLocation() {
   }, []);
 
   const noteHomeFocus = useCallback(() => {
+    setHomeFocused(true);
     dispatch({ type: "focus" });
   }, []);
 
+  const noteHomeBlur = useCallback(() => {
+    setHomeFocused(false);
+  }, []);
+
+  const recheckServices = useCallback(async () => {
+    if (!mountedRef.current || phaseRef.current !== "services-off" || readingRef.current) return;
+    readingRef.current = true;
+    try {
+      let servicesEnabled = false;
+      try {
+        servicesEnabled = await Location.hasServicesEnabledAsync();
+      } catch {
+        servicesEnabled = false;
+      }
+      if (!mountedRef.current || phaseRef.current !== "services-off" || !servicesEnabled) return;
+      phaseRef.current = "asking";
+      setPhase("asking");
+      logPhase("asking", "services=true");
+      await readKnownThenCurrent(() => mountedRef.current, commit, dispatch);
+      if (!mountedRef.current) return;
+      dispatch({ type: "refresh" });
+    } finally {
+      readingRef.current = false;
+    }
+  }, [commit, logPhase]);
+
+  useEffect(() => {
+    recheckRef.current = recheckServices;
+  }, [recheckServices]);
+
+  useEffect(() => {
+    const app = AppState.addEventListener("change", (next) => {
+      if (next === "active") void recheckRef.current();
+    });
+    return () => app.remove();
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "services-off" || !homeFocused) return;
+    const timer = setInterval(() => {
+      void recheckRef.current();
+    }, LOCATION_SERVICES_POLL_MS);
+    return () => clearInterval(timer);
+  }, [homeFocused, phase]);
+
   async function showMe() {
+    phaseRef.current = "asking";
     setPhase("asking");
     logPhase("asking", "button");
     const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
-      setLocation(fix);
-      setPhase(nextPhase);
-      logPhase(nextPhase, detail);
+      commit(fix, nextPhase, detail);
     };
     try {
       const current = await Location.getForegroundPermissionsAsync();
@@ -105,9 +172,7 @@ export function useOptionalLocation() {
   }
 
   function hide() {
-    setLocation(null);
-    setPhase("idle");
-    logPhase("idle", "hide");
+    commit(null, "idle", "hide");
     dispatch({ type: "refresh", fix: null });
   }
 
@@ -125,6 +190,8 @@ export function useOptionalLocation() {
     listOrigin,
     pinListOrder,
     noteHomeFocus,
+    noteHomeBlur,
+    recheckServices,
   };
 }
 

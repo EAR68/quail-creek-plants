@@ -7,9 +7,11 @@ import { theme } from "@/theme/theme";
 export function LocationStrip({
   phase,
   onAsk,
+  onLocationSettingsReturned,
 }: {
   phase: LocationPhase;
   onAsk: () => void;
+  onLocationSettingsReturned: () => void;
 }) {
   const strip = locationStrip(phase);
   return (
@@ -46,7 +48,9 @@ export function LocationStrip({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={strip.actionLabel}
-          onPress={() => void openPhoneLocationSettings()}
+          onPress={() => {
+            void openPhoneLocationSettings().then(() => onLocationSettingsReturned());
+          }}
           style={styles.button}
         >
           <AppText kind="button" color={theme.colors.saguaro} style={styles.buttonText}>

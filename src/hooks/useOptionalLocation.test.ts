@@ -4,9 +4,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as Location from "expo-location";
 
+import { replaceLockOnOriginChange } from "@/data/homeListOrder";
+import { LOCATION_SERVICES_POLL_MS } from "@/data/locationStrip";
+import { sortByDistance } from "@/data/nearby";
 import { useOptionalLocation } from "@/hooks/useOptionalLocation";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const FIX = { latitude: 31.89, longitude: -110.94 };
+const PLACED = [
+  { id: "agave", commonName: "Agave", locations: [{ latitude: 32.2, longitude: -111.2 }] },
+  { id: "creosote-bush", commonName: "Creosote Bush", locations: [FIX] },
+];
+
+const appState = vi.hoisted(() => {
+  const listeners = new Set<(state: string) => void>();
+  return {
+    listeners,
+    emit(state: string) {
+      for (const listener of listeners) listener(state);
+    },
+  };
+});
+
+vi.mock("react-native", () => ({
+  AppState: {
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      appState.listeners.add(listener);
+      return { remove: () => appState.listeners.delete(listener) };
+    },
+  },
+}));
 
 vi.mock("expo-location", () => ({
   Accuracy: { Balanced: 3 },
@@ -25,7 +53,15 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function ProbeView(_props: { ready: boolean; origin: unknown; phase: string; showMe: () => Promise<void> }) {
+function ProbeView(_props: {
+  ready: boolean;
+  origin: { latitude: number; longitude: number } | null;
+  phase: string;
+  showMe: () => Promise<void>;
+  noteHomeFocus: () => void;
+  noteHomeBlur: () => void;
+  recheckServices: () => Promise<void>;
+}) {
   return null;
 }
 
@@ -36,7 +72,18 @@ function Probe() {
     origin: location.listOrigin,
     phase: location.phase,
     showMe: location.showMe,
+    noteHomeFocus: location.noteHomeFocus,
+    noteHomeBlur: location.noteHomeBlur,
+    recheckServices: location.recheckServices,
   });
+}
+
+function expectNearestFirst(origin: { latitude: number; longitude: number }) {
+  const alphabetical = sortByDistance(PLACED, null).map((row) => row.plant.id);
+  const nearest = sortByDistance(PLACED, origin).map((row) => row.plant.id);
+  expect(alphabetical).toEqual(["agave", "creosote-bush"]);
+  expect(nearest).toEqual(["creosote-bush", "agave"]);
+  expect(replaceLockOnOriginChange(alphabetical, "", `${origin.latitude},${origin.longitude}`, nearest)).toEqual(nearest);
 }
 
 describe("home location wait", () => {
@@ -52,6 +99,7 @@ describe("home location wait", () => {
   });
 
   beforeEach(() => {
+    appState.listeners.clear();
     vi.mocked(Location.getForegroundPermissionsAsync).mockReset();
     vi.mocked(Location.getForegroundPermissionsAsync).mockImplementation(() => new Promise(() => undefined));
     vi.mocked(Location.requestForegroundPermissionsAsync).mockReset();
@@ -222,6 +270,115 @@ describe("home location wait", () => {
     });
     expect(renderer!.root.findByType(ProbeView).props.phase).toBe("nofix");
     expect(Location.getCurrentPositionAsync).toHaveBeenCalled();
+  });
+
+  it("asks for a fix when location services come back in the foreground", async () => {
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(false);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const view = () => renderer!.root.findByType(ProbeView).props;
+    expect(view().phase).toBe("services-off");
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({ coords: FIX } as never);
+    await act(async () => {
+      appState.emit("active");
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(view().phase).toBe("on");
+    expect(view().origin).toEqual(FIX);
+    expectNearestFirst(view().origin!);
+    expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).toEqual(
+      expect.arrayContaining([
+        "QC.Location phase=services-off services=false",
+        "QC.Location phase=asking services=true",
+        "QC.Location phase=on fix",
+      ]),
+    );
+  });
+
+  it("asks for a fix when a focused poll finds location services back on", async () => {
+    vi.useFakeTimers();
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(false);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const view = () => renderer!.root.findByType(ProbeView).props;
+    expect(view().phase).toBe("services-off");
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({ coords: FIX } as never);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCATION_SERVICES_POLL_MS);
+    });
+    expect(view().phase).toBe("services-off");
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+
+    await act(async () => {
+      view().noteHomeFocus();
+      view().noteHomeBlur();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCATION_SERVICES_POLL_MS);
+    });
+    expect(view().phase).toBe("services-off");
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+
+    await act(async () => {
+      view().noteHomeFocus();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCATION_SERVICES_POLL_MS);
+    });
+    expect(view().phase).toBe("on");
+    expect(view().origin).toEqual(FIX);
+    expectNearestFirst(view().origin!);
+    expect(warn.mock.calls.map((call: unknown[]) => String(call[0]))).toEqual(
+      expect.arrayContaining(["QC.Location phase=asking services=true", "QC.Location phase=on fix"]),
+    );
+  });
+
+  it("rechecks as soon as the location settings button returns", async () => {
+    vi.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue({ status: "granted" } as never);
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(false);
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(createElement(Probe));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const view = () => renderer!.root.findByType(ProbeView).props;
+    expect(view().phase).toBe("services-off");
+
+    vi.mocked(Location.hasServicesEnabledAsync).mockResolvedValue(true);
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValue(null);
+    vi.mocked(Location.getCurrentPositionAsync).mockResolvedValue({ coords: FIX } as never);
+    await act(async () => {
+      await view().recheckServices();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(view().phase).toBe("on");
+    expect(view().origin).toEqual(FIX);
+    expectNearestFirst(view().origin!);
   });
 
   it("keeps a denied permission on its own message", async () => {

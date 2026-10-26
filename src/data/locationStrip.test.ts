@@ -56,10 +56,13 @@ describe("near me location strip", () => {
     expect(locationStrip("nofix").message).not.toBe(locationStrip("idle").message);
 
     const strip = readFileSync("src/components/LocationStrip.tsx", "utf8");
+    const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
     expect(strip).toContain("Linking.openSettings()");
     expect(strip).toContain('Linking.sendIntent("android.settings.LOCATION_SOURCE_SETTINGS")');
     expect(strip).toContain("onAsk");
     expect(strip).toContain('strip.action === "retry"');
     expect(strip).toContain('strip.action === "location-settings"');
+    expect(strip).toContain("openPhoneLocationSettings().then(() => onLocationSettingsReturned())");
+    expect(home).toContain("onLocationSettingsReturned={() => void recheckServices()}");
   });
 });

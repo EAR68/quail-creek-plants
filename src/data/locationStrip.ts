@@ -6,6 +6,12 @@ export const LOCATION_FIX_WAIT_MS = 15_000;
 /** The fused last-known lookup has no native deadline. Do not wait on it forever. */
 export const LOCATION_LAST_KNOWN_WAIT_MS = 2_000;
 
+/**
+ * expo-location does not emit provider changes. While services are off, a focused
+ * screen asks again on this interval, inside the 5–10 second window.
+ */
+export const LOCATION_SERVICES_POLL_MS = 8_000;
+
 export const LOCATION_LOG_TAG = "QC.Location";
 
 export function locationPhaseLine(phase: LocationPhase, detail: string): string {
