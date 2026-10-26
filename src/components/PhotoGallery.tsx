@@ -549,6 +549,7 @@ function FullSizeViewer({
   const panAnchorX = useSharedValue(0);
   const panAnchorY = useSharedValue(0);
   const panAdopt = useSharedValue(false);
+  const tapDirection = useSharedValue<"up" | "down">("up");
   const doubleTapRef = useRef<GestureType | null>(null);
   const panRef = useRef<GestureType | null>(null);
   const viewerSettleGeneration = useRef(0);
@@ -838,11 +839,13 @@ function FullSizeViewer({
           tapY: tap.y,
           frameWidth: frameW.value,
           frameHeight: frameH.value,
+          direction: tapDirection.value,
         });
+        tapDirection.value = next.direction;
         if (PHOTO_GESTURE_DEBUG) {
           runOnJS(traceGesture)("tap", "end", event.numberOfPointers, tap.x, tap.y, next.scale, next.translateX, next.translateY, false);
         }
-        runOnJS(warnGesture)(doubleTapGestureLine(next.scale));
+        runOnJS(warnGesture)(doubleTapGestureLine(next.step, next.scale));
         runOnJS(finishZoom)(next);
       });
 
@@ -1076,6 +1079,23 @@ function FullSizeViewer({
     const next = photoIndexForPlant(false, index, photos.length);
     indexRef.current = next;
     buttonPage.current = null;
+    const identity = resetPhotoZoom();
+    zoomTarget.current = identity;
+    scaleRef.current = identity.scale;
+    scaleSv.value = identity.scale;
+    txSv.value = identity.translateX;
+    tySv.value = identity.translateY;
+    pagingLocked.value = photoPagingLocked(identity.scale);
+    savedScale.value = identity.scale;
+    savedTx.value = identity.translateX;
+    savedTy.value = identity.translateY;
+    pinchLive.value = false;
+    pinchAnchored.value = false;
+    originEventScale.value = 1;
+    panAdopt.value = false;
+    tapDirection.value = "up";
+    setScale(identity.scale);
+    setPinching(false);
     scroller.current?.scrollTo({ x: frameWidth.current * next, animated: false });
     // Same as the mini pager: only a plant change or an out-of-range clamp may move this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1097,11 +1117,14 @@ function FullSizeViewer({
     pinchAnchored.value = false;
     originEventScale.value = 1;
     panAdopt.value = false;
+    tapDirection.value = "up";
+    setScale(identity.scale);
+    setPinching(false);
     const pending = stepScroll.current;
     if (!pending || pending.index !== index) return;
     stepScroll.current = null;
     scroller.current?.scrollTo({ x: frameWidth.current * index, animated: pending.animated });
-  }, [index, indexRef, originEventScale, pagingLocked, panAdopt, pinchAnchored, pinchLive, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, txSv, tySv]);
+  }, [index, indexRef, originEventScale, pagingLocked, panAdopt, pinchAnchored, pinchLive, savedScale, savedTx, savedTy, scaleRef, scaleSv, scroller, stepScroll, tapDirection, txSv, tySv]);
 
   const zoomStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: txSv.value }, { translateY: tySv.value }, { scale: scaleSv.value }],

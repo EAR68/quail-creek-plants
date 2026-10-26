@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createElement, forwardRef, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { createElement, forwardRef, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -98,7 +98,10 @@ vi.mock("react-native-reanimated", () => ({
   runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
   useAnimatedStyle: (style: () => unknown) => style(),
   useReducedMotion: () => false,
-  useSharedValue: (value: unknown) => ({ value }),
+  useSharedValue: (value: unknown) => {
+    const held = useRef({ value });
+    return held.current;
+  },
   withSpring: (value: unknown) => value,
   withTiming: (value: unknown) => value,
 }));
@@ -486,7 +489,7 @@ describe("plant page navigation", () => {
       });
 
       const lines = warn.mock.calls.map((call) => String(call[0]));
-      expect(lines).toContain("QC.Gesture doubletap scale=2.5");
+      expect(lines).toContain("QC.Gesture doubletap step=1 scale=2");
       expect(lines.some((line) => line.startsWith("QC.Gesture pinch scale="))).toBe(true);
       const logged = log.mock.calls.map((call) => String(call[0]));
       expect(logged.some((line) => line.startsWith("pinch ") || line.startsWith("tap ") || line.startsWith("pan "))).toBe(false);
@@ -494,6 +497,129 @@ describe("plant page navigation", () => {
     } finally {
       warn.mockRestore();
       log.mockRestore();
+    }
+  });
+
+  it("keeps Previous and Next working while zoomed and the caption on the new photo", () => {
+    withPhotos("lantana", 10);
+    withPhotos("yucca", 2);
+    const page = renderPage();
+    act(() => {
+      button(page, "View full size photo of Lantana").props.onPress();
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const manager = { activate() {}, fail() {} };
+    const doubleTap = gestures.find((gesture) => gesture.kind === "Tap" && gesture.handlers.onEnd);
+    const pinch = gestures.find((gesture) => gesture.kind === "Pinch" && gesture.handlers.onFinalize);
+    const pan = gestures.find((gesture) => gesture.kind === "Pan" && gesture.handlers.onUpdate);
+    expect(doubleTap).toBeTruthy();
+    expect(pinch).toBeTruthy();
+    expect(pan).toBeTruthy();
+
+    function tap() {
+      act(() => {
+        doubleTap!.handlers.onEnd?.({ x: 160, y: 210, numberOfPointers: 1 }, manager);
+      });
+    }
+
+    function pinchTo(scale: number) {
+      act(() => {
+        pinch!.handlers.onStart?.({ focalX: 160, focalY: 210, numberOfPointers: 2, scale: 1 }, manager);
+        pinch!.handlers.onUpdate?.({ focalX: 160, focalY: 210, numberOfPointers: 2, scale: 1 }, manager);
+        pinch!.handlers.onUpdate?.({ focalX: 160, focalY: 210, numberOfPointers: 2, scale }, manager);
+        pinch!.handlers.onFinalize?.({}, manager);
+      });
+    }
+
+    try {
+      tap();
+      tap();
+      tap();
+      tap();
+      tap();
+      expect(warn.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith("QC.Gesture doubletap"))).toEqual([
+        "QC.Gesture doubletap step=1 scale=2",
+        "QC.Gesture doubletap step=2 scale=4",
+        "QC.Gesture doubletap step=3 scale=2",
+        "QC.Gesture doubletap step=4 scale=1",
+        "QC.Gesture doubletap step=1 scale=2",
+      ]);
+
+      const viewer = page.root.findAll((node) => String(node.type) === "GestureScrollView");
+      expect(viewer).toHaveLength(1);
+      expect(viewer[0].props.scrollEnabled).toBe(false);
+      expect(viewer[0].props.pagingEnabled).toBe(false);
+      act(() => {
+        viewer[0].props.onTouchStart?.({ nativeEvent: { pageX: 200, pageY: 40 } });
+        viewer[0].props.onTouchEnd?.({ nativeEvent: { pageX: 20, pageY: 42 } });
+        pan!.handlers.onTouchesMove?.(
+          {
+            numberOfTouches: 1,
+            numberOfPointers: 1,
+            allTouches: [{ x: 80, y: 40 }],
+            changedTouches: [{ x: 80, y: 40 }],
+          },
+          manager,
+        );
+        pan!.handlers.onUpdate?.({ numberOfPointers: 1, translationX: -80, translationY: 6 }, manager);
+      });
+      expect(visibleText(page)).toContain("1 of 10");
+      expect(visibleText(page)).toContain("Photo 1 of 10");
+      expect(visibleText(page)).not.toContain("2 of 10");
+
+      warn.mockClear();
+      pinchTo(1.5);
+      tap();
+      expect(warn.mock.calls.map((call) => String(call[0]))).toContain("QC.Gesture doubletap step=2 scale=4");
+
+      warn.mockClear();
+      pinchTo(0.75);
+      tap();
+      expect(warn.mock.calls.map((call) => String(call[0]))).toContain("QC.Gesture doubletap step=3 scale=2");
+
+      const captions: string[] = [];
+      const pager = vi.spyOn(photoViewer, "photoPagerLabel").mockImplementation((index: number, count: number) => {
+        const label = `Photo ${index + 1} of ${count}`;
+        captions.push(label);
+        return label;
+      });
+      const counter = vi.spyOn(photoViewer, "viewerCounterLabel").mockImplementation((index: number, count: number) => {
+        const label = `${index + 1} of ${count}`;
+        captions.push(label);
+        return label;
+      });
+      try {
+        act(() => {
+          pressText(page, "Next").props.onPress();
+        });
+        expect(visibleText(page)).toContain("Photo 2 of 10");
+        expect(visibleText(page)).toContain("2 of 10");
+        expect(captions.filter((label) => label.startsWith("Photo ")).every((label) => label === "Photo 2 of 10")).toBe(true);
+        expect(captions.filter((label) => !label.startsWith("Photo ")).every((label) => label === "2 of 10")).toBe(true);
+
+        captions.length = 0;
+        act(() => {
+          button(page, "Next plant, Red Yucca").props.onPress();
+        });
+        showPlant("yucca");
+        const lines = visibleText(page);
+        expect(lines).toContain("Photo 1 of 2");
+        expect(lines).toContain("1 of 2");
+        expect(lines).not.toContain("Photo 2 of 10");
+        expect(lines).not.toContain("2 of 10");
+        expect(captions.filter((label) => label.startsWith("Photo ")).every((label) => label === "Photo 1 of 2")).toBe(true);
+        expect(captions.filter((label) => !label.startsWith("Photo ")).every((label) => label === "1 of 2")).toBe(true);
+      } finally {
+        pager.mockRestore();
+        counter.mockRestore();
+      }
+
+      warn.mockClear();
+      tap();
+      expect(warn.mock.calls.map((call) => String(call[0]))).toContain("QC.Gesture doubletap step=1 scale=2");
+      expect(visibleText(page)).toContain("1 of 2");
+    } finally {
+      warn.mockRestore();
     }
   });
 
