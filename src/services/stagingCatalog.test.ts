@@ -198,6 +198,48 @@ describe("staging catalog", () => {
     expect(plants[0]?.photos[0]?.file).toBe("ocotillo_1_habit.jpg");
   });
 
+  it("asks the server for approved spots and public location columns only", async () => {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const fetcher = fetchRoutes(
+      {
+        plants: jsonResponse(remoteRows().plants),
+        photos: jsonResponse(remoteRows().photos),
+        locations: jsonResponse(remoteRows().locations),
+      },
+      seen,
+    );
+    const result = await loadStagingCatalog({
+      staging: true,
+      anonKey: publishableKey,
+      online: true,
+      fetcher,
+      cache: memoryCache(),
+      bundled,
+    });
+    const locations = seen.map((request) => new URL(request.url)).find((url) => url.pathname.endsWith("/plant_locations"));
+    expect(locations).toBeTruthy();
+    expect(locations?.searchParams.get("status")).toBe("eq.approved");
+    const select = locations?.searchParams.get("select") ?? "";
+    const columns = select.split(",");
+    expect(select).not.toBe("*");
+    expect(columns).toEqual([
+      "id",
+      "plant_id",
+      "lat",
+      "lon",
+      "accuracy",
+      "recorded_on",
+      "path_name",
+      "path_name_note",
+      "status",
+      "private_yard",
+      "species_unconfirmed",
+      "public_note",
+    ]);
+    expect(columns).not.toEqual(expect.arrayContaining(["private_note", "owner_ok_by", "owner_ok_at"]));
+    expect(adaptCatalog(result.records)[0]?.locations).toHaveLength(1);
+  });
+
   it("uses the cache when the phone is offline and does not wipe it", async () => {
     const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);

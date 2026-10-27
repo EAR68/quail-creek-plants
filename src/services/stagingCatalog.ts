@@ -88,6 +88,7 @@ export function stagingTableUrl(table: "plants" | "photos" | "plant_locations", 
   const url = new URL(`/rest/v1/${table}`, STAGING_SUPABASE_URL);
   url.searchParams.set("select", columns.join(","));
   url.searchParams.set("order", table === "photos" ? "sort_order.asc" : "id.asc");
+  if (table === "plant_locations") url.searchParams.set("status", "eq.approved");
   return url.toString();
 }
 
@@ -252,6 +253,7 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
     const lon = numberValue(row.lon);
     if (!plantId || !status || lat === null || lon === null) continue;
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+    // Second layer. The request already asks for status=eq.approved.
     if (status !== "approved") continue;
     const plant = byId.get(plantId);
     if (!plant) continue;
