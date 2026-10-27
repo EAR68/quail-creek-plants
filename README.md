@@ -69,6 +69,9 @@ These commands are for someone comfortable with the computer:
 npm test
 npm run typecheck
 npm run lint
+npx expo export --platform android
 ```
+
+The export builds the release JavaScript bundle. Expo Router bundles every file under `src/app`, so a test left in that folder breaks the release build.
 
 `npm test` checks that the plant list is read correctly and that search can handle a typo.
