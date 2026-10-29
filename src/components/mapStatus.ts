@@ -13,6 +13,8 @@ export type MapBridgeMessage = {
   reason?: string;
   fatal?: boolean;
   message?: string;
+  description?: string;
+  code?: number;
   name?: string;
   level?: string;
 };
