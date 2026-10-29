@@ -39,6 +39,14 @@ type AppConfig = {
     orientation?: string;
     version?: string;
     plugins?: unknown[];
+    ios?: {
+      bundleIdentifier?: string;
+      buildNumber?: string;
+      infoPlist?: {
+        NSLocationWhenInUseUsageDescription?: string;
+        ITSAppUsesNonExemptEncryption?: boolean;
+      };
+    };
     android?: {
       package?: string;
       versionCode?: number;
@@ -62,6 +70,18 @@ function buildArchs(app: AppConfig): string[] | undefined {
 }
 
 describe("app config", () => {
+  it("identifies the iOS app and explains location in plain words", () => {
+    const app = readApp();
+    const ios = app.expo.ios;
+    expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
+    expect(ios?.buildNumber).toBe("1");
+    expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
+    expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
+      "Quail Creek Wonder uses your location to show the plants closest to you.",
+    );
+    expect(app.expo.android?.versionCode).toBe(25);
+  });
+
   it("locks the phone build to portrait", () => {
     expect(readApp().expo.orientation).toBe("portrait");
   });

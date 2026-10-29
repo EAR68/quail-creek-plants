@@ -9,8 +9,11 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.ear68.quailcreekwonder",
+      "buildNumber": "1",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Shows where you are on the plant map. You can say no. The app works without your location, and it stays on your phone."
+        "NSLocationWhenInUseUsageDescription": "Quail Creek Wonder uses your location to show the plants closest to you.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -54,7 +57,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Shows where you are on the plant map. You can say no. The app works without your location, and it stays on your phone."
+          "locationWhenInUsePermission": "Quail Creek Wonder uses your location to show the plants closest to you."
         }
       ],
       "expo-font",

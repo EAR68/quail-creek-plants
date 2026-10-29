@@ -19,6 +19,16 @@
       },
       "android": {
         "buildType": "apk"
+      },
+      "ios": {
+        "autoIncrement": false
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        // TODO: set ascAppId to the App Store Connect app Apple ID before submitting
       }
     }
   }

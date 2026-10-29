@@ -522,7 +522,8 @@ describe("staging catalog", () => {
     expect(scrubber.includes(["sb", "_", "sec", "ret"].join(""))).toBe(false);
     expect(scrubber).toContain('.join("")');
 
-    const eas = JSON.parse(readFileSync(path.join(process.cwd(), "eas.json"), "utf8")) as {
+    const easText = readFileSync(path.join(process.cwd(), "eas.json"), "utf8");
+    const eas = JSON.parse(easText.replace(/^\s*\/\/.*$/gm, "")) as {
       build: { staging: { env: Record<string, string> }; production?: { env?: Record<string, string> } };
     };
     expect(eas.build.staging.env.EXPO_PUBLIC_CATALOG_SOURCE).toBe("staging");
