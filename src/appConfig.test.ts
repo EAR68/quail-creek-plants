@@ -49,6 +49,7 @@ type AppConfig = {
       buildNumber?: string;
       infoPlist?: {
         NSLocationWhenInUseUsageDescription?: string;
+        NSMotionUsageDescription?: string;
         ITSAppUsesNonExemptEncryption?: boolean;
       };
     };
@@ -165,7 +166,7 @@ describe("app config", () => {
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
     expect(app.expo.android?.versionCode).toBe(26);
-    expect(app.expo.ios?.buildNumber).toBe("2");
+    expect(app.expo.ios?.buildNumber).toBe("3");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -203,26 +204,31 @@ describe("app config", () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
     expect(app.expo.android?.versionCode).toBe(26);
-    expect(app.expo.ios?.buildNumber).toBe("2");
+    expect(app.expo.ios?.buildNumber).toBe("3");
+    const motion =
+      "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.";
+    expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
     expect(locationPlugin(app)).toMatchObject({
       locationWhenInUsePermission: "Quail Creek Wonder uses your location to show the plants closest to you.",
       locationAlwaysAndWhenInUsePermission: false,
       locationAlwaysPermission: false,
-      motionUsagePermission: false,
     });
+    expect(locationPlugin(app)?.motionUsagePermission).not.toBe(false);
 
     const plist = await prebuiltIosInfoPlist();
     expect(plist).toContain("<key>NSLocationWhenInUseUsageDescription</key>");
+    expect(plist).toContain("<key>NSMotionUsageDescription</key>");
+    expect(plist).toContain(motion);
     expect(plist).not.toContain("<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>");
     expect(plist).not.toContain("<key>NSLocationAlwaysUsageDescription</key>");
-    expect(plist).not.toContain("<key>NSMotionUsageDescription</key>");
+    expect(plist).not.toContain("<key>UIBackgroundModes</key>");
   }, 180000);
 
   it("identifies the iOS app and explains location in plain words", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("2");
+    expect(ios?.buildNumber).toBe("3");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
       "Quail Creek Wonder uses your location to show the plants closest to you.",
