@@ -27,11 +27,11 @@ import {
 import { bundledCatalog } from "@/services/catalogSource";
 import {
   CATALOG_CACHE_KEY,
-  loadStagingCatalog,
+  loadRemoteCatalog,
   readCatalogEnv,
   warnStagingFailure,
   withRemotePhotos,
-} from "@/services/stagingCatalog";
+} from "@/services/remoteCatalog";
 
 type CatalogValue = {
   staging: boolean;
@@ -49,11 +49,13 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const env = readCatalogEnv({
     EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+    EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
   });
   const [publish, dispatchPublish] = useReducer(
     reduceCatalogPublish,
-    env.staging,
-    (staging: boolean) => initialCatalogPublish(staging, withRemotePhotos(bundledCatalog.listPlants(), staging)),
+    { remote: env.remote, supabaseUrl: env.supabaseUrl },
+    (start: { remote: boolean; supabaseUrl: string | null }) =>
+      initialCatalogPublish(start.remote, withRemotePhotos(bundledCatalog.listPlants(), start.supabaseUrl)),
   );
   const [refreshing, setRefreshing] = useState(false);
   const session = useRef<StagingSession>({ attempt: 0, timedOut: false, outcome: "pending" });
@@ -92,8 +94,9 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async (attempt: number) => {
     const online = await phoneIsOnline();
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: env.supabaseUrl,
       anonKey: env.anonKey,
       online,
       fetcher: (url, init) => fetch(url, init),
@@ -108,18 +111,18 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     session.current = stagingSessionResolved(session.current, result.origin === "remote");
     dispatchPublish({
       type: "resolved",
-      plants: withRemotePhotos(adaptCatalog(result.records), true),
+      plants: withRemotePhotos(adaptCatalog(result.records), env.supabaseUrl),
       savedNote: result.savedNote,
     });
     applyRetry({ type: "result", kind: result.failure, savedNote: result.savedNote });
-  }, [applyRetry, env.anonKey]);
+  }, [applyRetry, env.anonKey, env.supabaseUrl]);
 
   useEffect(() => {
     loadRef.current = load;
   }, [load]);
 
   const refresh = useCallback(async () => {
-    if (!env.staging) return;
+    if (!env.remote) return;
     clearRetryTimer();
     retry.current = { ...initialStagingRetry(), inFlight: true };
     const next = openStagingSession(session.current.attempt);
@@ -130,10 +133,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     } finally {
       if (stagingResultIsCurrent(session.current, next.attempt)) setRefreshing(false);
     }
-  }, [clearRetryTimer, env.staging, load]);
+  }, [clearRetryTimer, env.remote, load]);
 
   useEffect(() => {
-    if (!env.staging) return;
+    if (!env.remote) return;
     const next = openStagingSession(session.current.attempt);
     session.current = next;
     retry.current = { ...retry.current, inFlight: true };
@@ -149,10 +152,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       clearRetryTimer();
     };
-  }, [clearRetryTimer, env.staging, load]);
+  }, [clearRetryTimer, env.remote, load]);
 
   useEffect(() => {
-    if (!env.staging) return;
+    if (!env.remote) return;
     const app = AppState.addEventListener("change", (next) => {
       if (next === "active") applyRetry({ type: "foreground" });
     });
@@ -166,7 +169,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       app.remove();
       net.remove();
     };
-  }, [applyRetry, env.staging]);
+  }, [applyRetry, env.remote]);
 
   useEffect(() => {
     if (!__DEV__ || typeof window === "undefined") return;
@@ -180,7 +183,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const value = useMemo<CatalogValue>(() => {
     const byId = new Map(publish.plants.map((plant) => [plant.id, plant]));
     return {
-      staging: env.staging,
+      staging: env.remote,
       ready: publish.ready,
       plants: publish.plants,
       savedNote: publish.savedNote,
@@ -188,7 +191,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       refresh,
       getPlant: (id: string) => byId.get(id),
     };
-  }, [env.staging, publish.plants, publish.ready, publish.savedNote, refresh, refreshing]);
+  }, [env.remote, publish.plants, publish.ready, publish.savedNote, refresh, refreshing]);
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }

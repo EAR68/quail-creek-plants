@@ -1,7 +1,7 @@
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppText } from "@/components/ui";
-import { SAVED_PLANTS_NOTE } from "@/services/stagingCatalog";
+import { SAVED_PLANTS_NOTE } from "@/services/remoteCatalog";
 import { useCatalog } from "@/state/CatalogProvider";
 import { theme } from "@/theme/theme";
 

@@ -12,19 +12,20 @@ import {
   PHOTO_COLUMNS,
   PLANT_COLUMNS,
   SAVED_PLANTS_NOTE,
-  STAGING_SUPABASE_URL,
-  loadStagingCatalog,
+  loadRemoteCatalog,
   plantPhotoBucketPath,
   plantPhotoPublicUrl,
   readCatalogEnv,
+  remoteSupabaseUrl,
   stagingFailureLine,
-  stagingTableUrl,
+  remoteTableUrl,
   withRemotePhotos,
   type CatalogCache,
-} from "@/services/stagingCatalog";
+} from "@/services/remoteCatalog";
 import catalog from "../../catalog/plants.json";
 
 const publishableKey = "publishable-test-key";
+const projectUrl = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
 
 const bundled = [
   {
@@ -119,22 +120,85 @@ function fetchRoutes(
 }
 
 describe("staging catalog", () => {
-  it("reads only the staging project and the publishable key", () => {
-    expect(STAGING_SUPABASE_URL).toBe("https://hygtvkiwgcqxmzxjvpwl.supabase.co");
-    expect(readCatalogEnv({})).toEqual({ staging: false, anonKey: "" });
-    expect(readCatalogEnv({ EXPO_PUBLIC_CATALOG_SOURCE: "bundled" })).toMatchObject({ staging: false });
+  it("reads the Supabase URL from the build setting and falls back when it is not a valid https host", async () => {
+    const production = "https://uagcaktdfuydmthawjig.supabase.co";
+    expect(remoteSupabaseUrl(production)).toBe(production);
+    expect(remoteSupabaseUrl("https://hygtvkiwgcqxmzxjvpwl.supabase.co/")).toBe(
+      "https://hygtvkiwgcqxmzxjvpwl.supabase.co",
+    );
+    for (const invalid of [
+      undefined,
+      "",
+      "not a url",
+      "http://uagcaktdfuydmthawjig.supabase.co",
+      "https://supabase.co",
+      "https://evil.example/supabase.co",
+      "https://uagcaktdfuydmthawjig.supabase.co.evil.test",
+      "https://user:pass@uagcaktdfuydmthawjig.supabase.co",
+    ]) {
+      expect(remoteSupabaseUrl(invalid)).toBeNull();
+    }
+
+    const configured = readCatalogEnv({
+      EXPO_PUBLIC_CATALOG_SOURCE: "remote",
+      EXPO_PUBLIC_SUPABASE_URL: production,
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: publishableKey,
+      SUPABASE_SERVICE_ROLE_KEY: "secret-service-key",
+    });
+    expect(configured).toEqual({ remote: true, anonKey: publishableKey, supabaseUrl: production });
+
+    const fetcher = vi.fn();
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: remoteSupabaseUrl("http://insecure.supabase.co"),
+      anonKey: publishableKey,
+      online: true,
+      fetcher,
+      cache: memoryCache(),
+      bundled,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ origin: "bundle", savedNote: true, failure: "validation", records: bundled });
+
+    const missing = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: null,
+      anonKey: publishableKey,
+      online: true,
+      fetcher,
+      cache: memoryCache(),
+      bundled,
+    });
+    expect(missing.savedNote).toBe(true);
+    expect(missing.records).toEqual(bundled);
+  });
+
+  it("keeps the P2-04 test that treats a missing spot status as pending", () => {
+    const test = readFileSync("src/services/exportPlantPhotos.test.ts", "utf8");
+    expect(test).toContain('it("P2-04 treats a missing spot status as pending, never approved"');
+    expect(test).toContain('expect(spotStatus({})).toBe("pending")');
+    expect(test).not.toContain('expect(spotStatus({})).toBe("approved")');
+  });
+
+  it("reads a configured project and only the publishable key", () => {
+    expect(readCatalogEnv({})).toEqual({ remote: false, anonKey: "", supabaseUrl: null });
+    expect(readCatalogEnv({ EXPO_PUBLIC_CATALOG_SOURCE: "bundled" })).toMatchObject({
+      remote: false,
+      supabaseUrl: null,
+    });
     expect(
       readCatalogEnv({
         EXPO_PUBLIC_CATALOG_SOURCE: "staging",
+        EXPO_PUBLIC_SUPABASE_URL: projectUrl,
         EXPO_PUBLIC_SUPABASE_ANON_KEY: publishableKey,
         SUPABASE_SERVICE_ROLE_KEY: "secret-service-key",
       }),
-    ).toEqual({ staging: true, anonKey: publishableKey });
+    ).toEqual({ remote: true, supabaseUrl: projectUrl, anonKey: publishableKey });
 
     for (const table of ["plants", "photos", "plant_locations"] as const) {
       const columns = table === "plants" ? PLANT_COLUMNS : table === "photos" ? PHOTO_COLUMNS : LOCATION_COLUMNS;
-      const url = new URL(stagingTableUrl(table, columns));
-      expect(url.origin).toBe(STAGING_SUPABASE_URL);
+      const url = new URL(remoteTableUrl(projectUrl, table, columns));
+      expect(url.origin).toBe(projectUrl);
       expect(url.pathname).toBe(`/rest/v1/${table}`);
       expect(url.searchParams.get("select")).toBe(columns.join(","));
       expect(url.search).not.toContain("*");
@@ -144,8 +208,8 @@ describe("staging catalog", () => {
       expect.arrayContaining(["private_note", "owner_ok_at", "owner_ok_by", "created_at", "updated_at"]),
     );
     expect(plantPhotoBucketPath("ocotillo", "ocotillo_1_habit.jpg")).toBe("ocotillo/ocotillo_1_habit.jpg");
-    expect(plantPhotoPublicUrl("ocotillo", "ocotillo_1_habit.jpg")).toBe(
-      `${STAGING_SUPABASE_URL}/storage/v1/object/public/plant-photos/ocotillo/ocotillo_1_habit.jpg`,
+    expect(plantPhotoPublicUrl(projectUrl, "ocotillo", "ocotillo_1_habit.jpg")).toBe(
+      `${projectUrl}/storage/v1/object/public/plant-photos/ocotillo/ocotillo_1_habit.jpg`,
     );
   });
 
@@ -160,8 +224,9 @@ describe("staging catalog", () => {
       },
       seen,
     );
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: true,
       fetcher,
@@ -182,7 +247,7 @@ describe("staging catalog", () => {
         Authorization: `Bearer ${publishableKey}`,
         Accept: "application/json",
       });
-      expect(request.url.startsWith(STAGING_SUPABASE_URL)).toBe(true);
+      expect(request.url.startsWith(projectUrl)).toBe(true);
     }
     const plants = adaptCatalog(result.records);
     expect(plants.map((plant) => plant.id)).toEqual(["ocotillo"]);
@@ -208,8 +273,9 @@ describe("staging catalog", () => {
       },
       seen,
     );
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: true,
       fetcher,
@@ -244,8 +310,9 @@ describe("staging catalog", () => {
     const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
     const fetcher = vi.fn();
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: false,
       fetcher,
@@ -290,12 +357,13 @@ describe("staging catalog", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const secret = ["sb", "_", "sec", "ret", "_do_not_log"].join("");
     try {
-      const result = await loadStagingCatalog({
-        staging: true,
+      const result = await loadRemoteCatalog({
+        remote: true,
+      supabaseUrl: projectUrl,
         anonKey: publishableKey,
         online: true,
         fetcher: fetchRoutes({
-          plants: new Error(`get ${STAGING_SUPABASE_URL}/rest/v1/plants?apikey=${secret} failed`),
+          plants: new Error(`get ${projectUrl}/rest/v1/plants?apikey=${secret} failed`),
           photos: jsonResponse([]),
           locations: jsonResponse([]),
         }),
@@ -318,8 +386,9 @@ describe("staging catalog", () => {
   });
 
   it("keeps Desert Thorn-apple when a location says species_unconfirmed", async () => {
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: true,
       fetcher: fetchRoutes({
@@ -372,8 +441,9 @@ describe("staging catalog", () => {
   it("keeps the cache when the fetch fails", async () => {
     const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: true,
       fetcher: fetchRoutes({
@@ -393,8 +463,9 @@ describe("staging catalog", () => {
   it("keeps the cache when the payload is malformed", async () => {
     const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: true,
       fetcher: fetchRoutes({
@@ -413,8 +484,9 @@ describe("staging catalog", () => {
   it("keeps the cache when a table comes back partial", async () => {
     const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: true,
       fetcher: fetchRoutes({
@@ -434,8 +506,9 @@ describe("staging catalog", () => {
 
   it("uses the bundled catalog when there is no cache", async () => {
     const cache = memoryCache(null);
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
       anonKey: "",
       online: true,
       fetcher: vi.fn(),
@@ -453,8 +526,9 @@ describe("staging catalog", () => {
   it("leaves the bundled catalog in place when staging is off", async () => {
     const cache = memoryCache(JSON.stringify(adaptReady("Cached Ocotillo")));
     const fetcher = vi.fn();
-    const result = await loadStagingCatalog({
-      staging: false,
+    const result = await loadRemoteCatalog({
+      remote: false,
+      supabaseUrl: projectUrl,
       anonKey: publishableKey,
       online: true,
       fetcher,
@@ -469,11 +543,11 @@ describe("staging catalog", () => {
   });
 
   it("requests the bundled sacred-datura photo by its id during a staging list", () => {
-    const datura = withRemotePhotos(adaptCatalog(catalog), true).find((plant) => plant.id === "sacred-datura");
+    const datura = withRemotePhotos(adaptCatalog(catalog), projectUrl).find((plant) => plant.id === "sacred-datura");
     expect(datura?.commonName).toBe("Desert Thorn-apple");
     expect(datura?.photos[0]?.file).toBe("sacred-datura_2_flower.jpg");
     expect(datura?.photos[0]?.remoteUri).toBe(
-      plantPhotoPublicUrl("sacred-datura", "sacred-datura_2_flower.jpg"),
+      plantPhotoPublicUrl(projectUrl, "sacred-datura", "sacred-datura_2_flower.jpg"),
     );
     expect(datura?.photos[0]?.remoteUri).not.toContain("thorn-apple");
     const row = readFileSync(path.join(process.cwd(), "src/components/PlantRow.tsx"), "utf8");
@@ -513,22 +587,48 @@ describe("staging catalog", () => {
       const secretWord = ["sb", "_", "sec", "ret"].join("");
       if (text.includes(secretWord) || /service_role|SUPABASE_SERVICE_ROLE/.test(text)) offenders.push(file);
       const hosts = text.match(/https:\/\/[a-z0-9]+\.supabase\.co/g) ?? [];
+      const productionUrl = "https://uagcaktdfuydmthawjig.supabase.co";
+      const inSource = file.includes(`${path.sep}src${path.sep}`) || file.includes(`${path.sep}scripts${path.sep}`);
       for (const host of hosts) {
-        if (host !== STAGING_SUPABASE_URL) offenders.push(`${file} ${host}`);
+        if (inSource || host !== productionUrl) offenders.push(`${file} ${host}`);
       }
     }
     expect(offenders).toEqual([]);
-    const scrubber = readFileSync(path.join(process.cwd(), "src/services/stagingCatalog.ts"), "utf8");
+    const scrubber = readFileSync(path.join(process.cwd(), "src/services/remoteCatalog.ts"), "utf8");
     expect(scrubber.includes(["sb", "_", "sec", "ret"].join(""))).toBe(false);
     expect(scrubber).toContain('.join("")');
+    expect(scrubber).not.toContain("hygtvkiwgcqxmzxjvpwl");
 
     const easText = readFileSync(path.join(process.cwd(), "eas.json"), "utf8");
     const eas = JSON.parse(easText.replace(/^\s*\/\/.*$/gm, "")) as {
-      build: { staging: { env: Record<string, string> }; production?: { env?: Record<string, string> } };
+      build: {
+        staging: { environment?: string; env?: Record<string, string> };
+        production?: { env?: Record<string, string> };
+        "ios-store"?: { environment?: string; env?: Record<string, string> };
+        "play-store"?: {
+          distribution?: string;
+          environment?: string;
+          android?: { buildType?: string };
+          env?: Record<string, string>;
+        };
+      };
     };
-    expect(eas.build.staging.env.EXPO_PUBLIC_CATALOG_SOURCE).toBe("staging");
+    expect(eas.build.staging.environment).toBe("preview");
+    expect(eas.build.staging.env).toBeUndefined();
     expect(JSON.stringify(eas)).not.toContain("EXPO_PUBLIC_SUPABASE_ANON_KEY");
     expect(eas.build.production?.env?.EXPO_PUBLIC_CATALOG_SOURCE).not.toBe("staging");
+    expect(eas.build["ios-store"]?.environment).toBe("production");
+    expect(eas.build["ios-store"]?.env?.EXPO_PUBLIC_CATALOG_SOURCE).toBe("remote");
+    expect(eas.build["ios-store"]?.env?.EXPO_PUBLIC_SUPABASE_URL).toBe("https://uagcaktdfuydmthawjig.supabase.co");
+    expect(eas.build["play-store"]).toEqual({
+      distribution: "store",
+      environment: "production",
+      env: {
+        EXPO_PUBLIC_CATALOG_SOURCE: "remote",
+        EXPO_PUBLIC_SUPABASE_URL: "https://uagcaktdfuydmthawjig.supabase.co",
+      },
+      android: { buildType: "app-bundle" },
+    });
     const script = JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as {
       scripts: Record<string, string>;
     };

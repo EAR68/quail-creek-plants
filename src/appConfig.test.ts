@@ -69,6 +69,11 @@ function readApp(): AppConfig {
 type EasConfig = {
   cli: { version?: string; appVersionSource?: string };
   build: {
+    staging?: {
+      distribution?: string;
+      environment?: string;
+      android?: { buildType?: string };
+    };
     production: {
       distribution?: string;
       env?: Record<string, string>;
@@ -77,7 +82,14 @@ type EasConfig = {
     };
     "ios-store"?: {
       distribution?: string;
+      environment?: string;
       env?: Record<string, string>;
+    };
+    "play-store"?: {
+      distribution?: string;
+      environment?: string;
+      env?: Record<string, string>;
+      android?: { buildType?: string };
     };
   };
 };
@@ -152,14 +164,32 @@ describe("app config", () => {
     expect(app.expo.owner).toBe("ear168");
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(25);
+    expect(app.expo.android?.versionCode).toBe(26);
     expect(app.expo.ios?.buildNumber).toBe("2");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
     expect(eas.build["ios-store"]).toEqual({
       distribution: "store",
-      env: { EXPO_PUBLIC_CATALOG_SOURCE: "staging" },
+      environment: "production",
+      env: {
+        EXPO_PUBLIC_CATALOG_SOURCE: "remote",
+        EXPO_PUBLIC_SUPABASE_URL: "https://uagcaktdfuydmthawjig.supabase.co",
+      },
+    });
+    expect(eas.build["play-store"]).toEqual({
+      distribution: "store",
+      environment: "production",
+      env: {
+        EXPO_PUBLIC_CATALOG_SOURCE: "remote",
+        EXPO_PUBLIC_SUPABASE_URL: "https://uagcaktdfuydmthawjig.supabase.co",
+      },
+      android: { buildType: "app-bundle" },
+    });
+    expect(eas.build.staging).toEqual({
+      distribution: "internal",
+      environment: "preview",
+      android: { buildType: "apk" },
     });
     expect(eas.build.production).toEqual({
       distribution: "internal",
@@ -172,7 +202,7 @@ describe("app config", () => {
   it("asks iOS only for location while the app is in use", async () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(25);
+    expect(app.expo.android?.versionCode).toBe(26);
     expect(app.expo.ios?.buildNumber).toBe("2");
     expect(locationPlugin(app)).toMatchObject({
       locationWhenInUsePermission: "Quail Creek Wonder uses your location to show the plants closest to you.",
@@ -197,7 +227,7 @@ describe("app config", () => {
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
       "Quail Creek Wonder uses your location to show the plants closest to you.",
     );
-    expect(app.expo.android?.versionCode).toBe(25);
+    expect(app.expo.android?.versionCode).toBe(26);
   });
 
   it("locks the phone build to portrait", () => {
@@ -209,7 +239,7 @@ describe("app config", () => {
     const android = app.expo.android;
     expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(25);
+    expect(android?.versionCode).toBe(26);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);

@@ -12,7 +12,7 @@ import {
   reduceStagingRetry,
   stagingErrorKind,
 } from "@/services/catalogRetry";
-import { SAVED_PLANTS_NOTE, stagingFailureLine } from "@/services/stagingCatalog";
+import { SAVED_PLANTS_NOTE, stagingFailureLine } from "@/services/remoteCatalog";
 
 const tls = new Error("fetch failed: javax.net.ssl.SSLException: Unable to parse TLS packet header");
 

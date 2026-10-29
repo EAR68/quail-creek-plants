@@ -6,9 +6,7 @@
   "build": {
     "staging": {
       "distribution": "internal",
-      "env": {
-        "EXPO_PUBLIC_CATALOG_SOURCE": "staging"
-      },
+      "environment": "preview",
       "android": {
         "buildType": "apk"
       }
@@ -27,8 +25,21 @@
     },
     "ios-store": {
       "distribution": "store",
+      "environment": "production",
       "env": {
-        "EXPO_PUBLIC_CATALOG_SOURCE": "staging"
+        "EXPO_PUBLIC_CATALOG_SOURCE": "remote",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://uagcaktdfuydmthawjig.supabase.co"
+      }
+    },
+    "play-store": {
+      "distribution": "store",
+      "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_CATALOG_SOURCE": "remote",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://uagcaktdfuydmthawjig.supabase.co"
+      },
+      "android": {
+        "buildType": "app-bundle"
       }
     }
   },
