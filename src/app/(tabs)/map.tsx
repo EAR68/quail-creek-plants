@@ -24,7 +24,7 @@ import { sortByDistance } from "@/data/nearby";
 import { useCatalog, useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
-import { OFFLINE_HEADING, mapFallbackLayout } from "@/components/mapFallback";
+import { mapFailureCopy, mapFallbackLayout } from "@/components/mapFallback";
 import { TILE_BANNER, tileBannerLayout } from "@/components/mapTiles";
 import { offlineWhereState } from "@/components/offlineWhere";
 import type { TryAgainResult } from "@/components/mapRetry";
@@ -126,6 +126,7 @@ export default function MapScreen() {
   const [clusterIds, setClusterIds] = useState<string[]>([]);
   const [mapAttempt, setMapAttempt] = useState(0);
   const [mapAvailable, setMapAvailable] = useState(true);
+  const [mapNetwork, setMapNetwork] = useState(false);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(0);
   const [attemptPhase, setAttemptPhase] = useState<TryAgainResult>("loaded");
@@ -321,7 +322,10 @@ export default function MapScreen() {
     sheetHeight: sheetCover,
   });
   const listPad = listBottomPad(insets.bottom);
+  const mapCard = mapFailureCopy(mapNetwork ? { reason: "offline", nativeOffline: true } : { reason: "other" });
   const fallbackLayout = mapFallbackLayout({
+    heading: mapCard.heading,
+    body: mapCard.body,
     fontScale,
     viewportWidth: windowSize.width,
     viewportHeight: windowSize.height,
@@ -538,8 +542,9 @@ export default function MapScreen() {
         selectedId={selectedId}
         height={areaHeight || 480}
         fallbackMode="parent"
-        onAvailability={(available) => {
+        onAvailability={(available, detail) => {
           setMapAvailable(available);
+          setMapNetwork(Boolean(detail?.network));
           setAttemptPhase(available ? "loaded" : "failed");
           if (!available) setTilesIncomplete(false);
         }}
@@ -585,7 +590,8 @@ export default function MapScreen() {
         >
           <OfflineMapCard
             scroll={fallbackLayout.scroll}
-            heading={whereOffline.heading ?? OFFLINE_HEADING}
+            heading={whereOffline.heading ?? mapCard.heading}
+            body={mapCard.body}
             tryLabel={manualRetry.label}
             tryBusy={manualRetry.busy}
             announcement={manualRetry.announcement}

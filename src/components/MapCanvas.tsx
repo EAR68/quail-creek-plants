@@ -24,7 +24,7 @@ export const MapCanvas = forwardRef<
     html: string;
     label?: string;
     onMessage: (data: string) => void;
-    onError: () => void;
+    onError: (detail: { code?: number; description?: string; url?: string }) => void;
   }
 >(function MapCanvas({ html, label = "Map of plants", onMessage, onError }, ref) {
   const webRef = useRef<MapWebView>(null);
@@ -71,15 +71,15 @@ export const MapCanvas = forwardRef<
     onMessage: (event: WebViewMessageEvent) => onMessage(event.nativeEvent.data),
     onError: (event: { nativeEvent?: { code?: number; description?: string; url?: string } }) => {
       const native = event.nativeEvent;
-      console.warn(webViewErrorLine("error", { code: native?.code, description: native?.description, url: native?.url }));
-      onError();
+      const detail = { code: native?.code, description: native?.description, url: native?.url };
+      console.warn(webViewErrorLine("error", detail));
+      onError(detail);
     },
     onHttpError: (event: { nativeEvent?: { statusCode?: number; description?: string; url?: string } }) => {
       const native = event.nativeEvent;
-      console.warn(
-        webViewErrorLine("http", { code: native?.statusCode, description: native?.description, url: native?.url }),
-      );
-      onError();
+      const detail = { code: native?.statusCode, description: native?.description, url: native?.url };
+      console.warn(webViewErrorLine("http", detail));
+      onError(detail);
     },
     javaScriptEnabled: true,
     domStorageEnabled: true,

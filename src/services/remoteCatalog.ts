@@ -189,6 +189,8 @@ export async function loadRemoteCatalog(options: {
   bundled: unknown[];
   attempt?: number;
   timeoutMs?: number;
+  /** Included in the same deadline as the fetch. A hang here must not block first launch. */
+  resolveOnline?: () => Promise<boolean>;
 }): Promise<CatalogLoad> {
   if (!options.remote) {
     return { records: options.bundled, origin: "bundle", savedNote: false, failure: null };
@@ -196,23 +198,30 @@ export async function loadRemoteCatalog(options: {
   if (!options.supabaseUrl) {
     return { records: options.bundled, origin: "bundle", savedNote: true, failure: "validation" };
   }
-  const saved = await options.cache.read();
+  let saved: string | null = null;
   try {
-    if (!options.anonKey) throw new Error("Staging catalog is unavailable.");
-    if (!options.online) throw new Error("Staging catalog is offline.");
-    const headers = stagingAuthHeaders(options.anonKey);
-    const origin = options.supabaseUrl;
-    const timeoutMs = options.timeoutMs ?? REMOTE_REQUEST_TIMEOUT_MS;
-    const [plants, photos, locations] = await Promise.all([
-      readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers, timeoutMs),
-      readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers, timeoutMs),
-      readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers, timeoutMs),
-    ]);
-    const assembled = assembleStagingRows(plants, photos, locations);
-    if (!assembled) throw new Error("Staging catalog was incomplete.");
-    await options.cache.write(JSON.stringify(assembled));
-    console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
-    return { records: assembled, origin: "remote", savedNote: false, failure: null };
+    return await withAttemptDeadline(options.timeoutMs ?? REMOTE_REQUEST_TIMEOUT_MS, async (signal) => {
+      saved = await options.cache.read();
+      throwIfAborted(signal);
+      const online = options.resolveOnline ? await options.resolveOnline() : options.online;
+      throwIfAborted(signal);
+      if (!online) throw new Error("Staging catalog is offline.");
+      if (!options.anonKey) throw new Error("Staging catalog is unavailable.");
+      const headers = stagingAuthHeaders(options.anonKey);
+      const origin = options.supabaseUrl!;
+      const [plants, photos, locations] = await Promise.all([
+        readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers, signal),
+        readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers, signal),
+        readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers, signal),
+      ]);
+      throwIfAborted(signal);
+      const assembled = assembleStagingRows(plants, photos, locations);
+      if (!assembled) throw new Error("Staging catalog was incomplete.");
+      await options.cache.write(JSON.stringify(assembled));
+      throwIfAborted(signal);
+      console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
+      return { records: assembled, origin: "remote" as const, savedNote: false, failure: null };
+    });
   } catch (error) {
     warnStagingFailure(false, error, options.attempt ?? 1);
     const fallback = recordsFromCache(saved, options.bundled);
@@ -225,25 +234,48 @@ export async function loadRemoteCatalog(options: {
   }
 }
 
+function throwIfAborted(signal: AbortSignal) {
+  if (signal.aborted) throw new Error("Remote catalog timed out.");
+}
+
+/** One deadline for the network check, cache, fetch, and body parse. */
+function withAttemptDeadline<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("Remote catalog timed out."));
+    }, timeoutMs);
+    run(controller.signal).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        if (controller.signal.aborted) reject(new Error("Remote catalog timed out."));
+        else reject(error);
+      },
+    );
+  });
+}
+
 async function readTable(
   fetcher: Fetcher,
   origin: string,
   table: "plants" | "photos" | "plant_locations",
   columns: readonly string[],
   headers: Record<string, string>,
-  timeoutMs: number,
+  signal: AbortSignal,
 ): Promise<unknown[]> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
-    response = await fetcher(remoteTableUrl(origin, table, columns), { headers, signal: controller.signal });
+    response = await fetcher(remoteTableUrl(origin, table, columns), { headers, signal });
   } catch (error) {
-    if (controller.signal.aborted) throw new Error("Remote catalog timed out.");
+    if (signal.aborted) throw new Error("Remote catalog timed out.");
     throw error;
-  } finally {
-    clearTimeout(timer);
   }
+  throwIfAborted(signal);
   if (!response.ok) {
     let detail = "";
     try {

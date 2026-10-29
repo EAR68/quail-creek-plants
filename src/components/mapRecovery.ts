@@ -19,6 +19,28 @@ function online(state: NetworkSnapshot): boolean {
   return state.isConnected === true && state.isInternetReachable !== false;
 }
 
+/** Ignore a burst of identical online events. The accepted one retries at once. */
+export const CONNECTIVITY_DEBOUNCE_MS = 500;
+
+export function planConnectivityRetry(input: {
+  previous: NetworkSnapshot | null;
+  next: NetworkSnapshot;
+  waiting: boolean;
+  now: number;
+  lastAt: number | null;
+  debounceMs?: number;
+}): { retry: boolean; previous: NetworkSnapshot; lastAt: number | null } {
+  const debounce = input.debounceMs ?? CONNECTIVITY_DEBOUNCE_MS;
+  const previous = input.next;
+  if (!input.waiting || !networkBecameReachable(input.previous, input.next)) {
+    return { retry: false, previous, lastAt: input.lastAt };
+  }
+  if (input.lastAt != null && input.now - input.lastAt < debounce) {
+    return { retry: false, previous, lastAt: input.lastAt };
+  }
+  return { retry: true, previous, lastAt: input.now };
+}
+
 /** True only on the transition into a reachable connection, not on the first reading. */
 export function networkBecameReachable(previous: NetworkSnapshot | null, next: NetworkSnapshot): boolean {
   if (!previous) return false;

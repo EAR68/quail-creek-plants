@@ -1,8 +1,59 @@
 import { describe, expect, it } from "vitest";
 
 import { initialMapLoad, reduceMapMessage } from "@/components/mapStatus";
-import { mapRetryDelayMs, networkBecameReachable, planMapRecovery } from "@/components/mapRecovery";
+import {
+  CONNECTIVITY_DEBOUNCE_MS,
+  mapRetryDelayMs,
+  networkBecameReachable,
+  planConnectivityRetry,
+  planMapRecovery,
+} from "@/components/mapRecovery";
 import { bundledCatalog } from "@/services/catalogSource";
+import { initialStagingRetry, reduceStagingRetry } from "@/services/catalogRetry";
+
+describe("connectivity retry", () => {
+  it("retries immediately when the network returns, including after scheduled retries, and debounces repeats", () => {
+    let retry = reduceStagingRetry(initialStagingRetry(), { type: "start" });
+    for (let step = 0; step < 4; step += 1) {
+      retry = reduceStagingRetry(retry.state, { type: "result", kind: "network", savedNote: true });
+    }
+    expect(retry.delayMs).toBeNull();
+    expect(retry.start).toBe(false);
+    const back = reduceStagingRetry(retry.state, { type: "online" });
+    expect(back.start).toBe(true);
+    expect(back.delayMs).toBe(0);
+
+    const offline = { isConnected: false, isInternetReachable: false };
+    const online = { isConnected: true, isInternetReachable: true };
+    const first = planConnectivityRetry({
+      previous: offline,
+      next: online,
+      waiting: true,
+      now: 1_000,
+      lastAt: null,
+    });
+    expect(first.retry).toBe(true);
+    const repeat = planConnectivityRetry({
+      previous: offline,
+      next: online,
+      waiting: true,
+      now: first.lastAt! + 50,
+      lastAt: first.lastAt,
+    });
+    expect(repeat.retry).toBe(false);
+    const later = planConnectivityRetry({
+      previous: offline,
+      next: online,
+      waiting: true,
+      now: first.lastAt! + CONNECTIVITY_DEBOUNCE_MS,
+      lastAt: first.lastAt,
+    });
+    expect(later.retry).toBe(true);
+    expect(planConnectivityRetry({ previous: offline, next: online, waiting: false, now: 5_000, lastAt: null }).retry).toBe(
+      false,
+    );
+  });
+});
 
 describe("map recovery", () => {
   it("replaces a blank map when the style or the library fails before the first load", () => {

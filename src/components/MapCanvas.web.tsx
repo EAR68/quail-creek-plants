@@ -30,7 +30,7 @@ export const MapCanvas = forwardRef<
     html: string;
     label?: string;
     onMessage: (data: string) => void;
-    onError: () => void;
+    onError: (detail: { code?: number; description?: string; url?: string }) => void;
   }
 >(function MapCanvas({ html, label = "Map of plants", onMessage }, ref) {
   const frameRef = useRef<Frame | null>(null);

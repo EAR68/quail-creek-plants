@@ -1,7 +1,7 @@
-import { mkdirSync } from "node:fs";
-
 import { chromium } from "playwright-core";
 import { describe, expect, it } from "vitest";
+
+import { resolvePlantSpotsScreenshotDir } from "@/components/plantSpotsScreenshotDir";
 
 import {
   CLUBHOUSE_NOTE,
@@ -11,8 +11,6 @@ import {
   USE_MY_LOCATION_LABEL,
 } from "@/data/plantSpots";
 import { theme } from "@/theme/theme";
-
-const artifacts = "/opt/cursor/artifacts";
 
 type PageShot = {
   file: string;
@@ -93,9 +91,36 @@ function mapHtml(): string {
   <p class="credit">© OpenStreetMap contributors, via OpenFreeMap</p>`;
 }
 
+describe("plant spot screenshot directory", () => {
+  it("uses PLANT_SPOTS_SCREENSHOT_DIR, otherwise a temp dir, and skips when that dir cannot be created", () => {
+    const made: string[] = [];
+    expect(
+      resolvePlantSpotsScreenshotDir({ PLANT_SPOTS_SCREENSHOT_DIR: "/custom/shots" }, { mkdir: (dir) => made.push(dir) }),
+    ).toBe("/custom/shots");
+    expect(made).toEqual(["/custom/shots"]);
+    expect(
+      resolvePlantSpotsScreenshotDir({}, { fallbackDir: "/tmp/plant-spots", mkdir: () => undefined }),
+    ).toBe("/tmp/plant-spots");
+    expect(
+      resolvePlantSpotsScreenshotDir(
+        { PLANT_SPOTS_SCREENSHOT_DIR: "/blocked" },
+        {
+          mkdir: () => {
+            throw new Error("EACCES");
+          },
+        },
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("multi-location screenshots", () => {
-  it("saves the plant page and the see-all map at 1x and 2x", async () => {
-    mkdirSync(artifacts, { recursive: true });
+  it("saves the plant page and the see-all map at 1x and 2x", async (ctx) => {
+    const artifacts = resolvePlantSpotsScreenshotDir();
+    if (!artifacts) {
+      ctx.skip();
+      return;
+    }
     const browser = await chromium.launch({
       headless: true,
       executablePath: "/usr/bin/google-chrome",

@@ -1,9 +1,30 @@
 export const OFFLINE_HEADING = "The map needs internet";
+export const MAP_COULDNT_HEADING = "The map couldn't load. Tap Try again.";
+export const MAP_COULDNT_BODY = "The plant list still works without the map.";
 export const OFFLINE_BODY =
   "Check your Wi-Fi or data. The map will load by itself once you're connected. The plant list works without internet.";
 export const OFFLINE_SHOW_LIST = "Show plant list";
 export const OFFLINE_TRY_AGAIN = "Try again";
 export const OFFLINE_TRY_A11Y = "Try the map again";
+
+const NETWORK_WEBVIEW_CODES = new Set([-2, -6, -7, -8, -11]);
+
+/** Internet copy is only for a real outage. Other failures get their own sentence and the same Try again button. */
+export function mapFailureCopy(input: {
+  reason: string;
+  code?: number;
+  description?: string;
+  nativeOffline?: boolean;
+}): { heading: string; body: string; network: boolean } {
+  const description = `${input.description ?? ""} ${input.reason}`.toLowerCase();
+  const networkCode = input.code != null && NETWORK_WEBVIEW_CODES.has(input.code);
+  const networkText = /err_internet_disconnected|err_name_not_resolved|err_connection_|err_timed_out|err_address_unreach|err_network_changed/.test(
+    description,
+  );
+  const network = input.nativeOffline === true || input.reason === "offline" || networkCode || networkText;
+  if (network) return { heading: OFFLINE_HEADING, body: OFFLINE_BODY, network: true };
+  return { heading: MAP_COULDNT_HEADING, body: MAP_COULDNT_BODY, network: false };
+}
 
 /** Android breaks on spaces only, iOS does not hyphenate, and web keeps the same rule. */
 export const OFFLINE_TEXT_BREAK = {
@@ -89,6 +110,8 @@ export function mapFallbackLayout(input: {
   topInset?: number;
   bottomInset?: number;
   tabBar?: number;
+  heading?: string;
+  body?: string;
 }): MapFallbackLayout {
   const scale = Math.max(0.85, input.fontScale || 1);
   const width = input.viewportWidth ?? input.contentWidth ?? 390;
@@ -98,8 +121,8 @@ export function mapFallbackLayout(input: {
   const inner = Math.max(80, width - GUTTER * 2 - CARD_PAD * 2 - BORDER * 2);
   const headingLine = 32 * scale;
   const bodyLine = 28 * scale;
-  const heading = offlineLines(OFFLINE_HEADING, 25 * scale, inner);
-  const body = offlineLines(OFFLINE_BODY, 18 * scale, inner);
+  const heading = offlineLines(input.heading ?? OFFLINE_HEADING, 25 * scale, inner);
+  const body = offlineLines(input.body ?? OFFLINE_BODY, 18 * scale, inner);
   const textHeight = heading.length * headingLine + GAP + body.length * bodyLine;
   const labelWidth = Math.max(40, inner - 32);
   const showH = buttonHeight(OFFLINE_SHOW_LIST, scale, labelWidth);

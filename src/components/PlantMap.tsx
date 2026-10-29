@@ -3,6 +3,7 @@ import * as Network from "expo-network";
 import { StyleSheet, View } from "react-native";
 
 import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
+import { mapFailureCopy } from "@/components/mapFallback";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { AppText } from "@/components/ui";
 import { TILE_BANNER } from "@/components/mapTiles";
@@ -11,7 +12,7 @@ import type { TryAgainResult } from "@/components/mapRetry";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import {
   mapRetryDelayMs,
-  networkBecameReachable,
+  planConnectivityRetry,
   planMapRecovery,
   type NetworkSnapshot,
 } from "@/components/mapRecovery";
@@ -53,7 +54,7 @@ export function PlantMap({
   /** Fit every pin of this plant and keep the others on the map. */
   spotSetId?: string | null;
   spotSetPaddingTop?: number;
-  onAvailability?: (available: boolean) => void;
+  onAvailability?: (available: boolean, detail?: { network: boolean }) => void;
   onTiles?: (incomplete: boolean) => void;
   onShowList?: () => void;
   onRetry?: () => void;
@@ -69,11 +70,15 @@ export function PlantMap({
   const [attempt, setAttempt] = useState(0);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const [cardCopy, setCardCopy] = useState(() => mapFailureCopy({ reason: "timeout" }));
   const [status, setStatus] = useState({ token: html, ...initialMapLoad() });
   const statusRef = useRef(status);
   const retriesUsed = useRef(0);
   const gating = useRef(false);
   const seenHtml = useRef(html);
+  const failedRef = useRef(false);
+  const failureNetwork = useRef(false);
+  const htmlRef = useRef(html);
   if (status.token !== html) {
     setStatus({ token: html, ...initialMapLoad() });
     if (attempt !== 0) setAttempt(0);
@@ -93,6 +98,8 @@ export function PlantMap({
 
   useEffect(() => {
     statusRef.current = status;
+    failedRef.current = status.failed;
+    htmlRef.current = html;
     if (seenHtml.current === html) return;
     seenHtml.current = html;
     retriesUsed.current = 0;
@@ -122,6 +129,14 @@ export function PlantMap({
         mapRef.current?.reload();
         return;
       }
+      const copy = mapFailureCopy({
+        reason: decision.state.reason,
+        code: message?.code,
+        description: message?.description,
+        nativeOffline: !online,
+      });
+      failureNetwork.current = copy.network;
+      setCardCopy(copy);
       const next = { ...statusRef.current, ...decision.state };
       statusRef.current = next;
       setStatus(next);
@@ -151,36 +166,58 @@ export function PlantMap({
   }, [attempt, failed, html]);
 
   useEffect(() => {
-    let previous: NetworkSnapshot | null = null;
     let cancelled = false;
     Network.getNetworkStateAsync()
       .then((state) => {
         if (cancelled) return;
-        previous = state;
         const offline = state.isConnected === false || state.isInternetReachable === false;
         if (!offline) return;
         void gateFailure("message", { type: "error", reason: "offline", fatal: true });
       })
       .catch(() => {});
-    const subscription = Network.addNetworkStateListener((state) => {
-      const became = networkBecameReachable(previous, state);
-      previous = state;
-      if (!became || !failed) return;
-      const plan = planMapRecovery({
-        failed: true,
-        attempt,
-        elapsedMs: 0,
-        becameReachable: true,
+    return () => {
+      cancelled = true;
+    };
+  }, [gateFailure]);
+
+  useEffect(() => {
+    let previous: NetworkSnapshot | null = null;
+    let lastAt: number | null = null;
+    let cancelled = false;
+    const retryNow = () => {
+      if (!failedRef.current) return;
+      retriesUsed.current = 0;
+      const next = { token: htmlRef.current, ...initialMapLoad() };
+      statusRef.current = next;
+      failedRef.current = false;
+      setStatus(next);
+      setGeneration((value) => value + 1);
+      mapRef.current?.reload();
+    };
+    const onState = (state: NetworkSnapshot) => {
+      const plan = planConnectivityRetry({
+        previous,
+        next: state,
+        waiting: failedRef.current,
+        now: Date.now(),
+        lastAt,
       });
+      previous = plan.previous;
       if (!plan.retry) return;
-      setAttempt(plan.nextAttempt);
-      setStatus({ token: html, ...initialMapLoad() });
-    });
+      lastAt = plan.lastAt;
+      retryNow();
+    };
+    void Network.getNetworkStateAsync()
+      .then((state) => {
+        if (!cancelled) previous = state;
+      })
+      .catch(() => undefined);
+    const subscription = Network.addNetworkStateListener(onState);
     return () => {
       cancelled = true;
       subscription.remove();
     };
-  }, [attempt, failed, gateFailure, html]);
+  }, []);
 
   useEffect(() => {
     if (!ready || !userLocation) return;
@@ -202,7 +239,7 @@ export function PlantMap({
   }, [focusId, focusSpot, ready, selectedId, spotSetId, spotSetPaddingTop]);
 
   useEffect(() => {
-    if (failed) onAvailability?.(false);
+    if (failed) onAvailability?.(false, { network: failureNetwork.current });
     else if (ready) onAvailability?.(true);
   }, [failed, onAvailability, ready]);
 
@@ -269,8 +306,14 @@ export function PlantMap({
       html={html}
       label={label}
       onMessage={onMessage}
-      onError={() => {
-        void gateFailure("message", { type: "error", reason: "webview", fatal: true });
+      onError={(detail) => {
+        void gateFailure("message", {
+          type: "error",
+          reason: "webview",
+          fatal: true,
+          code: detail.code,
+          description: detail.description,
+        });
       }}
     />
   );
@@ -290,6 +333,8 @@ export function PlantMap({
         <View style={styles.fallbackOverlay}>
           <OfflineMapCard
             scroll
+            heading={cardCopy.heading}
+            body={cardCopy.body}
             tryLabel={manualRetry.label}
             tryBusy={manualRetry.busy}
             announcement={manualRetry.announcement}

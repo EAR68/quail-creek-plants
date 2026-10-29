@@ -174,6 +174,51 @@ describe("staging catalog", () => {
     expect(missing.records).toEqual(bundled);
   });
 
+  it("stops a stalled body read and a stalled network check within one attempt deadline", async () => {
+    const stalledBody = vi.fn(async () => {
+      return {
+        ok: true,
+        status: 200,
+        json: () => new Promise(() => undefined),
+      } as Response;
+    });
+    const started = Date.now();
+    const body = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: stalledBody,
+      cache: memoryCache(),
+      bundled,
+      timeoutMs: 40,
+      attempt: 1,
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(body.failure).toBe("network");
+    expect(body.savedNote).toBe(true);
+    expect(body.origin).toBe("bundle");
+    expect(planStagingRetry({ kind: "network", failures: 1, trigger: "failure" })).toEqual({
+      retry: true,
+      delayMs: 5_000,
+    });
+
+    const checkFetcher = vi.fn();
+    const stalledCheck = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      resolveOnline: () => new Promise(() => undefined),
+      fetcher: checkFetcher,
+      cache: memoryCache(),
+      bundled,
+      timeoutMs: 40,
+    });
+    expect(stalledCheck.failure).toBe("network");
+    expect(checkFetcher).not.toHaveBeenCalled();
+  });
+
   it("aborts a hung table request and lets the 5 second retry run", async () => {
     const fetcher = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
       return new Promise<Response>((resolve, reject) => {

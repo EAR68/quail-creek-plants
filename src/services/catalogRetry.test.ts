@@ -77,7 +77,7 @@ describe("staging catalog retry", () => {
     expect(stagingFailureLine(false, tls, 1)).toContain("SSLException");
     expect(provider).toContain("reduceStagingRetry");
     expect(provider).toContain("AppState");
-    expect(provider).toContain("networkBecameReachable");
+    expect(provider).toContain("planConnectivityRetry");
     expect(provider).toContain("warnStagingFailure(true,");
     expect(provider).not.toContain("setLockedOrder");
   });
