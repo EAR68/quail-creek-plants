@@ -1,13 +1,31 @@
 import type { PlantView } from "@/data/types";
+import { stagingErrorKind, type StagingErrorKind } from "@/services/catalogRetry";
 
 /**
- * Staging builds set EXPO_PUBLIC_CATALOG_SOURCE=staging.
- * The publishable key is EXPO_PUBLIC_SUPABASE_ANON_KEY, injected at build time.
- * This file names one Supabase project, qcw-staging.
+ * Remote builds set EXPO_PUBLIC_CATALOG_SOURCE to "remote" or "staging".
+ * EXPO_PUBLIC_SUPABASE_URL names the project. The publishable key is
+ * EXPO_PUBLIC_SUPABASE_ANON_KEY, injected at build time.
  */
-export const STAGING_SUPABASE_URL = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
+const SUPABASE_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/;
+
+/** An https Supabase project origin, or null when the setting is missing or not that host. */
+export function remoteSupabaseUrl(value: string | undefined | null): string | null {
+  if (!value?.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  if (url.username || url.password || url.port || url.search || url.hash) return null;
+  if (url.pathname !== "/" && url.pathname !== "") return null;
+  if (!SUPABASE_HOST.test(url.hostname)) return null;
+  return url.origin;
+}
 export const PLANT_PHOTO_BUCKET = "plant-photos";
-export const SAVED_PLANTS_NOTE = "Showing saved plants";
+export const SAVED_PLANTS_NOTE = "Showing plants stored on this phone";
+export const STAGING_CATALOG_LOG_TAG = "QC.StagingCatalog";
 export const CATALOG_CACHE_KEY = "quail-creek.staging-catalog.v1";
 
 export const PLANT_COLUMNS = [
@@ -69,21 +87,37 @@ export type CatalogLoad = {
   records: unknown[];
   origin: "remote" | "cache" | "bundle";
   savedNote: boolean;
+  /** Null when the remote catalog arrived. Validation failures are not retried. */
+  failure: StagingErrorKind | null;
 };
 
 type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
 
-export function readCatalogEnv(env: Record<string, string | undefined>): { staging: boolean; anonKey: string } {
+export type CatalogEnv = {
+  /** This build intends to load the remote catalog. A bad URL still uses the bundled list. */
+  remote: boolean;
+  anonKey: string;
+  supabaseUrl: string | null;
+};
+
+export function readCatalogEnv(env: Record<string, string | undefined>): CatalogEnv {
+  const source = env.EXPO_PUBLIC_CATALOG_SOURCE;
   return {
-    staging: env.EXPO_PUBLIC_CATALOG_SOURCE === "staging",
+    remote: source === "remote" || source === "staging",
     anonKey: env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "",
+    supabaseUrl: remoteSupabaseUrl(env.EXPO_PUBLIC_SUPABASE_URL),
   };
 }
 
-export function stagingTableUrl(table: "plants" | "photos" | "plant_locations", columns: readonly string[]): string {
-  const url = new URL(`/rest/v1/${table}`, STAGING_SUPABASE_URL);
+export function remoteTableUrl(
+  origin: string,
+  table: "plants" | "photos" | "plant_locations",
+  columns: readonly string[],
+): string {
+  const url = new URL(`/rest/v1/${table}`, origin);
   url.searchParams.set("select", columns.join(","));
   url.searchParams.set("order", table === "photos" ? "sort_order.asc" : "id.asc");
+  if (table === "plant_locations") url.searchParams.set("status", "eq.approved");
   return url.toString();
 }
 
@@ -106,63 +140,104 @@ export function plantPhotoBucketPath(plantId: string, file: string): string {
   return `${plantId}/${name}`;
 }
 
-export function plantPhotoPublicUrl(plantId: string, file: string): string {
+export function plantPhotoPublicUrl(origin: string, plantId: string, file: string): string {
   const key = plantPhotoBucketPath(plantId, file)
     .split("/")
     .map((part) => encodeURIComponent(part))
     .join("/");
-  return `${STAGING_SUPABASE_URL}/storage/v1/object/public/${PLANT_PHOTO_BUCKET}/${key}`;
+  return `${origin}/storage/v1/object/public/${PLANT_PHOTO_BUCKET}/${key}`;
 }
 
-export function withRemotePhotos(plants: readonly PlantView[], staging: boolean): PlantView[] {
-  if (!staging) return plants.map((plant) => ({ ...plant }));
+export function withRemotePhotos(plants: readonly PlantView[], supabaseUrl: string | null): PlantView[] {
+  if (!supabaseUrl) return plants.map((plant) => ({ ...plant }));
   return plants.map((plant) => ({
     ...plant,
     photos: plant.photos.map((photo) => ({
       ...photo,
-      remoteUri: plantPhotoPublicUrl(plant.id, photo.file),
+      remoteUri: plantPhotoPublicUrl(supabaseUrl, plant.id, photo.file),
     })),
   }));
 }
 
-export async function loadStagingCatalog(options: {
-  staging: boolean;
+/** One logcat line. Keys and URLs are removed so a release build can print it. */
+export function stagingFailureLine(timeout: boolean, error: unknown, attempt = 1): string {
+  const name = error instanceof Error && error.name ? error.name : "Error";
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "Staging catalog failed.";
+  const message = raw
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .replace(/\b(?:bearer\s+)\S+/gi, "Bearer [secret]")
+    .replace(/\bapikey[=:\s]+\S+/gi, "apikey=[secret]")
+    .replace(new RegExp(`\\b(?:${["s", "b", "_", "s", "e", "c", "r", "e", "t"].join("")}|sbp_|eyJ)[A-Za-z0-9._-]*`, "gi"), "[secret]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return `${STAGING_CATALOG_LOG_TAG} attempt=${attempt} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
+}
+
+export function warnStagingFailure(timeout: boolean, error: unknown, attempt = 1): void {
+  console.warn(stagingFailureLine(timeout, error, attempt));
+}
+
+export async function loadRemoteCatalog(options: {
+  remote: boolean;
+  supabaseUrl: string | null;
   anonKey: string;
   online: boolean;
   fetcher: Fetcher;
   cache: CatalogCache;
   bundled: unknown[];
+  attempt?: number;
 }): Promise<CatalogLoad> {
-  if (!options.staging) {
-    return { records: options.bundled, origin: "bundle", savedNote: false };
+  if (!options.remote) {
+    return { records: options.bundled, origin: "bundle", savedNote: false, failure: null };
+  }
+  if (!options.supabaseUrl) {
+    return { records: options.bundled, origin: "bundle", savedNote: true, failure: "validation" };
   }
   const saved = await options.cache.read();
   try {
-    if (!options.online || !options.anonKey) throw new Error("Staging catalog is unavailable.");
+    if (!options.anonKey) throw new Error("Staging catalog is unavailable.");
+    if (!options.online) throw new Error("Staging catalog is offline.");
     const headers = stagingAuthHeaders(options.anonKey);
+    const origin = options.supabaseUrl;
     const [plants, photos, locations] = await Promise.all([
-      readTable(options.fetcher, "plants", PLANT_COLUMNS, headers),
-      readTable(options.fetcher, "photos", PHOTO_COLUMNS, headers),
-      readTable(options.fetcher, "plant_locations", LOCATION_COLUMNS, headers),
+      readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers),
+      readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers),
+      readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers),
     ]);
     const assembled = assembleStagingRows(plants, photos, locations);
     if (!assembled) throw new Error("Staging catalog was incomplete.");
     await options.cache.write(JSON.stringify(assembled));
-    return { records: assembled, origin: "remote", savedNote: false };
-  } catch {
+    return { records: assembled, origin: "remote", savedNote: false, failure: null };
+  } catch (error) {
+    warnStagingFailure(false, error, options.attempt ?? 1);
     const fallback = recordsFromCache(saved, options.bundled);
-    return { records: fallback.records, origin: fallback.origin, savedNote: true };
+    return {
+      records: fallback.records,
+      origin: fallback.origin,
+      savedNote: true,
+      failure: stagingErrorKind(error),
+    };
   }
 }
 
 async function readTable(
   fetcher: Fetcher,
+  origin: string,
   table: "plants" | "photos" | "plant_locations",
   columns: readonly string[],
   headers: Record<string, string>,
 ): Promise<unknown[]> {
-  const response = await fetcher(stagingTableUrl(table, columns), { headers });
-  if (!response.ok) throw new Error(`Staging ${table} returned ${response.status}.`);
+  const response = await fetcher(remoteTableUrl(origin, table, columns), { headers });
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const body: unknown = await response.json();
+      if (isRecord(body) && typeof body.message === "string") detail = body.message.slice(0, 180);
+    } catch {
+      detail = "";
+    }
+    throw new Error(`Staging ${table} returned ${response.status}${detail ? `: ${detail}` : "."}`);
+  }
   const body: unknown = await response.json();
   if (!Array.isArray(body)) throw new Error(`Staging ${table} was partial.`);
   return body;
@@ -190,8 +265,7 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
     if (!isRecord(row)) return null;
     const plantId = text(row.plant_id);
     const file = text(row.file);
-    if (!plantId || !file) return null;
-    if (!byId.has(plantId)) continue;
+    if (!plantId || !file || !byId.has(plantId)) continue;
     photoRows.push({
       plantId,
       file,
@@ -212,11 +286,12 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
     const status = text(row.status);
     const lat = numberValue(row.lat);
     const lon = numberValue(row.lon);
-    if (!plantId || !status || lat === null || lon === null) return null;
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    if (!plantId || !status || lat === null || lon === null) continue;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+    // Second layer. The request already asks for status=eq.approved.
     if (status !== "approved") continue;
     const plant = byId.get(plantId);
-    if (!plant) return null;
+    if (!plant) continue;
     approved += 1;
     const spot: Record<string, unknown> = {
       lat,

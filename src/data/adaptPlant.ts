@@ -23,6 +23,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   tree: "Tree",
   shrub: "Shrub",
   "wildflower/ornamental": "Wildflower/Ornamental",
+  wildflower: "Wildflower/Ornamental",
   grass: "Grass",
 };
 

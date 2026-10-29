@@ -7,14 +7,16 @@ import { viewerCanPage } from "@/components/photoViewer";
 import {
   PHOTO_DOUBLE_TAP_MAX_DELAY,
   PHOTO_DOUBLE_TAP_MAX_DISTANCE,
-  PHOTO_ZOOM_DOUBLE,
   PHOTO_ZOOM_MAX,
   PHOTO_ZOOM_MIN,
   PHOTO_ZOOM_SPRING,
   applyFocalZoom,
   clampPhotoPan,
   clampPhotoScale,
+  doubleTapGestureLine,
   doubleTapPhotoZoom,
+  nextDoubleTapTarget,
+  pinchGestureLine,
   panPhoto,
   photoPagingLocked,
   photoPanLimit,
@@ -59,7 +61,6 @@ describe("photo zoom math", () => {
   it("keeps the scale between 1x and 4x", () => {
     expect(PHOTO_ZOOM_MIN).toBe(1);
     expect(PHOTO_ZOOM_MAX).toBe(4);
-    expect(PHOTO_ZOOM_DOUBLE).toBe(2.5);
     expect(clampPhotoScale(0)).toBe(1);
     expect(clampPhotoScale(1)).toBe(1);
     expect(clampPhotoScale(2.5)).toBe(2.5);
@@ -150,7 +151,34 @@ describe("photo zoom math", () => {
     expect(fitted).toEqual({ translateX: 0, translateY: 0 });
   });
 
-  it("toggles 2.5x at the tapped spot and returns to 1x from any zoom", () => {
+  it("cycles double-tap through 1x, 2x, 4x, and 2x, capped at max scale", () => {
+    expect(PHOTO_ZOOM_MAX).toBe(4);
+    let scale = 1;
+    let direction: "up" | "down" = "up";
+    const cycle = [
+      { step: 1, scale: 2, direction: "up" as const },
+      { step: 2, scale: 4, direction: "down" as const },
+      { step: 3, scale: 2, direction: "down" as const },
+      { step: 4, scale: 1, direction: "up" as const },
+    ];
+    for (let turn = 0; turn < 2; turn += 1) {
+      for (const landed of cycle) {
+        const next = nextDoubleTapTarget(scale, direction);
+        expect(next).toEqual(landed);
+        expect(doubleTapGestureLine(next.step, next.scale)).toBe(
+          `QC.Gesture doubletap step=${landed.step} scale=${landed.scale}`,
+        );
+        scale = next.scale;
+        direction = next.direction;
+      }
+    }
+
+    expect(nextDoubleTapTarget(2, "up", 3)).toEqual({ step: 2, scale: 3, direction: "down" });
+    expect(nextDoubleTapTarget(1, "up", 3)).toEqual({ step: 1, scale: 2, direction: "up" });
+    expect(nextDoubleTapTarget(3, "down", 3)).toEqual({ step: 3, scale: 2, direction: "down" });
+  });
+
+  it("zooms a double tap toward the tapped point", () => {
     const zoomed = doubleTapPhotoZoom({
       scale: 1,
       translateX: 0,
@@ -159,25 +187,80 @@ describe("photo zoom math", () => {
       tapY: -10,
       frameWidth: frame.width,
       frameHeight: frame.height,
+      direction: "up",
     });
-    expect(zoomed.scale).toBe(2.5);
-    expect(zoomed.translateX).toBeCloseTo(-60);
-    expect(zoomed.translateY).toBeCloseTo(15);
-    expect(Math.abs(zoomed.translateX)).toBeLessThanOrEqual(photoPanLimit(frame.width, 2.5) + 0.001);
-    expect(Math.abs(zoomed.translateY)).toBeLessThanOrEqual(photoPanLimit(frame.height, 2.5) + 0.001);
+    expect(zoomed.step).toBe(1);
+    expect(zoomed.scale).toBe(2);
+    expect(zoomed.translateX).toBeCloseTo(-40);
+    expect(zoomed.translateY).toBeCloseTo(10);
+    expect(Math.abs(zoomed.translateX)).toBeLessThanOrEqual(photoPanLimit(frame.width, 2) + 0.001);
+    expect(Math.abs(zoomed.translateY)).toBeLessThanOrEqual(photoPanLimit(frame.height, 2) + 0.001);
 
-    expect(
-      doubleTapPhotoZoom({
-        scale: 2.5,
-        translateX: zoomed.translateX,
-        translateY: zoomed.translateY,
-        tapX: 0,
-        tapY: 0,
-        frameWidth: frame.width,
-        frameHeight: frame.height,
-      }),
-    ).toEqual(resetPhotoZoom());
-    expect(resetPhotoZoom()).toEqual({ scale: 1, translateX: 0, translateY: 0 });
+    const tighter = doubleTapPhotoZoom({
+      scale: zoomed.scale,
+      translateX: zoomed.translateX,
+      translateY: zoomed.translateY,
+      tapX: 20,
+      tapY: 10,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+      direction: zoomed.direction,
+    });
+    const photoX = (20 - zoomed.translateX) / zoomed.scale;
+    const photoY = (10 - zoomed.translateY) / zoomed.scale;
+    expect(tighter.scale).toBe(4);
+    expect(tighter.step).toBe(2);
+    expect(photoX * tighter.scale + tighter.translateX).toBeCloseTo(20);
+    expect(photoY * tighter.scale + tighter.translateY).toBeCloseTo(10);
+    expect(Math.abs(tighter.translateX)).toBeLessThanOrEqual(photoPanLimit(frame.width, 4) + 0.001);
+    expect(Math.abs(tighter.translateY)).toBeLessThanOrEqual(photoPanLimit(frame.height, 4) + 0.001);
+  });
+
+  it("snaps a pinch to the nearest step in the current direction without skipping", () => {
+    expect(nextDoubleTapTarget(1.6, "up")).toEqual({ step: 1, scale: 2, direction: "up" });
+    expect(nextDoubleTapTarget(2.2, "up")).toEqual({ step: 2, scale: 4, direction: "down" });
+    expect(nextDoubleTapTarget(3.2, "up")).toEqual({ step: 2, scale: 4, direction: "down" });
+    expect(nextDoubleTapTarget(4, "up")).toEqual({ step: 3, scale: 2, direction: "down" });
+
+    expect(nextDoubleTapTarget(3.2, "down")).toEqual({ step: 3, scale: 2, direction: "down" });
+    expect(nextDoubleTapTarget(2.05, "down")).toEqual({ step: 3, scale: 2, direction: "down" });
+    expect(nextDoubleTapTarget(2, "down")).toEqual({ step: 4, scale: 1, direction: "up" });
+    expect(nextDoubleTapTarget(1.4, "down")).toEqual({ step: 4, scale: 1, direction: "up" });
+    expect(nextDoubleTapTarget(1, "down")).toEqual({ step: 1, scale: 2, direction: "up" });
+
+    const up = doubleTapPhotoZoom({
+      scale: 1.6,
+      translateX: -12,
+      translateY: 4,
+      tapX: 16,
+      tapY: -6,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+      direction: "up",
+    });
+    expect(up.scale).toBe(2);
+    expect(up.step).toBe(1);
+    const upPointX = (16 - -12) / 1.6;
+    const upPointY = (-6 - 4) / 1.6;
+    expect(upPointX * up.scale + up.translateX).toBeCloseTo(16);
+    expect(upPointY * up.scale + up.translateY).toBeCloseTo(-6);
+
+    const down = doubleTapPhotoZoom({
+      scale: 3.2,
+      translateX: 20,
+      translateY: -8,
+      tapX: -10,
+      tapY: 12,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
+      direction: "down",
+    });
+    expect(down.scale).toBe(2);
+    expect(down.step).toBe(3);
+    const downPointX = (-10 - 20) / 3.2;
+    const downPointY = (12 - -8) / 3.2;
+    expect(downPointX * down.scale + down.translateX).toBeCloseTo(-10);
+    expect(downPointY * down.scale + down.translateY).toBeCloseTo(12);
   });
 
   it("locks paging while zoomed and resets zoom when the photo changes", () => {
@@ -319,6 +402,24 @@ describe("photo zoom math", () => {
     expect(held.translateY).toBeCloseTo(twoFinger.translateY);
     const dragged = panDeltaAfterLift(95, -40, 80, -50);
     expect(dragged).toEqual({ translationX: 15, translationY: 10 });
+  });
+
+  it("logs a double tap as QC.Gesture with the resulting scale", () => {
+    expect(doubleTapGestureLine(1, 2)).toBe("QC.Gesture doubletap step=1 scale=2");
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    expect(gallery).toContain("doubleTapGestureLine(next.step, next.scale)");
+    expect(gallery).toContain("console.warn");
+  });
+
+  it("logs a pinch as QC.Gesture with the resulting scale", () => {
+    expect(pinchGestureLine(2)).toBe("QC.Gesture pinch scale=2");
+    const gallery = readFileSync("src/components/PhotoGallery.tsx", "utf8");
+    const finalize = gallery.slice(gallery.indexOf(".onFinalize("), gallery.indexOf("const pan = Gesture.Pan()"));
+    expect(finalize).toContain("pinchGestureLine(settled.scale)");
+    const debugGate = finalize.indexOf("if (PHOTO_GESTURE_DEBUG)");
+    const logCall = finalize.indexOf("runOnJS(warnGesture)(pinchGestureLine(settled.scale))");
+    expect(debugGate).toBeGreaterThanOrEqual(0);
+    expect(logCall).toBeGreaterThan(finalize.indexOf("}", debugGate));
   });
 
   it("lets a double tap through the pager and logs the native gesture", () => {

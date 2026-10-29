@@ -1,4 +1,4 @@
-import { Link } from "expo-router";
+import { useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppText } from "@/components/ui";
@@ -12,8 +12,17 @@ export function FactOfTheDay({
 }: {
   fact: DailyFact;
   onAnother: () => void;
-  onOpen?: () => void;
+  onOpen?: (fact: DailyFact) => void;
 }) {
+  const pressed = useRef<DailyFact | null>(null);
+
+  function openShown() {
+    if (!onOpen) return;
+    const shown = pressed.current ?? fact;
+    pressed.current = null;
+    onOpen(shown);
+  }
+
   return (
     <View style={styles.card}>
       <AppText style={styles.eyebrow}>{"💡 TODAY'S DESERT FACT"}</AppText>
@@ -25,26 +34,17 @@ export function FactOfTheDay({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`See this plant, ${fact.commonName}`}
-            onPress={onOpen}
+            onPressIn={() => {
+              pressed.current = fact;
+            }}
+            onPress={openShown}
             style={styles.primary}
           >
             <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
               See this plant
             </AppText>
           </Pressable>
-        ) : (
-          <Link href={{ pathname: "/plant/[id]", params: { id: fact.plantId } }} asChild>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`See this plant, ${fact.commonName}`}
-              style={styles.primary}
-            >
-              <AppText kind="button" color={theme.colors.onColor} style={styles.actionText}>
-                See this plant
-              </AppText>
-            </Pressable>
-          </Link>
-        )}
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Another fact"

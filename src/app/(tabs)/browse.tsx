@@ -7,6 +7,7 @@ import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { openPlantFromList } from "@/components/plantDetails";
 import { usePlantListReturn } from "@/components/usePlantListReturn";
+import { useListCardTier } from "@/components/useLargeType";
 import { AppText } from "@/components/ui";
 import { applyFilters } from "@/data/filters";
 import { closestMeters } from "@/data/distance";
@@ -29,6 +30,7 @@ export default function BrowseScreen() {
     return searchPlants(filtered, trimmed);
   }, [filtered, query]);
   const order = useMemo(() => visible.map((plant) => plant.id), [visible]);
+  const cardTier = useListCardTier(visible.map((plant) => plant.commonName));
 
   return (
     <Screen
@@ -66,6 +68,8 @@ export default function BrowseScreen() {
         ) : null}
       </View>
       <PlantFilters plants={plants} showClear={false} />
+      {catalog.ready ? (
+      <>
       <View style={styles.countRow}>
         <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
           {visible.length === 1 ? "1 plant" : `${visible.length} plants`}
@@ -89,6 +93,7 @@ export default function BrowseScreen() {
             key={plant.id}
             plant={plant}
             meters={location ? closestMeters(location, plant.locations) : undefined}
+            tier={cardTier}
             onLayout={onRowLayout(plant.id)}
             onOpen={() => openPlantFromList(plant.id, order, "list")}
           />
@@ -97,6 +102,12 @@ export default function BrowseScreen() {
       {visible.length === 0 ? (
         <AppText>No plants match. Try another name, or clear a filter.</AppText>
       ) : null}
+      </>
+      ) : (
+        <AppText accessibilityLiveRegion="polite" kind="title1">
+          Loading plants…
+        </AppText>
+      )}
     </Screen>
   );
 }

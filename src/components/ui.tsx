@@ -183,11 +183,11 @@ export function FavoriteButton({
   plantName: string;
   large?: boolean;
 }) {
-  const label = saved ? "Saved" : large ? "Save to Favorites" : "Save";
+  const label = saved ? "Saved" : large ? "Add to Saved" : "Save";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={saved ? `Remove ${plantName} from favorites` : `Save ${plantName}`}
+      accessibilityLabel={saved ? `Remove ${plantName} from Saved` : `Save ${plantName}`}
       accessibilityState={{ selected: saved }}
       onPress={onPress}
       style={({ pressed }) => [

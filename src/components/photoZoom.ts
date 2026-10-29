@@ -15,8 +15,19 @@ export const PINCH_FIRST_SAMPLE_MIN = 0.5;
 /** Largest pinch, double-tap, or button zoom. */
 export const PHOTO_ZOOM_MAX = 4;
 
-/** Double-tap lands here when the photo is fitted. */
-export const PHOTO_ZOOM_DOUBLE = 2.5;
+/** Always-on logcat line for a double tap. The scale keeps the scale= prefix. */
+export function doubleTapGestureLine(step: number, scale: number): string {
+  "worklet";
+  return `QC.Gesture doubletap step=${step} scale=${scale}`;
+}
+
+export type DoubleTapDirection = "up" | "down";
+
+/** Always-on logcat line for a pinch. The scale is the zoom it lands on. */
+export function pinchGestureLine(scale: number): string {
+  "worklet";
+  return `QC.Gesture pinch scale=${scale}`;
+}
 
 /** A second tap this long after the first still counts. */
 export const PHOTO_DOUBLE_TAP_MAX_DELAY = 500;
@@ -27,7 +38,11 @@ export const PHOTO_DOUBLE_TAP_MAX_DISTANCE = 48;
 /** How far a zoomed one-finger drag must move before it pans. */
 export const PHOTO_PAN_ACTIVE_OFFSET = 24;
 
-/** Phone log. Off unless EXPO_PUBLIC_PHOTO_GESTURE_DEBUG is "1" or "true". */
+/**
+ * On-screen gesture panel.
+ * Off unless EXPO_PUBLIC_PHOTO_GESTURE_DEBUG is "1" or "true".
+ * QC.Gesture logcat lines for pinch and double tap stay on either way.
+ */
 export function photoGestureDebugEnabled(
   flag: string | undefined = process.env.EXPO_PUBLIC_PHOTO_GESTURE_DEBUG,
 ): boolean {
@@ -161,7 +176,85 @@ export function panPhoto(input: {
   return { scale, translateX: pan.translateX, translateY: pan.translateY };
 }
 
-/** A fitted photo zooms to 2.5x under the tap. Any larger photo returns to 1x. */
+/** A scale this close to a step is already on that step. */
+const DOUBLE_TAP_STEP_EPSILON = 0.001;
+
+/** Top of the double-tap cycle. Never above 4x, and never above maxScale. */
+export function doubleTapTopScale(maxScale: number = PHOTO_ZOOM_MAX): number {
+  "worklet";
+  const cap = clampPhotoScale(maxScale);
+  return Math.min(4, cap);
+}
+
+function doubleTapLadder(maxScale: number): number[] {
+  "worklet";
+  const top = doubleTapTopScale(maxScale);
+  const mid = Math.min(2, top);
+  const scales = [PHOTO_ZOOM_MIN, mid, top];
+  const unique: number[] = [];
+  for (const scale of scales) {
+    if (!unique.some((item) => Math.abs(item - scale) <= DOUBLE_TAP_STEP_EPSILON)) unique.push(scale);
+  }
+  return unique;
+}
+
+function doubleTapStepNumber(target: number, move: DoubleTapDirection, mid: number, top: number): number {
+  "worklet";
+  if (target <= PHOTO_ZOOM_MIN + DOUBLE_TAP_STEP_EPSILON) return 4;
+  if (top > mid + DOUBLE_TAP_STEP_EPSILON && target >= top - DOUBLE_TAP_STEP_EPSILON) return 2;
+  if (move === "up") return 1;
+  return 3;
+}
+
+/**
+ * Next stop in 1x → 2x → 4x → 2x → 1x.
+ * Going up, and not already at the top, picks the nearest step above.
+ * Otherwise it picks the nearest step below. A pinch does not skip a step.
+ */
+export function nextDoubleTapTarget(
+  scale: number,
+  direction: DoubleTapDirection,
+  maxScale: number = PHOTO_ZOOM_MAX,
+): { step: number; scale: number; direction: DoubleTapDirection } {
+  "worklet";
+  const top = doubleTapTopScale(maxScale);
+  const mid = Math.min(2, top);
+  const current = clampPhotoScale(scale);
+  const atTop = current >= top - DOUBLE_TAP_STEP_EPSILON;
+  const atBottom = current <= PHOTO_ZOOM_MIN + DOUBLE_TAP_STEP_EPSILON;
+  let move: DoubleTapDirection = direction === "up" && !atTop ? "up" : "down";
+  if (move === "down" && atBottom) move = "up";
+
+  const ladder = doubleTapLadder(maxScale);
+  let target = move === "up" ? top : PHOTO_ZOOM_MIN;
+  if (move === "up") {
+    for (const stepScale of ladder) {
+      if (stepScale > current + DOUBLE_TAP_STEP_EPSILON) {
+        target = stepScale;
+        break;
+      }
+    }
+  } else {
+    for (let index = ladder.length - 1; index >= 0; index -= 1) {
+      const stepScale = ladder[index];
+      if (stepScale < current - DOUBLE_TAP_STEP_EPSILON) {
+        target = stepScale;
+        break;
+      }
+    }
+  }
+
+  let nextDirection: DoubleTapDirection = move;
+  if (target >= top - DOUBLE_TAP_STEP_EPSILON) nextDirection = "down";
+  else if (target <= PHOTO_ZOOM_MIN + DOUBLE_TAP_STEP_EPSILON) nextDirection = "up";
+  return { step: doubleTapStepNumber(target, move, mid, top), scale: target, direction: nextDirection };
+}
+
+/**
+ * Double tap walks 1x → 2x → 4x → 2x → 1x and repeats.
+ * The top step is maxScale when that is below 4x.
+ * The photo scales around the tap. A pinch keeps the current direction.
+ */
 export function doubleTapPhotoZoom(input: {
   scale: number;
   translateX: number;
@@ -170,14 +263,19 @@ export function doubleTapPhotoZoom(input: {
   tapY: number;
   frameWidth: number;
   frameHeight: number;
-}): PhotoZoom {
+  direction?: DoubleTapDirection;
+  maxScale?: number;
+}): PhotoZoom & { step: number; direction: DoubleTapDirection } {
   "worklet";
-  if (!viewerCanPage(input.scale)) return resetPhotoZoom();
-  return applyFocalZoom({
-    startScale: PHOTO_ZOOM_MIN,
-    startTranslateX: 0,
-    startTranslateY: 0,
-    nextScale: PHOTO_ZOOM_DOUBLE,
+  const landed = nextDoubleTapTarget(input.scale, input.direction ?? "up", input.maxScale ?? PHOTO_ZOOM_MAX);
+  if (landed.scale <= PHOTO_ZOOM_MIN + DOUBLE_TAP_STEP_EPSILON) {
+    return { ...resetPhotoZoom(), step: landed.step, direction: landed.direction };
+  }
+  const zoom = applyFocalZoom({
+    startScale: input.scale,
+    startTranslateX: input.translateX,
+    startTranslateY: input.translateY,
+    nextScale: landed.scale,
     startFocalX: input.tapX,
     startFocalY: input.tapY,
     focalX: input.tapX,
@@ -185,6 +283,7 @@ export function doubleTapPhotoZoom(input: {
     frameWidth: input.frameWidth,
     frameHeight: input.frameHeight,
   });
+  return { ...zoom, step: landed.step, direction: landed.direction };
 }
 
 /** True while a swipe must not change photos. */

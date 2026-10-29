@@ -1,15 +1,19 @@
+import { distanceMeters, type LatLon } from "@/data/distance";
 import type { LocationPhase } from "@/data/locationStrip";
 import { sortByDistance } from "@/data/nearby";
-import type { LatLon } from "@/data/distance";
 
 /** How long the home list waits for a first fix before showing A to Z. */
-export const HOME_LIST_LOCATION_WAIT_MS = 3000;
+export const HOME_LIST_LOCATION_WAIT_MS = 30_000;
+
+/** A cached fix may sort the list only when it is this recent and this close to the live fix. */
+export const HOME_LIST_CACHE_MAX_AGE_MS = 60_000;
+export const HOME_LIST_CACHE_MAX_DRIFT_M = 100;
 
 export type HomeListFix = LatLon;
 
 export type HomeListEvent =
   | { type: "permission"; status: "granted" | "denied" | "undetermined" }
-  | { type: "cached"; fix: HomeListFix | null }
+  | { type: "cached"; fix: HomeListFix | null; ageMs?: number | null }
   | { type: "fix"; fix: HomeListFix }
   | { type: "timeout" }
   | { type: "refresh"; fix?: HomeListFix | null }
@@ -18,6 +22,7 @@ export type HomeListEvent =
 export type HomeListState = {
   permission: "pending" | "granted" | "denied" | "undetermined";
   cached: HomeListFix | null;
+  cacheAgeMs: number | null;
   sawCache: boolean;
   live: HomeListFix | null;
   /** undefined until the list is allowed to appear. null is the A-to-Z order. */
@@ -40,6 +45,7 @@ export function initialHomeListState(): HomeListState {
   return {
     permission: "pending",
     cached: null,
+    cacheAgeMs: null,
     sawCache: false,
     live: null,
     pinned: undefined,
@@ -52,46 +58,60 @@ function settle(state: HomeListState, origin: HomeListFix | null): HomeListState
   return { ...state, pinned: origin };
 }
 
-/** The list paints once. A later fix stays off the list until refresh or a return visit. */
+function cacheAccepted(cached: HomeListFix | null, fix: HomeListFix | null, ageMs: number | null): boolean {
+  if (!cached || !fix || ageMs === null || ageMs < 0 || ageMs > HOME_LIST_CACHE_MAX_AGE_MS) return false;
+  return distanceMeters(cached, fix) <= HOME_LIST_CACHE_MAX_DRIFT_M;
+}
+
+/** Pin once we have a granted permission, a cache answer, and a live fix. A stale cache does not win. */
+function consider(state: HomeListState): HomeListState {
+  if (state.pinned !== undefined || state.permission !== "granted" || !state.sawCache || !state.live) return state;
+  if (cacheAccepted(state.cached, state.live, state.cacheAgeMs)) return settle(state, state.cached);
+  return settle(state, state.live);
+}
+
+/**
+ * The list paints once, and that order stays until the user sorts or pulls to refresh.
+ * A fix that arrives after the A-to-Z paint is remembered and does not move the rows.
+ */
 export function reduceHomeList(state: HomeListState, event: HomeListEvent): HomeListState {
   switch (event.type) {
     case "permission": {
-      if (event.status === "granted") return { ...state, permission: "granted" };
-      return settle({ ...state, permission: event.status }, null);
+      if (event.status !== "granted") return settle({ ...state, permission: event.status }, null);
+      return consider({ ...state, permission: "granted" });
     }
     case "cached": {
-      const next = { ...state, cached: event.fix, sawCache: true };
-      if (next.permission !== "granted") return next;
-      if (event.fix) return settle(next, event.fix);
-      if (next.live) return settle(next, next.live);
-      return next;
+      return consider({
+        ...state,
+        cached: event.fix,
+        sawCache: true,
+        cacheAgeMs: event.ageMs ?? null,
+      });
     }
     case "fix": {
       const next = { ...state, live: event.fix };
-      if (next.permission !== "granted" || !next.sawCache || next.cached) return next;
-      return settle(next, event.fix);
+      if (state.pinned === undefined) return consider(next);
+      return next;
     }
     case "timeout": {
-      if (state.permission !== "granted") return state;
-      return settle(state, state.cached ?? state.live);
+      if (state.pinned !== undefined) return state;
+      if (state.permission === "granted") return settle(state, state.live);
+      return settle(state, null);
     }
     case "refresh": {
-      const origin = event.fix !== undefined ? event.fix : (state.live ?? state.cached);
+      const origin = event.fix !== undefined ? event.fix : state.live;
       if (state.pinned === undefined && origin == null && event.fix === undefined) return state;
       const cleared = event.fix === null;
       return {
         ...state,
         live: cleared ? null : state.live,
         cached: cleared ? null : state.cached,
+        cacheAgeMs: cleared ? null : state.cacheAgeMs,
         pinned: origin ?? null,
       };
     }
-    case "focus": {
-      const focusCount = state.focusCount + 1;
-      const next = { ...state, focusCount };
-      if (focusCount === 1 || state.pinned === undefined) return next;
-      return { ...next, pinned: state.live ?? state.cached };
-    }
+    case "focus":
+      return { ...state, focusCount: state.focusCount + 1 };
     default:
       return state;
   }
@@ -105,13 +125,42 @@ export function homeListStripPhase(
 ): LocationPhase {
   if (!ready) return "asking";
   if (origin) return "on";
-  if (phase === "off") return "off";
+  if (phase === "denied" || phase === "services-off") return phase;
+  if (phase === "on") return "found";
   return "idle";
+}
+
+/**
+ * A catalog update keeps the locked order. A new location origin replaces it,
+ * so "Show plants closest to me" can sort the rows the user already sees.
+ */
+export function replaceLockOnOriginChange(
+  locked: readonly string[] | null,
+  previousKey: string,
+  nextKey: string,
+  sorted: readonly string[] | null,
+): readonly string[] | null {
+  if (previousKey !== nextKey) return sorted;
+  return locked;
 }
 
 function rowIds<T extends ListedPlant>(plants: readonly T[], origin: HomeListFix | null | undefined): readonly string[] | null {
   if (origin === undefined) return null;
   return sortByDistance(plants, origin).map((row) => row.plant.id);
+}
+
+/**
+ * After the first settled order, a later catalog keeps that order.
+ * Plants that were not on screen are added at the end, in the new order.
+ */
+export function stableRowOrder(previous: readonly string[] | null, next: readonly string[]): string[] {
+  if (!previous || previous.length === 0) return [...next];
+  const coming = new Set(next);
+  const kept = previous.filter((id) => coming.has(id));
+  if (kept.length === 0) return [...next];
+  const keptSet = new Set(kept);
+  const added = next.filter((id) => !keptSet.has(id));
+  return [...kept, ...added];
 }
 
 function sameIds(left: readonly string[] | null, right: readonly string[] | null): boolean {

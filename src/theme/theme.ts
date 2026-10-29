@@ -4,8 +4,9 @@
  * used 17). Every other type step is that file's size times 18/17, rounded.
  * Change this file to restyle the app. Screens use these tokens.
  *
- * Do not set allowFontScaling to false. Tab labels wrap to two lines.
- * On a phone they also shrink to fit. A word is never split.
+ * Do not set allowFontScaling to false on reading text. Tab labels stay on
+ * one line, shrink to fit down to 18px, and move to two rows when that is
+ * not enough. The tab icon stays 28dp. A word is never split.
  * Other text should scale with the phone.
  */
 

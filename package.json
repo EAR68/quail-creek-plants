@@ -57,6 +57,11 @@
     "export-photos": "node scripts/export-photos.mjs"
   },
   "private": true,
+  "expo": {
+    "autolinking": {
+      "nativeModulesDir": "./modules"
+    }
+  },
   "engines": {
     "node": ">=20"
   }

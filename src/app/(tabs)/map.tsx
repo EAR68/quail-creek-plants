@@ -29,6 +29,7 @@ import { TILE_BANNER, tileBannerLayout } from "@/components/mapTiles";
 import { offlineWhereState } from "@/components/offlineWhere";
 import type { TryAgainResult } from "@/components/mapRetry";
 import { readFontScale } from "@/components/fontScale";
+import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
@@ -344,6 +345,15 @@ export default function MapScreen() {
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
+  const listCardWidth = mapListCardWidth(windowSize.width);
+  const listTier = useListCardTier(
+    rows.map(({ plant }) => plant.commonName),
+    { cardWidth: listCardWidth },
+  );
+  const clusterTier = useListCardTier(
+    clusterPlants.map((plant) => plant.commonName),
+    { cardWidth: listCardWidth, thumb: 40 },
+  );
   const selected = openedPlant;
   const selectedMeters =
     selected && location ? closestMeters(location, selected.locations) : undefined;
@@ -636,7 +646,9 @@ export default function MapScreen() {
             style={styles.listScroll}
             contentContainerStyle={[styles.listContent, { paddingBottom: listPad }]}
           >
-            {rows.length === 0 ? (
+            {!catalog.ready ? (
+              <AppText>Loading plants…</AppText>
+            ) : rows.length === 0 ? (
               <AppText>No plants match.</AppText>
             ) : (
               <View onLayout={onListLayout} style={styles.listGap}>
@@ -645,6 +657,7 @@ export default function MapScreen() {
                     key={plant.id}
                     plant={plant}
                     meters={meters}
+                    tier={listTier}
                     onLayout={onRowLayout(plant.id)}
                     onOpen={() => openPlantFromList(plant.id, order, "map")}
                   />
@@ -680,7 +693,8 @@ export default function MapScreen() {
               <PlantRow
                 key={plant.id}
                 plant={plant}
-                compact
+                compact={clusterTier === "A"}
+                tier={clusterTier}
                 meters={location ? closestMeters(location, plant.locations) : undefined}
                 onPress={() => {
                   setClusterIds([]);

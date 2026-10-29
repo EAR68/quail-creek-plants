@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +15,7 @@ import {
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { sortByDistance } from "@/data/nearby";
 import type { PlantView } from "@/data/types";
-import { createFavoritesStore, createMemoryStore } from "@/services/favoritesStore";
+import { FAVORITES_KEY, createFavoritesStore, createMemoryStore } from "@/services/favoritesStore";
 import { adaptCatalog } from "@/data/adaptPlant";
 import catalog from "../../catalog/plants.json";
 
@@ -50,7 +52,7 @@ describe("filters and nearby", () => {
 
     const none = applyFilters(plants, { ...emptyFilters(), categories: ["Grass"] });
     expect(none).toEqual([]);
-    expect(categoryOptions(plants)).not.toContain("Tree");
+    expect(categoryOptions(plants)).toContain("Tree");
     expect(categoryOptions(plants)).not.toContain("Grass");
     expect(categoryOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })])).toEqual([
       "Shrub",
@@ -58,7 +60,7 @@ describe("filters and nearby", () => {
     expect(
       traitOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })]),
     ).toEqual(["edible"]);
-    expect(traitOptions(plants)).not.toContain("edible");
+    expect(traitOptions(plants)).toEqual(["edible", "wildlife"]);
   });
 
   it("keeps every plant when every option in each filter group is on", () => {
@@ -73,9 +75,11 @@ describe("filters and nearby", () => {
       categories: categoryOptions(plants),
       families: familyOptions(plants),
       habits,
-      traits: traitOptions(plants),
     });
     expect(allOn.map((plant) => plant.id).sort()).toEqual(plants.map((plant) => plant.id).sort());
+
+    const everyTrait = applyFilters(plants, { ...emptyFilters(), traits: traitOptions(plants) });
+    expect(everyTrait.map((plant) => plant.id)).toEqual(["velvet-mesquite"]);
   });
 
   it("does not change chip width when a filter turns on", () => {
@@ -118,6 +122,18 @@ describe("filters and nearby", () => {
     expect(jubilee).toBeDefined();
     expect(lookCloserForMonth(jubilee?.lookCloser ?? [], 10).length).toBeGreaterThan(0);
     expect(lookCloserForMonth(jubilee?.lookCloser ?? [], 3)).toEqual([]);
+  });
+
+  it("loads favorites that were already stored under the saved-plants key", async () => {
+    expect(FAVORITES_KEY).toBe("quail-creek-plants.saved");
+    const memory = createMemoryStore({
+      [FAVORITES_KEY]: JSON.stringify(["ocotillo", "lantana"]),
+    });
+    const store = createFavoritesStore(memory);
+    expect(await store.load()).toEqual(["ocotillo", "lantana"]);
+    const provider = readFileSync("src/state/AppState.tsx", "utf8");
+    expect(provider).toContain("deviceFavorites.load()");
+    expect(provider).toContain("deviceFavorites.save(");
   });
 
   it("saves favorite ids on the device store", async () => {

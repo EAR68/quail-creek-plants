@@ -53,13 +53,15 @@
     "history": "The genus name Tecoma comes from the Nahuatl (Aztec) word 'tecomaxochitl,' meaning 'tubular flower' (NC State). Orange Jubilee is a garden selection; NC State groups it under Tecoma fulva subsp. guarume, whose wild parent grows in Peru and northern Chile. No reliable source found. (on when it entered Arizona landscaping)",
     "locations": [
       {
+        "id": "tecoma-orange-jubilee-1",
         "lat": 31.893806,
         "lon": -110.942689,
         "accuracy": "photo GPS",
         "date": "2026-10-10",
         "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-10",
         "pathName": "North Oak Hill Lane",
-        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked."
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
+        "species_unconfirmed": false
       }
     ],
     "sources": [
@@ -178,13 +180,15 @@
     "history": "The old genus name Pedilanthus comes from Greek for 'shoe flower.' Spanish names include zapato del diablo ('devil's shoe'), gallito ('little rooster') and candelilla ('little candle'). In 2003, DNA studies moved it into Euphorbia as E. lomelii, though the old name is still widely used (UA Campus Arboretum). It's native to Baja California, Gulf islands and mainland Mexico from Sonora to Colima. No reliable source found. (on its introduction to Arizona landscaping)",
     "locations": [
       {
+        "id": "slipper-plant-1",
         "lat": 31.893819,
         "lon": -110.942857,
         "accuracy": "photo GPS",
         "date": "2026-10-10",
         "note": "Quail Creek, Sahuarita AZ; average of 2 photos taken 2026-10-10",
         "pathName": "North Oak Hill Lane",
-        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked."
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
+        "species_unconfirmed": true
       }
     ],
     "sources": [
@@ -287,13 +291,15 @@
     "history": "Native to the West Indies and from Mexico into tropical America (NC State). In tropical parts of the world it has become a weedy pest. A University of Arizona weed expert judged it no threat to dry Sonoran Desert, but warned it could become a pest in wetter canyons and along streams (Garden.org quoting UA's Ed Northam). No reliable source found. (on when it was introduced to Arizona landscaping)",
     "locations": [
       {
+        "id": "lantana-1",
         "lat": 31.893794,
         "lon": -110.942873,
         "accuracy": "photo GPS",
         "date": "2026-10-10",
         "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-10",
         "pathName": "North Oak Hill Lane",
-        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked."
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
+        "species_unconfirmed": true
       }
     ],
     "sources": [
@@ -394,6 +400,30 @@
       {
         "file": "red-bird-of-paradise_3_foliage.jpg",
         "caption": "Red Bird of Paradise (Pride of Barbados): the leaves"
+      },
+      {
+        "file": "red-bird-of-paradise_4_shrub.jpg",
+        "caption": "Red Bird of Paradise: the whole shrub"
+      },
+      {
+        "file": "red-bird-of-paradise_5_flower.jpg",
+        "caption": "Red Bird of Paradise: the flowers"
+      },
+      {
+        "file": "red-bird-of-paradise_6_foliage.jpg",
+        "caption": "Red Bird of Paradise: the feathery leaves"
+      },
+      {
+        "file": "red-bird-of-paradise_7_leaves.jpg",
+        "caption": "Red Bird of Paradise: leaf close-up"
+      },
+      {
+        "file": "red-bird-of-paradise_8_stem.jpg",
+        "caption": "Red Bird of Paradise: stem and leaves"
+      },
+      {
+        "file": "red-bird-of-paradise_9_seedpods.jpg",
+        "caption": "Red Bird of Paradise: seed pods"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -407,13 +437,26 @@
     "history": "It's the national flower of Barbados. The genus honors Andreas Caesalpini, a 16th-century botanist, philosopher and physician, and 'pulcherrima' means 'very beautiful' (NC State). It originally comes from Mexico, Central America and the West Indies. No reliable source found. (on its introduction to Arizona landscaping)",
     "locations": [
       {
+        "id": "red-bird-of-paradise-1",
         "lat": 31.893573,
         "lon": -110.94339,
         "accuracy": "photo GPS",
         "date": "2026-10-10",
         "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-10",
         "pathName": "East Quail Crossing Boulevard",
-        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked."
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
+        "species_unconfirmed": false
+      },
+      {
+        "id": "red-bird-of-paradise-2",
+        "lat": 31.894998,
+        "lon": -110.948266,
+        "accuracy": "photo GPS",
+        "date": "2026-10-19",
+        "note": "Quail Creek, Sahuarita AZ; average of 6 photos taken 2026-10-19",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-19); not field-checked.",
+        "species_unconfirmed": false
       }
     ],
     "sources": [
@@ -515,6 +558,26 @@
       {
         "file": "red-yucca_7_flower-stalk.jpg",
         "caption": "Red Yucca: the flower stalk"
+      },
+      {
+        "file": "red-yucca_8_habit.jpg",
+        "caption": "Red Yucca: the whole plant"
+      },
+      {
+        "file": "red-yucca_9_seedpods.jpg",
+        "caption": "Red Yucca: green and opened seed pods"
+      },
+      {
+        "file": "red-yucca_10_leaves.jpg",
+        "caption": "Red Yucca: the leaves with curly threads"
+      },
+      {
+        "file": "red-yucca_11_seed-stalk.jpg",
+        "caption": "Red Yucca: the tall seed stalk"
+      },
+      {
+        "file": "red-yucca_12_seeds.jpg",
+        "caption": "Red Yucca: seeds and opened pods"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -528,13 +591,26 @@
     "history": "Native to central Texas and south into Coahuila, Mexico; it's planted in Arizona, not native (NC State; Wildflower Center). 'Parviflora' is Latin for 'small-flowered' (NC State). Despite its name, it isn't a true yucca (Wildflower Center). No reliable source found. (on cultural history or its introduction to Arizona landscaping)",
     "locations": [
       {
+        "id": "red-yucca-1",
         "lat": 31.892881,
         "lon": -110.942644,
         "accuracy": "photo GPS",
         "date": "2026-10-10",
         "note": "Quail Creek, Sahuarita AZ; average of 7 photos taken 2026-10-10",
         "pathName": "East Quail Crossing Boulevard",
-        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked."
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
+        "species_unconfirmed": false
+      },
+      {
+        "id": "red-yucca-2",
+        "lat": 31.894865,
+        "lon": -110.948074,
+        "accuracy": "photo GPS",
+        "date": "2026-10-19",
+        "note": "Quail Creek, Sahuarita AZ; Eric confirmed all five Oct 19 photos (red-yucca_8 to _12) show this one plant (2026-10-21). The pin uses the GPS of the photos taken right at the plant (_8 habit, _9 seedpods, _10 leaves); _11 seed-stalk and _12 seeds belong to this same plant but were shot from farther down the sidewalk, so their GPS is not used for the pin.",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-21); not field-checked.",
+        "species_unconfirmed": false
       }
     ],
     "sources": [
@@ -613,7 +689,7 @@
     "native_status": "Native. Common across the Sonoran and Chihuahuan deserts, from western Texas to southern California and northern Mexico (Desert Museum; Wildflower Center).",
     "id_confidence": "high",
     "id_notes": "Not in Grok's original IDs; spotted in the full-size photos. Tall, whip-like, mostly unbranched spiny stems rising from a short base, covered in small oval green leaves, are unmistakable for ocotillo. The leaves in the photos are normal: they appear after rain and drop when the soil dries (Wildflower Center).",
-    "bloom_season": "Dense clusters of red tubular flowers at the stem tips, March through June (Desert Museum); the Wildflower Center lists March to July.",
+    "bloom_season": "Dense clusters of red tubular flowers at the stem tips, March through June (Desert Museum); the Wildflower Center lists March to July. After the spring bloom it may flower again here and there in response to summer rains (USDA Forest Service; NPS). An October bloom was seen on a nearby ocotillo on Oct 21, 2026.",
     "wildlife_value": "Flowers attract hummingbirds, finches and other birds, plus bees and other insects. Birds and small mammals eat the seeds (Wildflower Center).",
     "care_notes": "Low water, dry sandy or rocky well-drained soil; drought tolerant and cold tolerant (Wildflower Center). Prefers open, rocky sites (Desert Museum). Roots most reliably from cuttings (Wildflower Center).",
     "safety_notes": "Spiny stems. Its spines are what make it work as a living fence that stops people and animals (Desert Museum). Keep it back from paths.",
@@ -640,26 +716,40 @@
       {
         "file": "ocotillo_3_base.jpg",
         "caption": "Ocotillo: the base of the stems"
+      },
+      {
+        "file": "ocotillo_4_yellow-leaves.jpg",
+        "caption": "Ocotillo: a nearby ocotillo with leaves turning yellow as the soil dries, a normal change (photo Oct 21, 2026)"
+      },
+      {
+        "file": "ocotillo_5_flowers.jpg",
+        "caption": "Ocotillo: a nearby ocotillo still blooming in October, flower cluster among the leaves (photo Oct 21, 2026)"
+      },
+      {
+        "file": "ocotillo_6_flowers.jpg",
+        "caption": "Ocotillo: a flowering stem tip on a nearby ocotillo blooming in October (photo Oct 21, 2026)"
       }
     ],
     "invasive_notes": "Native and non-invasive (US Forest Service FEIS). Protected by Arizona law as a salvage-restricted native plant: removing or moving one generally needs the landowner's permission and an Arizona Department of Agriculture permit (Ariz. Admin. Code R3-3-1104 and Appendix A).",
     "edibility_people": "Historically, the Cahuilla people ate ocotillo flowers and fruits, and a drink made from the flowers was used as a cough medicine (US Forest Service FEIS). We found no modern guidance on safe preparation, so we don't recommend eating it. Also, it's a protected plant in Arizona.",
     "toxicity_people": "Unknown. No reliable source found. The main hazard is its sharp spines, up to 1.5 inches long (US Forest Service FEIS).",
     "toxicity_dogs": "Unknown. Not on ASPCA's dog list, and we found no Pet Poison Helpline listing. The spines are the real risk to pets.",
-    "seasonal_calendar": "March to May in southern Arizona: scarlet flower clusters at the stem tips, often before the leaves, lasting 50-60 days and timed with the northward hummingbird migration. May to mid-June: seeds drop. All year: leafs out within days after rain, then drops its leaves as the soil dries, up to four or five times a year. When bare, it is dormant (US Forest Service FEIS).",
+    "seasonal_calendar": "March to May in southern Arizona: scarlet flower clusters at the stem tips, often before the leaves, lasting 50-60 days and timed with the northward hummingbird migration. May to mid-June: seeds drop. All year: leafs out within days after rain, then drops its leaves as the soil dries, up to four or five times a year. When bare, it is dormant (US Forest Service FEIS). As the soil dries, ocotillos quickly shed their leaves to save water (UA Extension); you may see them yellow first, as in the Oct 21, 2026 photo of a nearby plant. Summer and fall: after good rains, some plants bloom again sporadically (USDA Forest Service Plant of the Week; NPS Grand Canyon-Parashant).",
     "life_cycle": "A drought-deciduous shrub with 6 to 100 wand-like stems, 9-30 feet tall, rising from the root crown (US Forest Service FEIS); the Desert Museum says up to 20 feet. Hummingbirds and bees pollinate it. Its winged seeds probably blow on the wind; it also sprouts from the base and from cut stems. Seedlings rarely survive. Estimated lifespan is about 60 years, with some plants known to be 72 or more (US Forest Service FEIS); the Desert Museum notes some studies suggest over 100.",
     "uses_human": "Living fences: cut stems are planted close together and often take root (US Forest Service FEIS; Desert Museum). Popular in desert landscaping (FEIS). Bark resin and wax have been used to condition leather (FEIS) and as an adhesive, waterproofing and varnish (Wildflower Center). Historically, the Cahuilla ate the flowers and fruits, and Apache people powdered the roots to treat wounds and swellings and bathed in a root mixture to ease fatigue (FEIS). Note: Arizona law protects ocotillo, so you need a permit to remove or move one. Other recorded uses: Cahuilla made a summer drink from the fresh blossoms, ground the seeds into flour for mush or cakes, and built fences of it to keep rodents from crops. Seri built sun and wind shelters from the branches, and Yavapai children sucked nectar from the flowers (Native American Ethnobotany Database).",
     "uses_wildlife": "Hummingbirds, finches, other birds, bees and other insects use the nectar, and birds and small mammals eat the seeds (Wildflower Center). Mule deer, white-tailed deer and desert bighorn sheep browse it. Birds forage in it, and when leafy it probably shelters birds and small mammals (US Forest Service FEIS).",
     "history": "The name means 'little pine' in Mexican Spanish, for the resin in its stems (Wildflower Center). Folk names include candlewood, slimwood, coachwhip, vine cactus, flaming sword and Jacob's staff (Desert Museum). The Tohono O'odham (recorded as Papago) used ocotillo in house building: as withes to bind house-dome ribs and as the base of woven house frames. They also pressed nectar from the blossoms and let it harden like rock candy as a treat. Flexible stems formed ceremonial structures representing clouds or mountains, and the thorns were used to pierce ears. The Pima made shelves from de-thorned stalks and grew it around gardens as decoration (Native American Ethnobotany Database). Arizona protects it as a salvage-restricted native plant (Ariz. Admin. Code).",
     "locations": [
       {
+        "id": "ocotillo-1",
         "lat": 31.89368,
         "lon": -110.943424,
         "accuracy": "photo GPS",
         "date": "2026-10-10",
         "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-10",
         "pathName": "East Quail Crossing Boulevard",
-        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked."
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
+        "species_unconfirmed": false
       }
     ],
     "sources": [
@@ -690,6 +780,18 @@
       {
         "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
         "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+      },
+      {
+        "title": "UA Cooperative Extension: Ocotillo",
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/Ocotillo.pdf"
+      },
+      {
+        "title": "USDA Forest Service Celebrating Wildflowers: Ocotillo",
+        "url": "https://www.fs.usda.gov/wildflowers/plant-of-the-week/fouquieria_splendens.shtml"
+      },
+      {
+        "title": "NPS Grand Canyon-Parashant National Monument: Ocotillo",
+        "url": "https://www.nps.gov/para/learn/nature/ocotillo.htm"
       }
     ],
     "category": "shrub",
@@ -728,111 +830,138 @@
           12
         ],
         "prompt": "After a rain, check back in a few days: the bare stems turn green with leaves. It may do this four or five times a year."
+      },
+      {
+        "months": [
+          10,
+          11
+        ],
+        "prompt": "Leaves turning yellow? That's normal. Ocotillo drops its leaves as the soil dries, then waits, bare, for the next rain."
       }
     ]
   },
   {
     "id": "sacred-datura",
-    "common_name": "Sacred Datura",
+    "common_name": "Desert Thorn-apple",
     "other_names": [
-      "Jimson Weed",
-      "Thorn Apple",
-      "Moonflower",
-      "Moon Lily",
-      "Angel's Trumpet",
-      "Tolguacha"
+      "Small Datura",
+      "Desert Datura",
+      "Desert Thornapple",
+      "Thorn Apple"
     ],
-    "scientific_name": "Datura wrightii",
+    "scientific_name": "Datura discolor",
     "family": "Solanaceae (nightshade family)",
-    "native_status": "Native to Arizona and the Sonoran Desert. It grows across Arizona from about 1,000 to 7,000 feet, often in washes and along roadsides (UA Extension).",
-    "id_confidence": "medium",
-    "id_notes": "It was growing wild on bare desert ground, which fits. Confirm with large white trumpet flowers (about 6 inches) that open in the evening, gray-green fuzzy leaves with an unpleasant smell, and a spiny, golf-ball-sized seed pod. Other Datura species look similar.",
-    "bloom_season": "Warm months whenever there is soil moisture, heaviest in late summer (monsoon season) (Desert Museum). Flowers open at dusk and close by the next midday.",
-    "wildlife_value": "Pollinated at night by hawk (sphinx) moths, which also lay eggs on the leaves. Their caterpillars are 'hornworms' (Desert Museum, UA Extension).",
-    "care_notes": "Needs no care in the wild and gets by on rainfall once established. Too much irrigation can spoil its form and flowering. Dies to the ground in winter and resprouts from a tuber-like root in spring (UA Extension).",
-    "safety_notes": "DANGER: Every part of this plant is deadly poisonous to people and animals. Never eat any part. Wash hands with soap and water after touching it or its seeds (UA Extension; Wildflower Center). Seed pods are spiny.",
+    "native_status": "Native to the Sonoran Desert of Arizona, California and Mexico. It grows in sandy and gravelly soils, washes, roadsides and disturbed ground, usually below about 2,000 feet (SEINet; Flora of North America; UA Extension).",
+    "id_confidence": "high",
+    "id_notes": "Earlier listed in this app as Sacred Datura (Datura wrightii). Re-identified as Desert Thorn-apple in October 2026: the flowers were well under 6 inches, the close-up shows a purple throat, and it was blooming while still a small plant in bare gravel. How to tell the two apart: Desert Thorn-apple has a purple-stained throat, smaller flowers, black seeds, and is usually an annual; Sacred Datura has bigger, all-white flowers (sometimes lavender-edged), tan seeds, and grows back each year as a wide mound (SEINet; Flora of North America; UA Extension). Black seeds in the ripe pods would confirm it.",
+    "bloom_season": "March through October, and off and on after rains at other times (Flora of North America; UA Extension). Flowers open at night and wither the next day.",
+    "wildlife_value": "Its fragrant, night-opening flowers are the kind visited by hawk (sphinx) moths, the main pollinators of daturas (US Forest Service, on datura in general).",
+    "care_notes": "Needs no care. It comes up from seed in sandy or gravelly ground after rains and is usually gone within the year (SEINet; UA Extension).",
+    "safety_notes": "DANGER: All parts are poisonous to people and animals. Never eat any part. Wash hands after touching it. The seed pods are prickly (Jepson eFlora; UA Extension).",
     "fun_facts": [
-      "Its flowers open at dusk, and the hawk moths that visit are often mistaken for hummingbirds (UA Extension).",
-      "Hornworm caterpillars store the plant's toxins and become poisonous to predators themselves (Desert Museum)."
+      "Its name 'discolor' means 'of various colors,' for the white flower with a purple throat.",
+      "Its round seed pod hangs downward and can carry 200 to 300 prickles (SEINet)."
     ],
     "daily_facts": [
-      "Its big white flowers open in the early evening and close by about noon the next day.",
-      "Hawk moths visit at dusk. They hover and whir so much that people often mistake them for hummingbirds.",
-      "Hornworm caterpillars store this plant's toxins and become poisonous to predators themselves. Sneaky!"
+      "Desert Thorn-apple flowers open at night and wilt the next day. Look for the purple stain deep in the white trumpet.",
+      "Its round, prickly seed pod droops downward and can carry 200 to 300 spines. Look, but don't touch!",
+      "Ripe seeds are black. Its big cousin, Sacred Datura, has tan seeds. That's one way botanists tell them apart."
     ],
-    "description": "A sprawling native wildflower with huge, fragrant white trumpet flowers that open in the evening. It vanishes underground each winter and comes back with warm weather. Beautiful to look at, but very poisonous.",
+    "description": "A small native desert wildflower with white trumpet flowers, purple in the throat, that open at night. It springs up from seed after rains in sandy or gravelly ground. Pretty, but every part is poisonous.",
     "photos": [
       {
         "file": "sacred-datura_2_flower.jpg",
-        "caption": "Sacred Datura: a close look at the flowers"
+        "caption": "Desert Thorn-apple: a close look at the flowers"
       },
       {
         "file": "sacred-datura_1_habit.jpg",
-        "caption": "Sacred Datura: the whole plant"
+        "caption": "Desert Thorn-apple: the whole plant"
       },
       {
         "file": "sacred-datura_3_leaf.jpg",
-        "caption": "Sacred Datura: a leaf"
+        "caption": "Desert Thorn-apple: a leaf"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
-    "edibility_people": "DANGER: Never eat any part. All parts are deadly poisonous (UA Extension).",
-    "toxicity_people": "DANGER: All parts are deadly poisonous. People who eat it, often seeking a mind-altering effect, can die or suffer lasting damage to the lungs, stomach, intestines, kidneys, heart and mind. Wash your hands after touching it (UA Extension).",
-    "toxicity_dogs": "DANGER: Poisonous to humans and animals (Wildflower Center). Pet Poison Helpline lists its close relative jimson weed (Datura stramonium) as toxic to dogs. The alkaloids act like atropine, causing stomach upset, dilated pupils, a racing heart, flushed skin, constipation and nervous-system problems. Call your vet or Pet Poison Helpline at (855) 764-7661.",
-    "seasonal_calendar": "Spring: sprouts again from its fleshy root once the weather warms. Summer into fall: big white trumpet flowers open in the early evening and close by about noon the next day (UA Extension). It blooms off and on through the warm months when the soil is moist, most heavily in late summer (Desert Museum). The Wildflower Center lists May through November. Late summer and fall: round, spiny seed pods split to release flat yellow-brown seeds. Winter: dies back to the ground after a freeze (UA Extension).",
-    "life_cycle": "A native perennial with a fleshy, tuberous root. It usually grows 2-3 feet high and sprawls 6-8 feet across (UA Extension); the Wildflower Center says up to about 6 feet tall. Sphinx (hawk) moths pollinate it at night (UA Extension). The Carolina sphinx moth, whose caterpillar feeds on the plant, is its main pollinator (Wildflower Center). It reproduces by seed (UA Extension). No reliable source found. (on typical lifespan)",
-    "uses_human": "Ornamental in drought-tolerant gardens, if you have space and don't mind it vanishing underground in winter (UA Extension; Desert Museum). Historically, many peoples used it in medicine and ceremony. White Mountain Apache used the powdered roots in religious-medicine ceremonies. Hopi medicine men chewed the root to bring visions while diagnosing illness. Havasupai rubbed a leaf on red-ant bites. Cahuilla made leaf ointments for pain and swelling (Native American Ethnobotany Database). One of its alkaloids, scopolamine, is used in cold and nausea remedies (Desert Museum). WARNING: It is among the most dangerous plants known. Potency varies from plant to plant, and every year people are poisoned trying it; some die (Desert Museum; Wildflower Center; UA Extension).",
-    "uses_wildlife": "Sphinx (hawk) moths drink its nectar at dusk and pollinate it; they hover and whir and are often mistaken for hummingbirds (UA Extension). It's a caterpillar food plant for the Carolina sphinx moth (Wildflower Center). Deer resistance is rated high (Wildflower Center). Hawkmoths also lay eggs on it, and their hornworm caterpillars store the plant's toxins, making themselves poisonous to predators (Desert Museum). Browsing animals usually avoid it because of its foul odor and taste (US Forest Service).",
-    "history": "Native across Arizona from 1,000 to 7,000 feet (UA Extension). Spanish names include toloache grande (Desert Museum). Other names include jimson weed, thorn apple, Indian apple, moon lily, moonflower, angel's trumpet and tolguacha (UA Extension). The species is named for Charles Wright (1811-1885), a botanical collector (Wildflower Center). Tohono O'odham shamans of south-central Arizona and northern Sonora sang a 'Datura Song,' first translated in 1901. It was sung for success in hunting and for sickness with vomiting and dizziness (US Forest Service, citing Frank Russell's 'The Pima Indians,' 1908). Archaeological evidence shows datura has been used in the Southwest for at least 3,000 years (US Forest Service).",
+    "edibility_people": "DANGER: Never eat any part. All parts are poisonous (Jepson eFlora; UA Extension).",
+    "toxicity_people": "DANGER: All daturas contain strong alkaloids (like atropine and scopolamine) that can be deadly. People who eat it can suffer confusion, hallucinations, a racing heart and worse; some die (US Forest Service; Arizona-Sonora Desert Museum, on datura). Wash your hands after touching it.",
+    "toxicity_dogs": "DANGER: Pet Poison Helpline lists its close relative jimson weed (Datura stramonium) as toxic to dogs; daturas share the same alkaloids. Signs include stomach upset, dilated pupils, racing heart, flushed skin, constipation and nervous-system problems. Call your vet or Pet Poison Helpline at (855) 764-7661.",
+    "seasonal_calendar": "After rains: seedlings with broad, gray-green, wavy-edged leaves that smell unpleasant (SEINet; UA Extension). March to October, and sporadically after rain: white trumpet flowers about 4 inches wide with a purple-stained throat, opening at night (UA Extension; Flora of North America). After flowering: round, sticky, prickly pods about 1 to 1.5 inches wide that droop downward, green to purple, aging brown, then split into four parts to release black, wrinkled seeds (SEINet; UA Extension). Winter: usually dies, leaving seeds for next year.",
+    "life_cycle": "Usually an annual, sometimes a short-lived perennial, with a short taproot. It grows from seed to a bushy plant up to about 3 to 5 feet tall, though it can flower while much smaller (SEINet; UA Extension; Flora of North America). Night-flying hawk moths pollinate daturas (US Forest Service). The pods split along four seams and drop their seeds, which sprout after future rains.",
+    "uses_human": "The Pima (Akimel O'odham) used it as medicine: leaf poultices on sores and boils, heated flowers for earaches, and leaf tea for childbirth pains. The root was chewed for visions, and a leaf brew was known to be dangerously intoxicating (Native American Ethnobotany Database, citing Curtin 1949). WARNING: Please don't try any of these. Daturas are among the most dangerous plants known, and the dose varies from plant to plant (US Forest Service; Desert Museum).",
+    "uses_wildlife": "Hawk (sphinx) moths visit datura flowers at night for nectar and pollinate them (US Forest Service). Most browsing animals avoid daturas because of their foul smell and taste (US Forest Service).",
+    "history": "Described by the botanist Johann Jacob Bernhardi in 1833; an old synonym is Datura thomasii (Flora of North America). The name 'discolor' means 'of various colors,' for the white flower with its purple throat. Native peoples of the Sonoran Desert, including the Pima, used it in medicine and ceremony (Native American Ethnobotany Database). Daturas have been used in the Southwest for at least 3,000 years (US Forest Service).",
     "locations": [
       {
+        "id": "sacred-datura-1",
         "lat": 31.891514,
         "lon": -110.957778,
         "accuracy": "photo GPS",
         "date": "2026-10-15",
         "note": "West of Quail Creek, Sahuarita AZ",
         "pathName": "North Wigeon Lane",
-        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked."
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
+        "species_unconfirmed": false
       }
     ],
     "sources": [
       {
-        "title": "University of Arizona Cooperative Extension (Yavapai County): Sacred Datura",
-        "url": "https://www.extension.arizona.edu/sites/extension.arizona.edu/files/barnesm/SacredDatura.pdf"
+        "title": "SEINet Arizona-New Mexico Chapter: Datura discolor",
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=3869"
       },
       {
-        "title": "Arizona-Sonora Desert Museum: Desert Garden exhibit (Datura wrightii)",
-        "url": "http://www.asdm.museum/visit/exhibits_desertgarden.php"
+        "title": "Flora of North America: Datura discolor",
+        "url": "http://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=250131442"
       },
       {
-        "title": "Lady Bird Johnson Wildflower Center: Datura wrightii",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=DAWR2"
+        "title": "University of Arizona Cooperative Extension, Yavapai County Native and Naturalized Plants: Datura discolor",
+        "url": "https://yavapaiplants.extension.arizona.edu/datura-discolor"
       },
       {
-        "title": "Pet Poison Helpline: Jimson Weed (Datura stramonium)",
-        "url": "https://www.petpoisonhelpline.com/poison/jimson-weed/"
+        "title": "Jepson eFlora (UC Berkeley): Datura discolor",
+        "url": "https://ucjeps.berkeley.edu/eflora/eflora_display.php?name=Datura+discolor"
       },
       {
-        "title": "BRIT Native American Ethnobotany Database (Moerman): Datura wrightii",
-        "url": "http://naeb.brit.org/uses/search/?string=Datura+wrightii"
+        "title": "USDA PLANTS Database: Datura discolor (DADI2)",
+        "url": "https://plants.usda.gov/home/plantProfile?symbol=DADI2"
+      },
+      {
+        "title": "BRIT Native American Ethnobotany Database (Moerman): Datura discolor",
+        "url": "http://naeb.brit.org/uses/search/?string=Datura+discolor"
       },
       {
         "title": "US Forest Service, Celebrating Wildflowers: The Powerful Solanaceae: Datura",
         "url": "https://www.fs.usda.gov/wildflowers/ethnobotany/Mind_and_Spirit/datura.shtml"
       },
       {
-        "title": "Arizona-Sonora Desert Museum, A Natural History of the Sonoran Desert: Solanaceae (sacred datura)",
+        "title": "Arizona-Sonora Desert Museum, A Natural History of the Sonoran Desert: Solanaceae",
         "url": "https://www.desertmuseum.org/books/nhsd_solanaceae.php"
+      },
+      {
+        "title": "Pet Poison Helpline: Jimson Weed (Datura stramonium)",
+        "url": "https://www.petpoisonhelpline.com/poison/jimson-weed/"
       }
     ],
-    "category": "wildflower/ornamental",
-    "life_cycle_type": "perennial (dies back to the ground after frost, regrows from its root)",
-    "summary": "A native wildflower with huge white trumpet flowers that open at dusk and close by the next noon. Beautiful, but every part is deadly poisonous.",
-    "caution": "DANGER: All parts are deadly poisonous to people and pets. Never eat any part; wash hands after touching it. Seed pods are spiny.",
+    "category": "wildflower",
+    "life_cycle_type": "annual (sometimes a short-lived perennial)",
+    "summary": "A small native desert wildflower with white, purple-throated trumpet flowers that open at night. Every part is poisonous.",
+    "caution": "DANGER: All parts are poisonous to people and pets. Never eat any part; wash hands after touching it. Seed pods are prickly.",
     "look_closer": [
       {
         "months": [
+          3,
+          4,
           5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "prompt": "Peek into a flower (no touching!) for the purple stain deep in the white trumpet. That's the mark of Desert Thorn-apple."
+      },
+      {
+        "months": [
           6,
           7,
           8,
@@ -840,28 +969,16 @@
           10,
           11
         ],
-        "prompt": "Walk by at dusk to see the big white flowers opening, and watch for hawk moths hovering like hummingbirds. Look but don't touch."
+        "prompt": "Find the round, prickly seed pods hanging downward. Don't handle them: the seeds are poisonous."
       },
       {
         "months": [
-          8,
-          9,
-          10,
-          11
-        ],
-        "prompt": "Spot the round, spiny seed pods. Don't handle them: the seeds are poisonous."
-      },
-      {
-        "months": [
-          5,
-          6,
           7,
           8,
           9,
-          10,
-          11
+          10
         ],
-        "prompt": "Check the leaves for big green 'hornworm' caterpillars. They store the plant's poison to protect themselves from predators."
+        "prompt": "Visit at dusk and watch for hawk moths hovering at the flowers like little hummingbirds."
       },
       {
         "months": [
@@ -869,7 +986,587 @@
           1,
           2
         ],
-        "prompt": "After a freeze it dies back to the ground. It sprouts again from its root when the weather warms."
+        "prompt": "It usually dies off in winter. Watch for new seedlings after rains."
+      }
+    ]
+  },
+  {
+    "id": "texas-sage",
+    "common_name": "Texas Sage",
+    "other_names": [
+      "Texas Ranger",
+      "Cenizo",
+      "Barometer Bush",
+      "Purple Sage",
+      "Silverleaf"
+    ],
+    "scientific_name": "Leucophyllum frutescens",
+    "family": "Scrophulariaceae (figwort family)",
+    "native_status": "Planted in Arizona, not native here. Native to Texas (Rio Grande Plain, Trans-Pecos, Edwards Plateau) south into Nuevo León, Mexico (Wildflower Center).",
+    "id_confidence": "medium-high",
+    "id_notes": "Confidence detail: high for the genus Leucophyllum; medium-high for this species. Silvery-gray, soft, fuzzy leaves and purple bell-shaped flowers point to a Leucophyllum. Several similar purple-flowered species and hybrids (for example L. langmaniae, L. candidum and named selections) are also planted in Arizona yards, so the exact species is uncertain without a closer look at leaf size and shape or a nursery label.",
+    "bloom_season": "On and off from spring through fall, in bursts of a few days, often right after summer showers (Wildflower Center).",
+    "wildlife_value": "Bees and butterflies visit the flowers; birds use it for nesting and cover. Caterpillar food plant for the theona checkerspot butterfly and calleta silkmoth (Wildflower Center).",
+    "care_notes": "Full sun and good drainage. Don't overwater or fertilize; soggy soil invites root rot. Light tip-pruning keeps it full; heavy shearing reduces flowering (Wildflower Center).",
+    "safety_notes": "No poisoning listed in the sources we checked, but it isn't a food plant. Not a true sage, so don't use it for cooking.",
+    "fun_facts": [
+      "It's nicknamed 'barometer bush' because it tends to burst into bloom right after a rain (Wildflower Center).",
+      "The silvery look comes from millions of tiny hairs on the leaves (Wildflower Center)."
+    ],
+    "daily_facts": [
+      "Texas sage is nicknamed 'barometer bush': it often bursts into purple bloom right after a summer rain.",
+      "That silvery color? Millions of tiny hairs on each leaf, which help it handle desert sun.",
+      "Despite the name, Texas sage isn't a sage at all. It's in the figwort family, not the mint family."
+    ],
+    "description": "A rounded, silvery-gray shrub with soft, fuzzy leaves. After summer rains it suddenly covers itself with purple bell-shaped flowers for a few days at a time. A favorite low-water hedge plant in Southwest yards.",
+    "photos": [
+      {
+        "file": "texas-sage_1_shrub.jpg",
+        "caption": "Texas Sage: the whole shrub"
+      },
+      {
+        "file": "texas-sage_2_flower.jpg",
+        "caption": "Texas Sage: a purple flower"
+      },
+      {
+        "file": "texas-sage_3_foliage.jpg",
+        "caption": "Texas Sage: silvery leaves and flowers"
+      },
+      {
+        "file": "texas-sage_4_stems.jpg",
+        "caption": "Texas Sage: the woody stems inside"
+      }
+    ],
+    "invasive_notes": "No invasiveness concern found in the sources checked.",
+    "edibility_people": "Not a food plant. No reliable source found. (on edibility) Please don't eat it, and don't confuse it with kitchen sage.",
+    "toxicity_people": "Unknown. No reliable source found.",
+    "toxicity_dogs": "Not on the ASPCA toxic-plant list for dogs (checked under Leucophyllum; note ASPCA's entry called 'Texas Sage' is actually a different plant, Salvia coccinea, also non-toxic). Eating any plant can upset a dog's stomach (ASPCA). If in doubt, call your vet or ASPCA Poison Control at (888) 426-4435.",
+    "seasonal_calendar": "All year: evergreen silvery leaves; a very cold winter may knock off a few (Wildflower Center). Spring through fall: purple, sometimes pink or white, bell-shaped flowers come in short bursts, often after summer showers (Wildflower Center). After each bloom: tiny seed capsules (Wildflower Center).",
+    "life_cycle": "An evergreen woody shrub with a taproot, usually 2-5 feet tall, sometimes up to 10 feet, and 4-6 feet wide (Wildflower Center). Insects pollinate the flowers, which form small capsules of very tiny seeds; it can also be grown from cuttings (Wildflower Center). No reliable source found. (on typical lifespan)",
+    "uses_human": "A popular water-saving ornamental, hedge and screen in the Southwest (Wildflower Center). No reliable source found. (on traditional food or medicinal uses)",
+    "uses_wildlife": "Nectar for insects, plus nesting sites and cover for birds. Caterpillar food plant for the theona checkerspot and calleta silkmoth. Deer usually leave it alone (Wildflower Center).",
+    "history": "Its Spanish name 'cenizo' means ashy, for its gray leaves. Along the Texas-Mexico border its gray color replaces the green of creosote bush across the landscape (Wildflower Center). No reliable source found. (on its introduction to Arizona landscaping or Tohono O'odham use; it isn't native to their lands)",
+    "locations": [
+      {
+        "id": "texas-sage-1",
+        "lat": 31.89492,
+        "lon": -110.947916,
+        "accuracy": "photo GPS",
+        "date": "2026-10-19",
+        "note": "Quail Creek, Sahuarita AZ; average of 4 photos taken 2026-10-19",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-19); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "title": "Lady Bird Johnson Wildflower Center: Leucophyllum frutescens",
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=LEFR3"
+      },
+      {
+        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+      },
+      {
+        "title": "ASPCA: Texas Sage (Salvia coccinea)",
+        "url": "https://www.aspca.org/pet-care/aspca-poison-control/toxic-and-non-toxic-plants/texas-sage"
+      }
+    ],
+    "category": "shrub",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A silvery, fuzzy-leaved shrub that bursts into purple bloom after summer rains, earning the nickname 'barometer bush.'",
+    "caution": "Not a food plant and not a kitchen sage. Not listed as toxic to dogs.",
+    "look_closer": [
+      {
+        "months": [
+          6,
+          7,
+          8,
+          9
+        ],
+        "prompt": "After a summer rain, check back in a day or two. The bush may be covered in purple flowers, but only for a few days."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Touch a leaf gently. It feels soft because it's covered in tiny silver hairs that help it handle the sun."
+      },
+      {
+        "months": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "prompt": "Watch for bees and butterflies visiting the purple flowers."
+      }
+    ]
+  },
+  {
+    "id": "palo-verde",
+    "common_name": "Palo Verde",
+    "other_names": [
+      "Blue × Foothill Palo Verde (probable hybrid)",
+      "Blue Palo Verde",
+      "Foothill Palo Verde"
+    ],
+    "scientific_name": "Parkinsonia florida × P. microphylla (probable hybrid)",
+    "family": "Fabaceae (pea/legume family)",
+    "native_status": "Native parents. Blue palo verde (P. florida) and foothill palo verde (P. microphylla) are both Sonoran Desert natives and share the title of Arizona state tree (UA/Boyce Thompson Desert Legume Program). Hybrids between them occur (Flora of North America). This one was planted along the street.",
+    "id_confidence": "medium",
+    "id_notes": "Confidence detail: high that it's a palo verde and high that it is NOT the thornless 'Desert Museum' hybrid; medium that it's a natural blue × foothill palo verde hybrid; blue palo verde alone can't be ruled out. Eric's field check (Oct 21, 2026): bark more yellow-green than blue-green; most branches have thorns, though many are soft or rubbed away; twig ends mostly finish in points of dead material. ID-only close-ups (not used in the app) show small spines at the twig nodes. Why: 'Desert Museum' has no thorns at all (Desert Museum; Dimmitt 1987), so the thorns rule it out. The traits are mixed. Foothill-like: yellow-green bark and pointed twig tips. Blue-like: spines at the nodes, which foothill palo verde lacks (Flora of North America; NPS Saguaro; UA Campus Arboretum), and the Oct 19 pod, which is flat, not pinched between the seeds, and has no beak (Flora of North America; UA Yavapai plant ID). Flora of North America notes that blue × foothill hybrids are recognized by exactly this kind of mix, for example nodal spines alongside foothill features. Spring flowers would help: foothill has pale yellow petals with one white or cream petal, blue has deep yellow ones (Flora of North America). The twig points may be from dead tips rather than true spine tips.",
+    "bloom_season": "Spring, roughly late March to May (Wildflower Center; UA Desert Legume Program). Blue palo verde blooms 1-2 weeks before foothill (NPS Saguaro).",
+    "wildlife_value": "Nectar-rich flowers feed bees; wildlife eats the pods; it serves as a 'nurse plant' that shelters young cacti, including saguaros (UA Desert Legume Program; Desert Museum).",
+    "care_notes": "Full sun and well-drained soil. Once established it can live on rainfall in an average Tucson year (Desert Museum). Watch for weak branch angles when young.",
+    "safety_notes": "This tree has small thorns on its twigs (Eric's Oct 21 field check).",
+    "fun_facts": [
+      "'Palo verde' is Spanish for 'green stick': its green bark makes food for the tree even when it has no leaves (Wildflower Center).",
+      "The palo verde is the main nurse plant for young saguaros (Desert Museum)."
+    ],
+    "daily_facts": [
+      "Baby saguaros often start life in a palo verde's shade. The tree is their main 'nurse plant.'",
+      "Arizona's two native palo verdes can cross. This tree shows traits of both: foothill-yellow bark with blue-style thorns.",
+      "Yellow leaves on a palo verde in fall are usually normal. It sheds them in drought and cold, and its green bark takes over."
+    ],
+    "description": "A desert tree with smooth green bark that ages to rough gray on the old trunk, tiny leaves, and small thorns on the twigs. In spring it's a cloud of yellow flowers, and by late summer it hangs with tan bean pods. It looks like a cross between Arizona's two native palo verdes, which together are the state tree.",
+    "photos": [
+      {
+        "file": "palo-verde_1_tree.jpg",
+        "caption": "Palo Verde: the whole tree"
+      },
+      {
+        "file": "palo-verde_2_trunk.jpg",
+        "caption": "Palo Verde: the green trunk"
+      },
+      {
+        "file": "palo-verde_3_twigs.jpg",
+        "caption": "Palo Verde: twigs and tiny leaves"
+      },
+      {
+        "file": "palo-verde_4_pods.jpg",
+        "caption": "Palo Verde: pods against the sky"
+      },
+      {
+        "file": "palo-verde_5_pod-seeds.jpg",
+        "caption": "Palo Verde: an opened pod with seeds"
+      },
+      {
+        "file": "palo-verde_6_yellow-leaves.jpg",
+        "caption": "Palo Verde: a nearby palo verde with fall-yellowed leaves, a normal seasonal change (photo Oct 21, 2026)"
+      }
+    ],
+    "invasive_notes": "Both parents are native, so there's no invasiveness concern.",
+    "edibility_people": "Native peoples ate the seeds. The Tohono O'odham prefer them fresh from the pods; others ate them toasted or ground into flour for mush or cakes (Desert Museum; Wildflower Center). No reliable source found. (on safety of eating seeds from the 'Desert Museum' hybrid) Please ask an expert before trying any.",
+    "toxicity_people": "Not listed as poisonous in the sources we checked. No reliable source found. Thorns on native kinds can scratch.",
+    "toxicity_dogs": "Unknown. No reliable source found. We found no ASPCA or Pet Poison Helpline listing for Parkinsonia. If in doubt, call your vet or ASPCA Poison Control at (888) 426-4435.",
+    "seasonal_calendar": "Spring (late March to May): covered in yellow flowers (Wildflower Center; UA Desert Legume Program). Summer into fall: bean pods ripen and dry to tan; wildlife eats them (UA Desert Legume Program). Dry seasons and cold: often leafless; the green bark keeps making food (Wildflower Center). Fall (after the summer rains dry up) and in cold weather: it's normal for the tiny leaves to turn yellow and drop. Palo verdes go leafless during drought and cold, and foothill palo verde keeps its leaves only for a short time after summer or winter rain (UA Extension, Mesquite and Palo Verde Trees for the Urban Landscape). The green bark keeps making food while the tree is bare (UA Extension; Wildflower Center).",
+    "life_cycle": "A small to medium tree: foothill palo verde reaches about 20 feet (Wildflower Center), and blue palo verde grows larger and faster (NPS Saguaro; Arizona Native Plant Society). It drops its tiny leaves in drought and relies on its green bark, which turns rough and gray with age (Wildflower Center; UA Desert Legume Program). Bees pollinate the flowers, which become bean pods. Lifespan depends on the parent: foothill palo verde can live 200 years or more, blue palo verde about 40-50 years (NPS Saguaro). A hybrid's lifespan: No reliable source found. Normal leaf drop vs. trouble: yellowing and dropping leaves across the whole tree as the soil dries or the weather cools is a normal drought and cold response (UA Extension). Warning signs are different. Whole large branches dying back, often all the way to the trunk and one branch at a time, point to palo verde root borer grubs feeding on the roots (UA Extension, Palo Verde Root Borers). Too much water can damage roots by starving them of air (UA Extension, Drought and Extreme Heat), and foothill palo verde does not tolerate frequent watering or soil piled against its trunk, which can lead to rot (UA Extension, Mesquite and Palo Verde Trees).",
+    "uses_human": "Native peoples, including the Tohono O'odham and Pima, ate the seeds fresh or dried and ground them into flour for mush and cakes (Desert Museum; State Symbols USA). Today it's a favorite shade and accent tree in desert landscapes (UA Desert Legume Program). Flowers make nectar for honey (UA Desert Legume Program).",
+    "uses_wildlife": "Bees work the flowers; wildlife eats the pods; birds nest in it; young cacti, especially saguaros, sprout in its shade (UA Desert Legume Program; Desert Museum).",
+    "history": "Named Arizona's state tree in 1954 (State Symbols USA). Blue and foothill palo verde share the title (UA Desert Legume Program). The Hohokam ground dry palo verde seeds into flour (Arizona Native Plant Society), and the Tohono O'odham prefer to eat them fresh from the pod (Desert Museum).",
+    "locations": [
+      {
+        "id": "palo-verde-1",
+        "lat": 31.895001,
+        "lon": -110.94775,
+        "accuracy": "photo GPS",
+        "date": "2026-10-19",
+        "note": "Quail Creek, Sahuarita AZ; average of 5 photos taken 2026-10-19",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-19); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "title": "Lady Bird Johnson Wildflower Center: Parkinsonia microphylla",
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=PAMI5"
+      },
+      {
+        "title": "Arizona-Sonora Desert Museum: 'Desert Museum' Palo Verde plant care sheet",
+        "url": "https://www.desertmuseum.org/visit/sheets/ParX.pdf"
+      },
+      {
+        "title": "Arizona-Sonora Desert Museum: Foothills Palo Verde fact sheet",
+        "url": "https://www.desertmuseum.org/kids/oz/long-fact-sheets/Foothills%20Palo%20Verde.php"
+      },
+      {
+        "title": "Schuch & Kelly, Palo Verde Trees for the Urban Landscape (UA / Boyce Thompson Desert Legume Program, Aridus 20-1, 2008)",
+        "url": "https://cales.arizona.edu/desertlegumeprogram/sites/cals.arizona.edu.desertlegumeprogram/files/aridus20-1.pdf"
+      },
+      {
+        "title": "Dimmitt, The Hybrid Palo Verde 'Desert Museum' (Desert Plants, 1987)",
+        "url": "https://repository.arizona.edu/handle/10150/554229"
+      },
+      {
+        "title": "State Symbols USA: Arizona State Tree",
+        "url": "https://statesymbolsusa.org/symbol-official-item/arizona/state-tree/palo-verde"
+      },
+      {
+        "title": "Flora of North America (via nwwildflowers.com): Parkinsonia florida vs. P. microphylla",
+        "url": "https://nwwildflowers.com/compare/?t=Parkinsonia+florida%2C+Parkinsonia+microphylla"
+      },
+      {
+        "title": "National Park Service, Saguaro NP: Trees and Shrubs (palo verdes)",
+        "url": "https://www.nps.gov/sagu/learn/nature/treesandshrubs.htm"
+      },
+      {
+        "title": "UA Campus Arboretum: Parkinsonia microphylla",
+        "url": "https://arboretum.arizona.edu/dunbar-spring-neighborhood-parkinsonia-microphylla"
+      },
+      {
+        "title": "UA Yavapai County plant ID: Parkinsonia microphylla",
+        "url": "https://cales.arizona.edu/yavapaiplants/SpeciesDetail.php?genus=Parkinsonia&species=microphylla"
+      },
+      {
+        "title": "Arizona Native Plant Society: Arizona State Tree",
+        "url": "https://aznps.com/arizona-state-tree/"
+      },
+      {
+        "title": "UA Cooperative Extension: Mesquite and Palo Verde Trees for the Urban Landscape",
+        "url": "https://extension.arizona.edu/publication/mesquite-and-palo-verde-trees-urban-landscape"
+      },
+      {
+        "title": "UA Cooperative Extension (Master Gardener newsletter, July 2019): Palo Verde Root Borers",
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/july-2019.pdf"
+      },
+      {
+        "title": "UA Cooperative Extension: Drought and Extreme Heat: Plant Responses and Landscape Maintenance Practices",
+        "url": "https://extension.arizona.edu/publication/drought-and-extreme-heat-plant-responses-and-landscape-maintenance-practices"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, drought-deciduous (green bark makes food when leafless)",
+    "summary": "Arizona's state tree, and probably a cross between our two native palo verdes: green bark, small thorns, yellow spring flowers and tan bean pods.",
+    "caution": "Small thorns on the twigs. Don't eat the seeds without expert guidance; dog safety is unknown.",
+    "look_closer": [
+      {
+        "months": [
+          3,
+          4,
+          5
+        ],
+        "prompt": "Look up! The tree is covered in yellow flowers, and you'll hear the bees at work."
+      },
+      {
+        "months": [
+          7,
+          8,
+          9,
+          10
+        ],
+        "prompt": "Find the tan bean pods. Hold one to the light to see the seeds inside."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Notice the green bark. Even with no leaves, the tree makes its food through it."
+      },
+      {
+        "months": [
+          10,
+          11,
+          12
+        ],
+        "prompt": "See yellow leaves on a palo verde? That's usually normal. It drops its tiny leaves as the soil dries and nights cool, then lives on its green bark."
+      }
+    ]
+  },
+  {
+    "id": "velvet-mesquite",
+    "common_name": "Velvet Mesquite",
+    "other_names": [
+      "Mesquite",
+      "Mezquite"
+    ],
+    "scientific_name": "Prosopis velutina",
+    "family": "Fabaceae (pea/legume family)",
+    "native_status": "Native. The tree mesquite of central and southern Arizona, from southwestern New Mexico to central Arizona and northwestern Mexico (Wildflower Center).",
+    "id_confidence": "medium",
+    "id_notes": "Confidence detail: high for mesquite (Prosopis); medium for velvet mesquite. Dark, shaggy bark and feathery, twice-divided leaves make this a mesquite. Velvet mesquite is the native tree mesquite here, but honey mesquite (P. glandulosa) and fast-growing South American mesquites such as Chilean mesquite (P. chilensis) and hybrids are also planted along streets (UA Extension; O'odham Action News). Fuzzy (velvety) young leaves and pods would favor velvet mesquite. Eric confirmed (2026-10-21) that all three photos show the same tree.",
+    "bloom_season": "Spring, often again with the summer rains (Desert Museum). The Wildflower Center lists May through September.",
+    "wildlife_value": "Bees love the flowers; the sweet pods feed many animals. Coyotes may live largely on mesquite beans in late summer and fall (Wildflower Center, citing Mesquite Trees in Arizona).",
+    "care_notes": "Full sun, almost any soil. Deep, occasional watering while it's in leaf (Desert Museum). Native mesquite is stronger-wooded and less likely to split or blow down than South American kinds (Desert Museum).",
+    "safety_notes": "The branches can have thorns. Native mesquite pods are edible, but moldy pods can carry aflatoxin, so only pick ripe, dry pods from the tree, never off the ground (UA Extension).",
+    "fun_facts": [
+      "To Sonoran Desert peoples, mesquite beans were their most important food, even more important than corn (Desert Museum).",
+      "The River Pima had two months named for it: 'mesquite leaves moon' and 'mesquite flowers moon' (UA Campus Arboretum)."
+    ],
+    "daily_facts": [
+      "Mesquite beans were once a more important food here than corn. Mesquite gruel carried families through the winter.",
+      "The River Pima named two months after the velvet mesquite: the 'mesquite leaves moon' and the 'mesquite flowers moon.'",
+      "Mesquite pods are about 25% sugar. Chew a ripe one and it tastes sweet!"
+    ],
+    "description": "Arizona's native shade tree, with a short, often crooked trunk of dark shaggy bark, feathery leaves, and long tan bean pods in late summer. It grows along washes and in yards throughout our area.",
+    "photos": [
+      {
+        "file": "velvet-mesquite_1_tree.jpg",
+        "caption": "Velvet Mesquite: the whole tree"
+      },
+      {
+        "file": "velvet-mesquite_2_trunk.jpg",
+        "caption": "Velvet Mesquite: the dark shaggy trunk"
+      },
+      {
+        "file": "velvet-mesquite_3_foliage.jpg",
+        "caption": "Velvet Mesquite: the feathery leaves"
+      }
+    ],
+    "invasive_notes": "Native here. South American mesquites can cross with native mesquites (O'odham Action News). No reliable source found. (on invasiveness of velvet mesquite in our area)",
+    "edibility_people": "Edible, with care. The dried, ripe pods of native mesquite are ground into a sweet flour for breads, tortillas, pancakes and drinks (UA Extension; Desert Museum). Pick only ripe, brittle pods from the tree, never from the ground, and dry them well to avoid mold and aflatoxin (UA Extension). A sweet-tasting pod is a good sign; one that dries out your mouth isn't edible. Chilean mesquite pods aren't considered edible (O'odham Action News).",
+    "toxicity_people": "Not poisonous when ripe native pods are properly harvested (UA Extension). Moldy pods can carry aflatoxin, a toxin (UA Extension). The thorns can poke.",
+    "toxicity_dogs": "We found no record of Prosopis being toxic to dogs on the ASPCA list (Wildflower Center 'Mr. Smarty Plants,' 2010). Native mesquite pods are eaten by many animals. Eating lots of pods can still upset a dog's stomach (ASPCA, general). If in doubt, call your vet or ASPCA Poison Control at (888) 426-4435.",
+    "seasonal_calendar": "Spring: new leaves and pale yellow-green catkin flowers, often a second bloom with the summer rains (Desert Museum). Late summer: tan bean pods, often with maroon streaks, ripen in August and September (Wildflower Center; Desert Museum). Winter: often drops its leaves in December (Desert Museum).",
+    "life_cycle": "A long-lived, moderately fast-growing tree, usually about 20 feet tall and 30 feet wide but up to 40 feet in great age (Desert Museum). Deep taproots reach underground water (Wildflower Center). Bees pollinate the flowers. Animals that eat the pods spread the seeds (Wildflower Center). No reliable source found. (on a typical lifespan in years)",
+    "uses_human": "Food: pods ground into flour, made into cakes, gruel, breads and fermented drinks; flowers roasted or brewed as tea (Desert Museum). Tohono O'odham still make mesquite flour today (UA Campus Arboretum). Medicine: the gum, bark and leaves were used for sore eyes, wounds, sunburn, headaches and stomach trouble (Desert Museum). Other: the gum mended pottery and made black dye; the wood makes fence posts, bows, furniture and prized barbecue charcoal; bees make a fragrant honey (Desert Museum; Wildflower Center).",
+    "uses_wildlife": "The flowers feed honeybees and native bees, and native bees nest in it (Wildflower Center/Xerces Society). The sugary pods feed livestock and wildlife, including coyotes (Wildflower Center).",
+    "history": "Used by people here since before Columbus (UA Campus Arboretum). Mesquite beans were the most important food of Sonoran Desert peoples, more than corn, and mesquite was traded for piñon nuts and acorns (Desert Museum; UA Campus Arboretum). The River Pima named two months after it (UA Campus Arboretum).",
+    "locations": [
+      {
+        "id": "velvet-mesquite-1",
+        "lat": 31.894653,
+        "lon": -110.948289,
+        "accuracy": "photo GPS",
+        "date": "2026-10-19",
+        "note": "Quail Creek, Sahuarita AZ; Eric confirmed one tree (2026-10-21). Pin is the GPS of the trunk and bark close-up velvet-mesquite_2_trunk.jpg (2026-10-19), where Eric stood closest to the tree.",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-21); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "title": "Lady Bird Johnson Wildflower Center: Prosopis velutina",
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=PRVE"
+      },
+      {
+        "title": "Arizona-Sonora Desert Museum: Velvet Mesquite plant care sheet",
+        "url": "https://www.desertmuseum.org/visit/sheets/Provel.pdf"
+      },
+      {
+        "title": "Arizona-Sonora Desert Museum: Ethnobotany of the Sonoran Desert",
+        "url": "https://www.desertmuseum.org/fileexchange/fileexchange/ethnobotany.pdf"
+      },
+      {
+        "title": "UA Cooperative Extension AZ1644: Mesquite (cooking with mesquite)",
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/pubs/az1644-2014.pdf"
+      },
+      {
+        "title": "UA Campus Arboretum: Velvet Mesquite",
+        "url": "https://arboretum.arizona.edu/sonoran-native-virtual-tour-velvet-mesquite"
+      },
+      {
+        "title": "O'odham Action News: Mesquite Usage by the O'odham and Piipaash",
+        "url": "https://oan.srpmic-nsn.gov/mesquite-usage-by-the-oodham-and-piipaash/"
+      },
+      {
+        "title": "Wildflower Center Mr. Smarty Plants: Are Chilean mesquite pods poisonous to dogs?",
+        "url": "https://www.wildflower.org/expert/show.php?id=5920"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, winter-deciduous",
+    "summary": "Arizona's native shade tree. Its sweet bean pods were once a more important food here than corn.",
+    "caution": "Thorny branches. Only eat ripe, dry pods picked from the tree; moldy pods can carry a toxin.",
+    "look_closer": [
+      {
+        "months": [
+          8,
+          9,
+          10
+        ],
+        "prompt": "Look for long tan bean pods, often streaked with maroon. Coyotes and many other animals eat them."
+      },
+      {
+        "months": [
+          4,
+          5,
+          7,
+          8
+        ],
+        "prompt": "Look for fuzzy, pale yellow-green flower spikes, and listen for the bees."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Notice the dark, shaggy bark. Mesquite wood is hard and was prized for fence posts and fires."
+      }
+    ]
+  },
+  {
+    "id": "creosote-bush",
+    "common_name": "Creosote Bush",
+    "other_names": [
+      "Greasewood",
+      "Chaparral",
+      "Gobernadora",
+      "Hediondilla",
+      "Segai (O'odham)"
+    ],
+    "scientific_name": "Larrea tridentata",
+    "family": "Zygophyllaceae (caltrop family)",
+    "native_status": "Native. The most characteristic shrub of North America's hot deserts, from west Texas to southern Utah, Arizona and southern California, south into central Mexico (Wildflower Center).",
+    "id_confidence": "high",
+    "id_notes": "Small paired, olive-green, resin-sticky leaflets, gray stems with dark joints and fuzzy white seed balls are a sure match (Wildflower Center).",
+    "bloom_season": "Mainly spring, but it can bloom again any time there's enough rain. The Wildflower Center lists March through September.",
+    "wildlife_value": "Bees of many kinds visit the flowers; lizards, birds and insects use it for shade and shelter. Some grasshoppers, praying mantises and crickets live only on this plant (Wildflower Center; Desert Museum; NPS).",
+    "care_notes": "Needs almost nothing once established. It can be pruned into a small shrub or tree (Wildflower Center). Very slow to regrow if damaged.",
+    "safety_notes": "Its leaves are resinous and strong-smelling. Don't make your own tea or supplements: chaparral (creosote) products have caused serious liver damage (NIH LiverTox; FDA advisory).",
+    "fun_facts": [
+      "That 'smell of rain' in the desert is mostly creosote bush (NPS; Wildflower Center).",
+      "A creosote ring in the Mojave called King Clone is about 11,700 years old (NPS)."
+    ],
+    "daily_facts": [
+      "That wonderful 'smell of rain' in the desert? It's mostly creosote bush releasing its scent.",
+      "A Mojave creosote ring called King Clone is about 11,700 years old, one of Earth's oldest living things.",
+      "The Tohono O'odham say creosote bush was the first plant ever created."
+    ],
+    "description": "The classic desert shrub: many slender gray stems rising from the base, covered with tiny, shiny olive-green leaves that smell like rain. Small yellow flowers in spring become fuzzy white seed balls.",
+    "photos": [
+      {
+        "file": "creosote-bush_1_shrub.jpg",
+        "caption": "Creosote Bush: the whole shrub"
+      },
+      {
+        "file": "creosote-bush_2_branches.jpg",
+        "caption": "Creosote Bush: branches and leaves"
+      },
+      {
+        "file": "creosote-bush_3_leaves.jpg",
+        "caption": "Creosote Bush: the tiny paired leaves"
+      },
+      {
+        "file": "creosote-bush_4_fruit.jpg",
+        "caption": "Creosote Bush: a fuzzy seed ball"
+      },
+      {
+        "file": "creosote-bush_5_base.jpg",
+        "caption": "Creosote Bush: stems rising from the base"
+      }
+    ],
+    "invasive_notes": "Native; no invasiveness concern in its home range.",
+    "edibility_people": "Not a food plant. It has been used as a medicine, but chaparral supplements and teas have caused serious liver injury, and the FDA warned against consuming chaparral in 1992 (NIH LiverTox; NIH/IOM monograph). Please don't eat or brew it.",
+    "toxicity_people": "CAUTION: Chaparral (creosote leaf) teas, capsules and extracts have been linked to rare but sometimes severe liver damage, including liver failure (NIH LiverTox; CDC MMWR 1992). A traditional healer also warns the resins can build up in the liver if you take too much (O'odham Action News).",
+    "toxicity_dogs": "ASPCA lists chaparral (creosote bush) as non-toxic to dogs, cats and horses. Eating any plant can still upset a dog's stomach (ASPCA). If in doubt, call your vet or ASPCA Poison Control at (888) 426-4435.",
+    "seasonal_calendar": "All year: evergreen, aromatic leaves that smell strongest after a rain (Wildflower Center). Spring (and after summer rains): small yellow flowers (Wildflower Center). Late spring through summer: fuzzy white seed balls (Wildflower Center).",
+    "life_cycle": "An evergreen shrub, usually 3-5 feet but up to 10 feet tall, with many stems from the base (Wildflower Center). Seeds rarely sprout, and growth is slow: a one-foot plant may already be 10 years old. After 30-90 years the center dies and the crown splits into a ring of clones from one seed, which can live for thousands of years (NPS). Bees pollinate the flowers (Desert Museum). Few plants grow under it, likely because of chemicals it releases (Wildflower Center).",
+    "uses_human": "Medicine: Southwestern peoples used it the way we use antibiotics. Powdered leaves went on cuts and burns; leaf tea was taken for colds and other ills; crushed stems were rubbed on aching joints (Desert Museum). The O'odham still use it as a strong medicine, with care (O'odham Action News). Other: resin from lac scale insects on the stems mended pottery and waterproofed baskets (Desert Museum). Cooking over creosote wood flavors food (Desert Museum).",
+    "uses_wildlife": "Shelter and shade for lizards, birds and insects; nectar for many native bees; browse and cover for wildlife; several insects live only on creosote (Wildflower Center; NPS; Desert Museum).",
+    "history": "The Tohono O'odham say creosote bush was the first plant created (Desert Museum). It spread north from the Sonoran Desert into the Mojave about 11,000-12,000 years ago, after the last Ice Age (NPS). Sonoran Desert creosote has a different number of chromosomes from Mojave and Chihuahuan creosote (NPS).",
+    "locations": [
+      {
+        "id": "creosote-bush-1",
+        "lat": 31.89498,
+        "lon": -110.948412,
+        "accuracy": "photo GPS",
+        "date": "2026-10-19",
+        "note": "Quail Creek, Sahuarita AZ; average of 5 photos taken 2026-10-19",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-19); not field-checked.",
+        "species_unconfirmed": false
+      }
+    ],
+    "sources": [
+      {
+        "title": "Lady Bird Johnson Wildflower Center: Larrea tridentata",
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=LATR2"
+      },
+      {
+        "title": "Arizona-Sonora Desert Museum: Ethnobotany of the Sonoran Desert",
+        "url": "https://www.desertmuseum.org/fileexchange/fileexchange/ethnobotany.pdf"
+      },
+      {
+        "title": "National Park Service, Joshua Tree NP: Creosote Bush",
+        "url": "https://nps.gov/jotr/learn/nature/creosote.htm"
+      },
+      {
+        "title": "ASPCA Toxic and Non-toxic Plants: Chaparral",
+        "url": "https://www.aspca.org/pet-care/aspca-poison-control/toxic-and-non-toxic-plants/chaparral"
+      },
+      {
+        "title": "NIH LiverTox: Chaparral",
+        "url": "https://www.ncbi.nlm.nih.gov/books/NBK548355/"
+      },
+      {
+        "title": "CDC MMWR: Chaparral-Induced Toxic Hepatitis, California and Texas, 1992",
+        "url": "https://www.cdc.gov/mmwr/preview/mmwrhtml/00017883.htm"
+      },
+      {
+        "title": "O'odham Action News: O'odham Reconnecting With Desert Plants: Creosote",
+        "url": "https://oan.srpmic-nsn.gov/oodham-reconnecting-with-desert-plants-creosote/"
+      }
+    ],
+    "category": "shrub",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "The shrub that gives the desert its 'smell of rain.' Some creosote rings are thousands of years old.",
+    "caution": "Don't brew or eat it: creosote (chaparral) products have caused serious liver damage. ASPCA lists it as non-toxic to dogs.",
+    "look_closer": [
+      {
+        "months": [
+          7,
+          8,
+          9
+        ],
+        "prompt": "Right after a monsoon rain, take a deep breath. That fresh desert smell is creosote bush."
+      },
+      {
+        "months": [
+          3,
+          4,
+          5
+        ],
+        "prompt": "Look for small yellow five-petaled flowers and the many bees that visit them."
+      },
+      {
+        "months": [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "prompt": "Find the fuzzy white seed balls tucked among the leaves."
       }
     ]
   }

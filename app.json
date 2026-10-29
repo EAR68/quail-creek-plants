@@ -1,6 +1,7 @@
 {
   "expo": {
     "name": "Quail Creek Wonder",
+    "owner": "ear168",
     "slug": "quail-creek-plants",
     "version": "1.0.1",
     "orientation": "portrait",
@@ -9,13 +10,17 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.ear68.quailcreekwonder",
+      "buildNumber": "3",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Shows where you are on the plant map. You can say no. The app works without your location, and it stays on your phone."
+        "NSLocationWhenInUseUsageDescription": "Quail Creek Wonder uses your location to show the plants closest to you.",
+        "NSMotionUsageDescription": "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 17,
+      "versionCode": 26,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
@@ -54,7 +59,9 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Shows where you are on the plant map. You can say no. The app works without your location, and it stays on your phone."
+          "locationWhenInUsePermission": "Quail Creek Wonder uses your location to show the plants closest to you.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false
         }
       ],
       "expo-font",
@@ -73,6 +80,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "f2dc480b-0b75-4f05-9f5b-11c7431af404"
+      }
     }
   }
 }

@@ -1,19 +1,41 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import * as Network from "expo-network";
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 
+import { networkBecameReachable, type NetworkSnapshot } from "@/components/mapRecovery";
 import { adaptCatalog } from "@/data/adaptPlant";
 import { bundledCatalogRecords } from "@/data/catalog";
+import {
+  initialCatalogPublish,
+  openStagingSession,
+  reduceCatalogPublish,
+  stagingResultIsCurrent,
+  stagingSessionResolved,
+  stagingSessionTimedOut,
+  STAGING_CATALOG_WAIT_MS,
+  type StagingSession,
+} from "@/data/catalogPublish";
 import type { PlantView } from "@/data/types";
+import {
+  initialStagingRetry,
+  queueStagingRetry,
+  reduceStagingRetry,
+  type StagingRetryEvent,
+  type StagingRetryState,
+} from "@/services/catalogRetry";
 import { bundledCatalog } from "@/services/catalogSource";
 import {
   CATALOG_CACHE_KEY,
-  loadStagingCatalog,
+  loadRemoteCatalog,
   readCatalogEnv,
+  warnStagingFailure,
   withRemotePhotos,
-} from "@/services/stagingCatalog";
+} from "@/services/remoteCatalog";
 
 type CatalogValue = {
   staging: boolean;
+  ready: boolean;
   plants: readonly PlantView[];
   savedNote: boolean;
   refreshing: boolean;
@@ -27,16 +49,54 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const env = readCatalogEnv({
     EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+    EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
   });
-  const [plants, setPlants] = useState<PlantView[]>(() => withRemotePhotos(bundledCatalog.listPlants(), env.staging));
-  const [savedNote, setSavedNote] = useState(false);
+  const [publish, dispatchPublish] = useReducer(
+    reduceCatalogPublish,
+    { remote: env.remote, supabaseUrl: env.supabaseUrl },
+    (start: { remote: boolean; supabaseUrl: string | null }) =>
+      initialCatalogPublish(start.remote, withRemotePhotos(bundledCatalog.listPlants(), start.supabaseUrl)),
+  );
   const [refreshing, setRefreshing] = useState(false);
-  const request = useRef(0);
+  const session = useRef<StagingSession>({ attempt: 0, timedOut: false, outcome: "pending" });
+  const retry = useRef<StagingRetryState>(initialStagingRetry());
+  const retryTimer = useRef<{ cancel: () => void } | null>(null);
+  const loadRef = useRef<(attempt: number) => Promise<void>>(async () => undefined);
 
-  const load = useCallback(async (id: number) => {
+  const clearRetryTimer = useCallback(() => {
+    retryTimer.current?.cancel();
+    retryTimer.current = null;
+  }, []);
+
+  const beginRetry = useCallback(() => {
+    const effect = reduceStagingRetry(retry.current, { type: "start" });
+    retry.current = effect.state;
+    if (!effect.start) return;
+    clearRetryTimer();
+    const next = openStagingSession(session.current.attempt);
+    session.current = next;
+    loadRef.current(next.attempt).catch(() => undefined);
+  }, [clearRetryTimer]);
+
+  const applyRetry = useCallback((event: StagingRetryEvent) => {
+    if (event.type === "start") return;
+    const effect = reduceStagingRetry(retry.current, event);
+    retry.current = effect.state;
+    clearRetryTimer();
+    if (effect.delayMs != null && effect.delayMs > 0) {
+      retryTimer.current = queueStagingRetry(effect.delayMs, () => {
+        retryTimer.current = null;
+        beginRetry();
+      });
+    }
+    if (effect.start) beginRetry();
+  }, [beginRetry, clearRetryTimer]);
+
+  const load = useCallback(async (attempt: number) => {
     const online = await phoneIsOnline();
-    const result = await loadStagingCatalog({
-      staging: true,
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: env.supabaseUrl,
       anonKey: env.anonKey,
       online,
       fetcher: (url, init) => fetch(url, init),
@@ -45,30 +105,71 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         write: (text) => AsyncStorage.setItem(CATALOG_CACHE_KEY, text),
       },
       bundled: bundledCatalogRecords,
+      attempt,
     });
-    if (request.current !== id) return;
-    setPlants(withRemotePhotos(adaptCatalog(result.records), true));
-    setSavedNote(result.savedNote);
-  }, [env.anonKey]);
-
-  const refresh = useCallback(async () => {
-    if (!env.staging) return;
-    const id = request.current + 1;
-    request.current = id;
-    setRefreshing(true);
-    try {
-      await load(id);
-    } finally {
-      if (request.current === id) setRefreshing(false);
-    }
-  }, [env.staging, load]);
+    if (!stagingResultIsCurrent(session.current, attempt)) return;
+    session.current = stagingSessionResolved(session.current, result.origin === "remote");
+    dispatchPublish({
+      type: "resolved",
+      plants: withRemotePhotos(adaptCatalog(result.records), env.supabaseUrl),
+      savedNote: result.savedNote,
+    });
+    applyRetry({ type: "result", kind: result.failure, savedNote: result.savedNote });
+  }, [applyRetry, env.anonKey, env.supabaseUrl]);
 
   useEffect(() => {
-    if (!env.staging) return;
-    const id = request.current + 1;
-    request.current = id;
-    void load(id);
-  }, [env.staging, load]);
+    loadRef.current = load;
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    if (!env.remote) return;
+    clearRetryTimer();
+    retry.current = { ...initialStagingRetry(), inFlight: true };
+    const next = openStagingSession(session.current.attempt);
+    session.current = next;
+    setRefreshing(true);
+    try {
+      await load(next.attempt);
+    } finally {
+      if (stagingResultIsCurrent(session.current, next.attempt)) setRefreshing(false);
+    }
+  }, [clearRetryTimer, env.remote, load]);
+
+  useEffect(() => {
+    if (!env.remote) return;
+    const next = openStagingSession(session.current.attempt);
+    session.current = next;
+    retry.current = { ...retry.current, inFlight: true };
+    const timer = setTimeout(() => {
+      if (!stagingResultIsCurrent(session.current, next.attempt)) return;
+      if (session.current.outcome === "remote") return;
+      session.current = stagingSessionTimedOut(session.current);
+      warnStagingFailure(true, new Error("Staging catalog was still loading."), next.attempt);
+      dispatchPublish({ type: "timeout" });
+    }, STAGING_CATALOG_WAIT_MS);
+    void load(next.attempt).finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      clearRetryTimer();
+    };
+  }, [clearRetryTimer, env.remote, load]);
+
+  useEffect(() => {
+    if (!env.remote) return;
+    const app = AppState.addEventListener("change", (next) => {
+      if (next === "active") applyRetry({ type: "foreground" });
+    });
+    let previous: NetworkSnapshot | null = null;
+    const net = Network.addNetworkStateListener((state) => {
+      const became = networkBecameReachable(previous, state);
+      previous = state;
+      if (became) applyRetry({ type: "online" });
+    });
+    return () => {
+      app.remove();
+      net.remove();
+    };
+  }, [applyRetry, env.remote]);
 
   useEffect(() => {
     if (!__DEV__ || typeof window === "undefined") return;
@@ -80,16 +181,17 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<CatalogValue>(() => {
-    const byId = new Map(plants.map((plant) => [plant.id, plant]));
+    const byId = new Map(publish.plants.map((plant) => [plant.id, plant]));
     return {
-      staging: env.staging,
-      plants,
-      savedNote,
+      staging: env.remote,
+      ready: publish.ready,
+      plants: publish.plants,
+      savedNote: publish.savedNote,
       refreshing,
       refresh,
       getPlant: (id: string) => byId.get(id),
     };
-  }, [env.staging, plants, refresh, refreshing, savedNote]);
+  }, [env.remote, publish.plants, publish.ready, publish.savedNote, refresh, refreshing]);
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }

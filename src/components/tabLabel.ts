@@ -1,8 +1,8 @@
 /**
- * Tab labels may use two lines. A word is never split.
- * When the words still overflow, the type shrinks down to half size.
- * MapLibre and the phone can change the font size after the first paint,
- * so the fit runs again when the element or its style changes.
+ * Tab labels stay on one line. A word is never split.
+ * When the label still overflows, the type shrinks down to 18px.
+ * The phone can change the font size after the first paint, so the fit
+ * runs again when the element or its style changes.
  */
 type LabelNode = HTMLElement;
 
@@ -44,7 +44,7 @@ export function watchTabLabel(el: LabelNode): () => void {
 
 export function applyTabLabelLayout(el: LabelNode, size: number): void {
   const style = el.style;
-  style.whiteSpace = "normal";
+  style.whiteSpace = "nowrap";
   style.overflowWrap = "normal";
   style.wordBreak = "normal";
   style.textOverflow = "clip";
@@ -58,9 +58,9 @@ export function applyTabLabelLayout(el: LabelNode, size: number): void {
   if (style.fontSize !== next) style.fontSize = next;
 }
 
-/** Smallest size that keeps every word whole on at most two lines. */
+/** Largest size at or below the base that keeps the label on one line, down to 18px. */
 export function measureTabFontSize(el: LabelNode, width: number, base: number): number {
-  const min = Math.max(11, Math.round(base * 50) / 100);
+  const min = 18;
   const doc = el.ownerDocument;
   const probe = doc.createElement("span");
   const computed = getComputedStyle(el);
@@ -73,7 +73,7 @@ export function measureTabFontSize(el: LabelNode, width: number, base: number): 
   probe.style.fontWeight = computed.fontWeight;
   probe.style.fontStyle = computed.fontStyle;
   probe.style.letterSpacing = computed.letterSpacing;
-  probe.style.whiteSpace = "normal";
+  probe.style.whiteSpace = "nowrap";
   probe.style.overflowWrap = "normal";
   probe.style.wordBreak = "normal";
   probe.style.display = "block";
@@ -85,8 +85,7 @@ export function measureTabFontSize(el: LabelNode, width: number, base: number): 
     probe.style.fontSize = `${size}px`;
     probe.style.lineHeight = "1.2";
     const line = size * 1.2;
-    // Two rendered lines can be a couple of pixels taller than size * 1.2 * 2.
-    return probe.scrollWidth <= width && probe.scrollHeight <= line * 2 + 4;
+    return probe.scrollWidth <= width + 0.5 && probe.scrollHeight <= line + 4;
   };
   let size = base;
   let steps = 0;

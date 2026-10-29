@@ -8,13 +8,15 @@ import { PlantFilters } from "@/components/PlantFilters";
 import { PlantRow } from "@/components/PlantRow";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
-import { openPlantFromList } from "@/components/plantDetails";
+import { openPlantDetails, openPlantFromList } from "@/components/plantDetails";
+import { plantNamedOnCard } from "@/data/factCardOpen";
 import { usePlantListReturn } from "@/components/usePlantListReturn";
+import { useListCardTier } from "@/components/useLargeType";
 import { AppButton, AppText } from "@/components/ui";
-import { dailyFactEntries, factOfTheDay, nextFactOffset } from "@/data/dailyFact";
+import { nextFactOffset } from "@/data/dailyFact";
 import { applyFilters } from "@/data/filters";
-import { homeListStripPhase } from "@/data/homeListOrder";
-import { sortByDistance } from "@/data/nearby";
+import { homeListStripPhase, replaceLockOnOriginChange, stableRowOrder } from "@/data/homeListOrder";
+import { homeScreenModel } from "@/data/homeScreen";
 import { useCatalog, usePlantFilters, useUserLocation } from "@/state/AppState";
 import { theme } from "@/theme/theme";
 
@@ -22,28 +24,52 @@ export default function NearMeScreen() {
   const catalog = useCatalog();
   const plants = catalog.plants;
   const { filters, active } = usePlantFilters();
-  const { phase, showMe, listReady, listOrigin, pinListOrder, noteHomeFocus } = useUserLocation();
+  const {
+    phase,
+    showMe,
+    listReady,
+    listOrigin,
+    offerDistanceSort,
+    pinListOrder,
+    noteHomeFocus,
+    noteHomeBlur,
+    recheckServices,
+  } = useUserLocation();
   const { scrollRef, onListLayout, onRowLayout } = usePlantListReturn();
   const [showFilters, setShowFilters] = useState(false);
   const [factOffset, setFactOffset] = useState(0);
-  const factCount = dailyFactEntries(plants).length;
-  const fact = useMemo(
-    () => factOfTheDay(plants, new Date(), factOffset),
-    [factOffset, plants],
+  const [lockedOrder, setLockedOrder] = useState<readonly string[] | null>(null);
+  const filtered = useMemo(() => (catalog.ready ? applyFilters(plants, filters) : []), [catalog.ready, filters, plants]);
+  const model = homeScreenModel({
+    catalogReady: catalog.ready,
+    plants: filtered,
+    catalogPlants: plants,
+    listReady,
+    origin: listOrigin,
+    date: new Date(),
+    factOffset,
+  });
+  const sortedIds = model.rows?.map((row) => row.id) ?? null;
+  const originKey = listOrigin ? `${listOrigin.latitude},${listOrigin.longitude}` : "";
+  const [lockedKey, setLockedKey] = useState(originKey);
+  const originChanged = lockedKey !== originKey;
+  if (originChanged) {
+    setLockedKey(originKey);
+    setLockedOrder(replaceLockOnOriginChange(lockedOrder, lockedKey, originKey, sortedIds));
+  }
+  const locked = originChanged ? replaceLockOnOriginChange(lockedOrder, lockedKey, originKey, sortedIds) : lockedOrder;
+  if (!originChanged && sortedIds && locked === null) setLockedOrder(sortedIds);
+  const shownIds = sortedIds ? stableRowOrder(locked ?? sortedIds, sortedIds) : null;
+  const order = shownIds ?? [];
+  const cardTier = useListCardTier(
+    order.map((id) => filtered.find((plant) => plant.id === id)?.commonName ?? ""),
   );
-
-  const filtered = useMemo(() => applyFilters(plants, filters), [filters, plants]);
-  const rows = useMemo(() => sortByDistance(filtered, listOrigin), [filtered, listOrigin]);
-  const order = useMemo(() => {
-    const ids: string[] = [];
-    for (const row of rows) ids.push(row.plant.id);
-    return ids;
-  }, [rows]);
 
   useFocusEffect(
     useCallback(() => {
       noteHomeFocus();
-    }, [noteHomeFocus]),
+      return () => noteHomeBlur();
+    }, [noteHomeBlur, noteHomeFocus]),
   );
 
   return (
@@ -52,6 +78,7 @@ export default function NearMeScreen() {
       landmark="Plants Near Me"
       refreshing={catalog.refreshing}
       onRefresh={() => {
+        setLockedOrder(null);
         pinListOrder();
         if (catalog.staging) void catalog.refresh();
       }}
@@ -60,17 +87,25 @@ export default function NearMeScreen() {
       <AppText kind="title1" accessibilityRole="header">
         Plants Near Me
       </AppText>
-      <LocationStrip phase={homeListStripPhase(listReady, listOrigin, phase)} onAsk={() => void showMe()} />
-      {fact ? (
+      <LocationStrip
+        phase={homeListStripPhase(listReady, listOrigin, phase)}
+        onAsk={() => void showMe()}
+        onLocationSettingsReturned={() => void recheckServices()}
+        hideAsk={offerDistanceSort}
+      />
+      {offerDistanceSort ? <AppButton label="Sort by distance" onPress={pinListOrder} /> : null}
+      {model.fact ? (
         <FactOfTheDay
-          fact={fact}
-          onAnother={() => setFactOffset((current) => nextFactOffset(current, factCount))}
-          onOpen={() =>
-            openPlantFromList(
-              fact.plantId,
-              order.includes(fact.plantId) ? order : [fact.plantId, ...order],
-              "list",
-            )
+          fact={model.fact}
+          onAnother={() => setFactOffset((current) => nextFactOffset(current, model.factCount))}
+          onOpen={
+            model.seePlantId
+              ? (shown) => {
+                  const target = plantNamedOnCard(shown, plants);
+                  if (!target) return;
+                  openPlantDetails(target.id, target.commonName);
+                }
+              : undefined
           }
         />
       ) : null}
@@ -85,31 +120,37 @@ export default function NearMeScreen() {
         </AppText>
       </Pressable>
       {showFilters || active ? <PlantFilters plants={plants} /> : null}
-      {listReady ? (
+      {model.loading ? (
+        <AppText accessibilityLiveRegion="polite" kind="title1">
+          Loading plants…
+        </AppText>
+      ) : shownIds ? (
         <>
           <AppText accessibilityLiveRegion="polite" kind="caption" color={theme.colors.inkMuted}>
-            {rows.length === 1 ? "1 plant" : `${rows.length} plants`}
+            {model.count === 1 ? "1 plant" : `${model.count} plants`}
           </AppText>
           <View onLayout={onListLayout} style={styles.list}>
-            {rows.map(({ plant, meters }) => (
-              <PlantRow
-                key={plant.id}
-                plant={plant}
-                meters={listOrigin ? meters : undefined}
-                onLayout={onRowLayout(plant.id)}
-                onOpen={() => openPlantFromList(plant.id, order, "list")}
-              />
-            ))}
+            {shownIds.map((id) => {
+              const row = model.rows?.find((item) => item.id === id);
+              const plant = filtered.find((item) => item.id === id);
+              if (!plant || !row) return null;
+              return (
+                <PlantRow
+                  key={plant.id}
+                  plant={plant}
+                  meters={row.meters}
+                  tier={cardTier}
+                  onLayout={onRowLayout(plant.id)}
+                  onOpen={() => openPlantFromList(plant.id, order, "list")}
+                />
+              );
+            })}
           </View>
-          {rows.length === 0 ? (
+          {model.count === 0 ? (
             <AppText>No plants match these filters. Clear a filter to see more.</AppText>
           ) : null}
         </>
-      ) : (
-        <AppText accessibilityLiveRegion="polite" kind="title1">
-          Finding plants near you…
-        </AppText>
-      )}
+      ) : null}
       <AppButton label="About this app" href="/about" tone="text" />
     </Screen>
   );

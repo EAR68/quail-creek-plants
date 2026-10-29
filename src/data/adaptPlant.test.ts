@@ -29,21 +29,26 @@ describe("catalog adapter", () => {
       "sacred-datura_1_habit.jpg",
       "sacred-datura_3_leaf.jpg",
     ]);
+    expect(datura?.commonName).toBe("Desert Thorn-apple");
     expect(datura?.photos[0]).toEqual({
       file: "sacred-datura_2_flower.jpg",
-      caption: "Sacred Datura: a close look at the flowers",
+      caption: "Desert Thorn-apple: a close look at the flowers",
     });
   });
 
   it("loads every plant in the draft catalog", () => {
     expect(plants.map((plant) => plant.id).sort()).toEqual([
+      "creosote-bush",
       "lantana",
       "ocotillo",
+      "palo-verde",
       "red-bird-of-paradise",
       "red-yucca",
       "sacred-datura",
       "slipper-plant",
       "tecoma-orange-jubilee",
+      "texas-sage",
+      "velvet-mesquite",
     ]);
   });
 
@@ -97,6 +102,7 @@ describe("catalog adapter", () => {
     expect(byId["ocotillo"].caution?.summary).toMatch(/spines/i);
     expect(byId["sacred-datura"]).toMatchObject({
       category: "Wildflower/Ornamental",
+      commonName: "Desert Thorn-apple",
       native: true,
     });
     expect(byId["sacred-datura"].caution?.level).toBe("danger");
@@ -139,6 +145,7 @@ describe("catalog adapter", () => {
 
     expect(categoryFromCatalog("cactus/succulent")).toBe("Cactus/Succulent");
     expect(categoryFromCatalog("wildflower/ornamental")).toBe("Wildflower/Ornamental");
+    expect(categoryFromCatalog("wildflower")).toBe("Wildflower/Ornamental");
     expect(categoryFromCatalog("tree")).toBe("Tree");
     expect(categoryFromCatalog("No reliable source found.")).toBeUndefined();
 

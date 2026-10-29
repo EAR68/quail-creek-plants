@@ -5,7 +5,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { plantPhotoBucketPath } from "@/services/stagingCatalog";
+import { plantPhotoBucketPath } from "@/services/remoteCatalog";
 import {
   PHOTO_LONG_EDGE,
   exportPublicPhotos,

@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { calloutBody } from "@/components/calloutText";
 import { Disclosure } from "@/components/Disclosure";
 import { FormattedText, openLink } from "@/components/FormattedText";
 import { LookCloserCard } from "@/components/LookCloserCard";
+import { readFontScale } from "@/components/fontScale";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { PlantMap } from "@/components/PlantMap";
 import { PlantSwipeFooter } from "@/components/PlantSwipeFooter";
@@ -13,14 +15,16 @@ import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar, FavoriteButton } from "@/components/ui";
 import type { MapPinInput } from "@/components/mapHtml";
+import { plantNamedOnCard } from "@/data/factCardOpen";
 import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
+import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
 import {
   plantChangeAnnouncement,
   plantEdgeHint,
+  plantSessionForEntry,
   plantSwipeEnabled,
   plantSwipeTarget,
-  readPlantSession,
   rememberReturnPlant,
   type PlantSession,
   type PlantSwipeMove,
@@ -42,12 +46,19 @@ const GROUPS: { group: SectionGroup; title: string; icon: string }[] = [
 ];
 
 export default function PlantDetailScreen() {
-  const params = useLocalSearchParams<{ id: string; yard?: string }>();
+  const params = useLocalSearchParams<{ id: string; yard?: string; trail?: string; name?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const yard = Array.isArray(params.yard) ? params.yard[0] : params.yard;
+  const trailToken = Array.isArray(params.trail) ? params.trail[0] : params.trail;
+  const requestedName = Array.isArray(params.name) ? params.name[0] : params.name;
   const catalog = useCatalog();
-  const [trail] = useState<PlantSession | null>(() => readPlantSession());
-  const loaded = id ? catalog.getPlant(id) : undefined;
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [trail] = useState<PlantSession | null>(() => plantSessionForEntry(trailToken));
+  const loaded = plantNamedOnCard(
+    { plantId: id ?? "", commonName: requestedName ?? "" },
+    catalog.plants,
+  );
   const plant =
     loaded && __DEV__ && yard === "1"
       ? { ...loaded, locations: loaded.locations.map((spot) => ({ ...spot, privateYard: true })) }
@@ -78,7 +89,7 @@ export default function PlantDetailScreen() {
     const nextId = trail.ids[target.index];
     const next = catalog.getPlant(nextId);
     rememberReturnPlant(nextId);
-    router.setParams({ id: nextId, yard: "" });
+    router.setParams({ id: nextId, yard: "", trail: trail.token });
     if (next) {
       AccessibilityInfo.announceForAccessibility(plantChangeAnnouncement(next.commonName, target.index, trail.ids.length));
     }
@@ -89,6 +100,8 @@ export default function PlantDetailScreen() {
     if (event.nativeEvent.actionName === "increment") finish("next");
   }
 
+  const metrics = enabled ? plantFooterMetrics(window.width, readFontScale(), index, count, insets.bottom) : null;
+  const sticky = metrics ? plantFooterIsSticky(metrics.height, window.height) : false;
   const footer = enabled ? (
     <View
       accessibilityActions={[
@@ -111,7 +124,7 @@ export default function PlantDetailScreen() {
   return (
     <Screen
       header={<View style={styles.headerBar}><BackBar /></View>}
-      footer={footer}
+      footer={sticky ? footer : undefined}
       landmark={plant?.commonName ?? "Plant"}
       refreshing={catalog.refreshing}
       onRefresh={catalog.staging ? () => void catalog.refresh() : undefined}
@@ -119,6 +132,7 @@ export default function PlantDetailScreen() {
       <SavedPlantsNote />
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
       {plant ? <PlantBody plant={plant} /> : <Missing />}
+      {footer && !sticky ? <View style={styles.flowFooter}>{footer}</View> : null}
     </Screen>
   );
 }
@@ -152,7 +166,7 @@ function PlantBody({ plant }: { plant: PlantView }) {
 
   return (
     <View style={styles.column}>
-      <PhotoGallery photos={plant.photos} plantName={plant.commonName} />
+      <PhotoGallery photos={plant.photos} plantName={plant.commonName} plantId={plant.id} />
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
@@ -263,6 +277,11 @@ const styles = StyleSheet.create({
   headerBar: {
     minHeight: theme.size.minTap,
     justifyContent: "center",
+  },
+  flowFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.line,
+    paddingTop: theme.space.sm,
   },
   column: {
     gap: theme.space.md,

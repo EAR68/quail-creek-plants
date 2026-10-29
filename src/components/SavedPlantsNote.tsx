@@ -1,7 +1,7 @@
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppText } from "@/components/ui";
-import { SAVED_PLANTS_NOTE } from "@/services/stagingCatalog";
+import { SAVED_PLANTS_NOTE } from "@/services/remoteCatalog";
 import { useCatalog } from "@/state/CatalogProvider";
 import { theme } from "@/theme/theme";
 
@@ -9,7 +9,13 @@ export function SavedPlantsNote({ style }: { style?: StyleProp<ViewStyle> }) {
   const { savedNote } = useCatalog();
   if (!savedNote) return null;
   return (
-    <View accessibilityLiveRegion="polite" style={[styles.note, style]}>
+    <View
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={SAVED_PLANTS_NOTE}
+      accessibilityLiveRegion="polite"
+      style={[styles.note, style]}
+    >
       <AppText kind="caption" color={theme.colors.inkMuted}>
         {SAVED_PLANTS_NOTE}
       </AppText>

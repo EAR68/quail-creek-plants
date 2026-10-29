@@ -1,12 +1,15 @@
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { compileModsAsync } from "@expo/config-plugins/build/plugins/mod-compiler.js";
 import { describe, expect, it } from "vitest";
 
+const execFileAsync = promisify(execFile);
 const require = createRequire(join(process.cwd(), "package.json"));
 const { withAndroidBuildProperties } = require(
   join(process.cwd(), "node_modules/expo-build-properties/build/android.js"),
@@ -37,8 +40,19 @@ const ABIS = ["armeabi-v7a", "arm64-v8a"] as const;
 type AppConfig = {
   expo: {
     orientation?: string;
+    owner?: string;
     version?: string;
     plugins?: unknown[];
+    extra?: { eas?: { projectId?: string } };
+    ios?: {
+      bundleIdentifier?: string;
+      buildNumber?: string;
+      infoPlist?: {
+        NSLocationWhenInUseUsageDescription?: string;
+        NSMotionUsageDescription?: string;
+        ITSAppUsesNonExemptEncryption?: boolean;
+      };
+    };
     android?: {
       package?: string;
       versionCode?: number;
@@ -53,6 +67,90 @@ function readApp(): AppConfig {
   return JSON.parse(readFileSync(join(process.cwd(), "app.json"), "utf8")) as AppConfig;
 }
 
+type EasConfig = {
+  cli: { version?: string; appVersionSource?: string };
+  build: {
+    staging?: {
+      distribution?: string;
+      environment?: string;
+      android?: { buildType?: string };
+    };
+    production: {
+      distribution?: string;
+      env?: Record<string, string>;
+      android?: { buildType?: string };
+      ios?: { autoIncrement?: boolean };
+    };
+    "ios-store"?: {
+      distribution?: string;
+      environment?: string;
+      env?: Record<string, string>;
+    };
+    "play-store"?: {
+      distribution?: string;
+      environment?: string;
+      env?: Record<string, string>;
+      android?: { buildType?: string };
+    };
+  };
+};
+
+function readEas(): EasConfig {
+  const text = readFileSync(join(process.cwd(), "eas.json"), "utf8");
+  return JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")) as EasConfig;
+}
+
+type LocationPlugin = {
+  locationWhenInUsePermission?: string;
+  locationAlwaysAndWhenInUsePermission?: string | false;
+  locationAlwaysPermission?: string | false;
+  motionUsagePermission?: string | false;
+};
+
+function locationPlugin(app: AppConfig): LocationPlugin | undefined {
+  const entry = app.expo.plugins?.find(
+    (item): item is [string, LocationPlugin] => Array.isArray(item) && item[0] === "expo-location",
+  );
+  return entry?.[1];
+}
+
+async function filesNamed(dir: string, name: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules") continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...(await filesNamed(path, name)));
+    else if (entry.name === name) found.push(path);
+  }
+  return found;
+}
+
+async function prebuiltIosInfoPlist(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "qc-ios-prebuild-"));
+  try {
+    const skipped = new Set(["node_modules", "ios", "android", ".git", "dist", ".expo"]);
+    await cp(process.cwd(), root, {
+      recursive: true,
+      filter(source) {
+        const relative = source.slice(process.cwd().length + 1);
+        const top = relative.split(/[\\/]/)[0];
+        return top.length === 0 || !skipped.has(top);
+      },
+    });
+    await symlink(join(process.cwd(), "node_modules"), join(root, "node_modules"));
+    await execFileAsync("npx", ["expo", "prebuild", "--platform", "ios", "--no-install"], {
+      cwd: root,
+      env: { ...process.env, CI: "1", EXPO_NO_TELEMETRY: "1" },
+      timeout: 180000,
+    });
+    const plists = (await filesNamed(join(root, "ios"), "Info.plist")).filter((path) => !path.includes("/Pods/"));
+    expect(plists).toHaveLength(1);
+    return await readFile(plists[0], "utf8");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 function buildArchs(app: AppConfig): string[] | undefined {
   const plugin = app.expo.plugins?.find(
     (entry): entry is [string, { android?: { buildArchs?: string[] } }] =>
@@ -62,6 +160,82 @@ function buildArchs(app: AppConfig): string[] | undefined {
 }
 
 describe("app config", () => {
+  it("links this app to the Expo project and keeps store builds off the Android profile", () => {
+    const app = readApp();
+    expect(app.expo.owner).toBe("ear168");
+    expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
+    expect(app.expo.version).toBe("1.0.1");
+    expect(app.expo.android?.versionCode).toBe(26);
+    expect(app.expo.ios?.buildNumber).toBe("3");
+
+    const eas = readEas();
+    expect(eas.cli.appVersionSource).toBe("local");
+    expect(eas.build["ios-store"]).toEqual({
+      distribution: "store",
+      environment: "production",
+      env: {
+        EXPO_PUBLIC_CATALOG_SOURCE: "remote",
+        EXPO_PUBLIC_SUPABASE_URL: "https://uagcaktdfuydmthawjig.supabase.co",
+      },
+    });
+    expect(eas.build["play-store"]).toEqual({
+      distribution: "store",
+      environment: "production",
+      env: {
+        EXPO_PUBLIC_CATALOG_SOURCE: "remote",
+        EXPO_PUBLIC_SUPABASE_URL: "https://uagcaktdfuydmthawjig.supabase.co",
+      },
+      android: { buildType: "app-bundle" },
+    });
+    expect(eas.build.staging).toEqual({
+      distribution: "internal",
+      environment: "preview",
+      android: { buildType: "apk" },
+    });
+    expect(eas.build.production).toEqual({
+      distribution: "internal",
+      env: { EXPO_PUBLIC_CATALOG_SOURCE: "bundled" },
+      android: { buildType: "apk" },
+      ios: { autoIncrement: false },
+    });
+  });
+
+  it("asks iOS only for location while the app is in use", async () => {
+    const app = readApp();
+    expect(app.expo.version).toBe("1.0.1");
+    expect(app.expo.android?.versionCode).toBe(26);
+    expect(app.expo.ios?.buildNumber).toBe("3");
+    const motion =
+      "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.";
+    expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
+    expect(locationPlugin(app)).toMatchObject({
+      locationWhenInUsePermission: "Quail Creek Wonder uses your location to show the plants closest to you.",
+      locationAlwaysAndWhenInUsePermission: false,
+      locationAlwaysPermission: false,
+    });
+    expect(locationPlugin(app)?.motionUsagePermission).not.toBe(false);
+
+    const plist = await prebuiltIosInfoPlist();
+    expect(plist).toContain("<key>NSLocationWhenInUseUsageDescription</key>");
+    expect(plist).toContain("<key>NSMotionUsageDescription</key>");
+    expect(plist).toContain(motion);
+    expect(plist).not.toContain("<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>");
+    expect(plist).not.toContain("<key>NSLocationAlwaysUsageDescription</key>");
+    expect(plist).not.toContain("<key>UIBackgroundModes</key>");
+  }, 180000);
+
+  it("identifies the iOS app and explains location in plain words", () => {
+    const app = readApp();
+    const ios = app.expo.ios;
+    expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
+    expect(ios?.buildNumber).toBe("3");
+    expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
+    expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
+      "Quail Creek Wonder uses your location to show the plants closest to you.",
+    );
+    expect(app.expo.android?.versionCode).toBe(26);
+  });
+
   it("locks the phone build to portrait", () => {
     expect(readApp().expo.orientation).toBe("portrait");
   });
@@ -71,7 +245,7 @@ describe("app config", () => {
     const android = app.expo.android;
     expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(17);
+    expect(android?.versionCode).toBe(26);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);

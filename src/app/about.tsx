@@ -6,7 +6,7 @@ import { Screen } from "@/components/Screen";
 import { AppButton, AppText, BackBar } from "@/components/ui";
 import { theme } from "@/theme/theme";
 
-const EMAIL = "plants@quailcreek.example";
+const EMAIL = "quailcreekwonder@gmail.com";
 
 export default function AboutScreen() {
   return (
@@ -64,9 +64,6 @@ export default function AboutScreen() {
       />
       <AppText selectable kind="body">
         {EMAIL}
-      </AppText>
-      <AppText kind="caption" color={theme.colors.inkMuted}>
-        That email address is a placeholder. It is not a real mailbox yet.
       </AppText>
       <AppText kind="caption" color={theme.colors.inkMuted}>
         Street map © OpenStreetMap contributors, via OpenFreeMap.
