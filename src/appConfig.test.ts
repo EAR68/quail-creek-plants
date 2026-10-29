@@ -1,12 +1,15 @@
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { compileModsAsync } from "@expo/config-plugins/build/plugins/mod-compiler.js";
 import { describe, expect, it } from "vitest";
 
+const execFileAsync = promisify(execFile);
 const require = createRequire(join(process.cwd(), "package.json"));
 const { withAndroidBuildProperties } = require(
   join(process.cwd(), "node_modules/expo-build-properties/build/android.js"),
@@ -84,6 +87,57 @@ function readEas(): EasConfig {
   return JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")) as EasConfig;
 }
 
+type LocationPlugin = {
+  locationWhenInUsePermission?: string;
+  locationAlwaysAndWhenInUsePermission?: string | false;
+  locationAlwaysPermission?: string | false;
+  motionUsagePermission?: string | false;
+};
+
+function locationPlugin(app: AppConfig): LocationPlugin | undefined {
+  const entry = app.expo.plugins?.find(
+    (item): item is [string, LocationPlugin] => Array.isArray(item) && item[0] === "expo-location",
+  );
+  return entry?.[1];
+}
+
+async function filesNamed(dir: string, name: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules") continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...(await filesNamed(path, name)));
+    else if (entry.name === name) found.push(path);
+  }
+  return found;
+}
+
+async function prebuiltIosInfoPlist(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "qc-ios-prebuild-"));
+  try {
+    const skipped = new Set(["node_modules", "ios", "android", ".git", "dist", ".expo"]);
+    await cp(process.cwd(), root, {
+      recursive: true,
+      filter(source) {
+        const relative = source.slice(process.cwd().length + 1);
+        const top = relative.split(/[\\/]/)[0];
+        return top.length === 0 || !skipped.has(top);
+      },
+    });
+    await symlink(join(process.cwd(), "node_modules"), join(root, "node_modules"));
+    await execFileAsync("npx", ["expo", "prebuild", "--platform", "ios", "--no-install"], {
+      cwd: root,
+      env: { ...process.env, CI: "1", EXPO_NO_TELEMETRY: "1" },
+      timeout: 180000,
+    });
+    const plists = (await filesNamed(join(root, "ios"), "Info.plist")).filter((path) => !path.includes("/Pods/"));
+    expect(plists).toHaveLength(1);
+    return await readFile(plists[0], "utf8");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 function buildArchs(app: AppConfig): string[] | undefined {
   const plugin = app.expo.plugins?.find(
     (entry): entry is [string, { android?: { buildArchs?: string[] } }] =>
@@ -99,7 +153,7 @@ describe("app config", () => {
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
     expect(app.expo.android?.versionCode).toBe(25);
-    expect(app.expo.ios?.buildNumber).toBe("1");
+    expect(app.expo.ios?.buildNumber).toBe("2");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -115,11 +169,30 @@ describe("app config", () => {
     });
   });
 
+  it("asks iOS only for location while the app is in use", async () => {
+    const app = readApp();
+    expect(app.expo.version).toBe("1.0.1");
+    expect(app.expo.android?.versionCode).toBe(25);
+    expect(app.expo.ios?.buildNumber).toBe("2");
+    expect(locationPlugin(app)).toMatchObject({
+      locationWhenInUsePermission: "Quail Creek Wonder uses your location to show the plants closest to you.",
+      locationAlwaysAndWhenInUsePermission: false,
+      locationAlwaysPermission: false,
+      motionUsagePermission: false,
+    });
+
+    const plist = await prebuiltIosInfoPlist();
+    expect(plist).toContain("<key>NSLocationWhenInUseUsageDescription</key>");
+    expect(plist).not.toContain("<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>");
+    expect(plist).not.toContain("<key>NSLocationAlwaysUsageDescription</key>");
+    expect(plist).not.toContain("<key>NSMotionUsageDescription</key>");
+  }, 180000);
+
   it("identifies the iOS app and explains location in plain words", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("1");
+    expect(ios?.buildNumber).toBe("2");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
       "Quail Creek Wonder uses your location to show the plants closest to you.",

@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ear68.quailcreekwonder",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Quail Creek Wonder uses your location to show the plants closest to you.",
         "ITSAppUsesNonExemptEncryption": false
@@ -58,7 +58,10 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Quail Creek Wonder uses your location to show the plants closest to you."
+          "locationWhenInUsePermission": "Quail Creek Wonder uses your location to show the plants closest to you.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
         }
       ],
       "expo-font",
