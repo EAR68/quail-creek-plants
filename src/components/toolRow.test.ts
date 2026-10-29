@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { toolButtonWidth, toolLabelWidth, toolRowLayout } from "@/components/toolRow";
+import { MAP_TOOL_FACE, toolButtonWidth, toolLabelWidth, toolRowLayout } from "@/components/toolRow";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -51,6 +51,21 @@ describe("narrow phones", () => {
       expect(row.panelWidth).toBeGreaterThanOrEqual(toolButtonWidth("Filters on", scale));
       expect(toolButtonWidth("Show list", scale) + row.gap + toolButtonWidth("Filters on", scale)).toBeGreaterThan(room);
     }
+  });
+});
+
+describe("map tool button face", () => {
+  it("gives Show list and Filters a green border, a slight shadow, and 56dp height", () => {
+    expect(MAP_TOOL_FACE).toMatchObject({
+      borderWidth: 2,
+      borderColor: "#2F5D3A",
+      minHeight: 56,
+    });
+    expect(MAP_TOOL_FACE.shadowOpacity).toBeGreaterThan(0);
+    expect(MAP_TOOL_FACE.elevation).toBeGreaterThan(0);
+    const map = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
+    expect(map).toContain("MAP_TOOL_FACE");
+    expect(toolRowLayout(1, 390).minHeight).toBe(56);
   });
 });
 

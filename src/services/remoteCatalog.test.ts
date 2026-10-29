@@ -7,6 +7,7 @@ import { adaptCatalog } from "@/data/adaptPlant";
 import { plants as bundledPlants } from "@/data/catalog";
 import { initialCatalogPublish, reduceCatalogPublish } from "@/data/catalogPublish";
 import { choosePlantImage } from "@/services/plantImageSource";
+import { planStagingRetry } from "@/services/catalogRetry";
 import {
   LOCATION_COLUMNS,
   PHOTO_COLUMNS,
@@ -173,6 +174,41 @@ describe("staging catalog", () => {
     expect(missing.records).toEqual(bundled);
   });
 
+  it("aborts a hung table request and lets the 5 second retry run", async () => {
+    const fetcher = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+      return new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          resolve(jsonResponse([]));
+          return;
+        }
+        const fail = () => reject(Object.assign(new Error("The operation was aborted."), { name: "AbortError" }));
+        if (signal.aborted) fail();
+        else signal.addEventListener("abort", fail, { once: true });
+      });
+    });
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher,
+      cache: memoryCache(),
+      bundled,
+      timeoutMs: 20,
+      attempt: 1,
+    });
+    expect(result.failure).toBe("network");
+    expect(result.savedNote).toBe(true);
+    expect(result.origin).toBe("bundle");
+    expect(planStagingRetry({ kind: "network", failures: 1, trigger: "failure" })).toEqual({
+      retry: true,
+      delayMs: 5_000,
+    });
+    expect(planStagingRetry({ kind: result.failure ?? "validation", failures: 2, trigger: "failure" }).delayMs).toBe(15_000);
+    expect(planStagingRetry({ kind: "network", failures: 3, trigger: "failure" }).delayMs).toBe(45_000);
+  });
+
   it("keeps the P2-04 test that treats a missing spot status as pending", () => {
     const test = readFileSync("src/services/exportPlantPhotos.test.ts", "utf8");
     expect(test).toContain('it("P2-04 treats a missing spot status as pending, never approved"');
@@ -224,6 +260,7 @@ describe("staging catalog", () => {
       },
       seen,
     );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await loadRemoteCatalog({
       remote: true,
       supabaseUrl: projectUrl,
@@ -234,6 +271,8 @@ describe("staging catalog", () => {
       bundled,
     });
 
+    expect(warn).toHaveBeenCalledWith("QC.Catalog attempt=1 origin=remote");
+    warn.mockRestore();
     expect(result.origin).toBe("remote");
     expect(result.savedNote).toBe(false);
     expect(cache.writes).toHaveLength(1);
@@ -374,7 +413,7 @@ describe("staging catalog", () => {
       expect(result.origin).toBe("bundle");
       expect(warn).toHaveBeenCalledTimes(1);
       const line = String(warn.mock.calls[0]?.[0]);
-      expect(line).toContain("QC.StagingCatalog");
+      expect(line).toContain("QC.Catalog");
       expect(line).toContain("timeout=false");
       expect(line).toContain("Error:");
       expect(line).not.toContain(secret);
@@ -557,7 +596,7 @@ describe("staging catalog", () => {
 
   it("logs a timeout separately from a fetch error", () => {
     const line = stagingFailureLine(true, new Error("Staging catalog was still loading."));
-    expect(line).toContain("QC.StagingCatalog");
+    expect(line).toContain("QC.Catalog");
     expect(line).toContain("timeout=true");
     expect(line).toContain("Error:");
     expect(line).toContain("Staging catalog was still loading.");

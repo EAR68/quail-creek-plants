@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Network from "expo-network";
 import { StyleSheet, View } from "react-native";
 
@@ -15,7 +15,7 @@ import {
   planMapRecovery,
   type NetworkSnapshot,
 } from "@/components/mapRecovery";
-import { MAP_LOAD_TIMEOUT_MS, initialMapLoad, mapLogLine, reduceMapMessage, reduceMapTimeout, type MapBridgeMessage } from "@/components/mapStatus";
+import { MAP_LOAD_TIMEOUT_MS, decideMapFailure, initialMapLoad, mapLogLine, reduceMapMessage, type MapBridgeMessage } from "@/components/mapStatus";
 import type { MapChromePayload } from "@/components/safeInset";
 import { colors } from "@/theme/colors";
 
@@ -68,7 +68,12 @@ export function PlantMap({
   const html = useMemo(() => buildMapHtml(pins, { label }), [label, pins]);
   const [attempt, setAttempt] = useState(0);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
+  const [generation, setGeneration] = useState(0);
   const [status, setStatus] = useState({ token: html, ...initialMapLoad() });
+  const statusRef = useRef(status);
+  const retriesUsed = useRef(0);
+  const gating = useRef(false);
+  const seenHtml = useRef(html);
   if (status.token !== html) {
     setStatus({ token: html, ...initialMapLoad() });
     if (attempt !== 0) setAttempt(0);
@@ -79,17 +84,59 @@ export function PlantMap({
   const retryResult: TryAgainResult = ready ? "loaded" : failed ? "failed" : "pending";
   const manualRetry = useTryAgain(retryResult, () => {
     onRetry?.();
+    retriesUsed.current = 0;
     setAttempt(0);
-    setStatus({ token: html, ...initialMapLoad() });
+    const next = { token: html, ...initialMapLoad() };
+    statusRef.current = next;
+    setStatus(next);
   });
+
+  useEffect(() => {
+    statusRef.current = status;
+    if (seenHtml.current === html) return;
+    seenHtml.current = html;
+    retriesUsed.current = 0;
+  }, [html, status]);
+
+  const gateFailure = useCallback(async (kind: "message" | "timeout", message?: MapBridgeMessage) => {
+    if (gating.current || statusRef.current.loaded || statusRef.current.failed) return;
+    gating.current = true;
+    try {
+      let online = true;
+      try {
+        const state = await Network.getNetworkStateAsync();
+        online = state.isConnected !== false && state.isInternetReachable !== false;
+      } catch {
+        online = true;
+      }
+      if (statusRef.current.loaded || statusRef.current.failed) return;
+      const decision = decideMapFailure(statusRef.current, {
+        kind,
+        message,
+        nativeOnline: online,
+        retriesUsed: retriesUsed.current,
+      });
+      if (decision.retry) {
+        retriesUsed.current += 1;
+        setGeneration((value) => value + 1);
+        mapRef.current?.reload();
+        return;
+      }
+      const next = { ...statusRef.current, ...decision.state };
+      statusRef.current = next;
+      setStatus(next);
+    } finally {
+      gating.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     if (ready || failed) return;
     const timer = setTimeout(() => {
-      setStatus((current) => ({ ...current, ...reduceMapTimeout(current) }));
+      void gateFailure("timeout");
     }, MAP_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [failed, html, ready]);
+  }, [failed, gateFailure, generation, html, ready]);
 
   useEffect(() => {
     if (!failed) return;
@@ -112,10 +159,7 @@ export function PlantMap({
         previous = state;
         const offline = state.isConnected === false || state.isInternetReachable === false;
         if (!offline) return;
-        setStatus((current) => {
-          if (current.loaded || current.failed) return current;
-          return { ...current, ...reduceMapMessage(current, { type: "error", reason: "offline", fatal: true }) };
-        });
+        void gateFailure("message", { type: "error", reason: "offline", fatal: true });
       })
       .catch(() => {});
     const subscription = Network.addNetworkStateListener((state) => {
@@ -136,7 +180,7 @@ export function PlantMap({
       cancelled = true;
       subscription.remove();
     };
-  }, [attempt, failed, html]);
+  }, [attempt, failed, gateFailure, html]);
 
   useEffect(() => {
     if (!ready || !userLocation) return;
@@ -172,8 +216,19 @@ export function PlantMap({
       const line = mapLogLine(message);
       if (__DEV__ && line) console.warn("[map]", line);
       if (message.type === "log" || message.type === "milestone") return;
-      if (message.type === "map-loaded" || message.type === "error") {
-        setStatus((current) => ({ ...current, ...reduceMapMessage(current, message) }));
+      if (message.type === "error") {
+        const fatal = message.fatal === true || message.reason === "library" || message.reason === "webgl";
+        if (fatal) {
+          void gateFailure("message", message);
+          return;
+        }
+      }
+      if (message.type === "map-loaded") {
+        setStatus((current) => {
+          const next = { ...current, ...reduceMapMessage(current, message) };
+          statusRef.current = next;
+          return next;
+        });
       }
       if (message.type === "tiles-incomplete") {
         setTilesIncomplete(true);
@@ -183,7 +238,13 @@ export function PlantMap({
         setTilesIncomplete(false);
         onTiles?.(false);
       }
-      if (message.type === "ready") setStatus((current) => ({ ...current, loaded: true }));
+      if (message.type === "ready") {
+        setStatus((current) => {
+          const next = { ...current, loaded: true };
+          statusRef.current = next;
+          return next;
+        });
+      }
       if (message.type === "select" && message.id) {
         const spot = typeof message.spot === "number" ? message.spot : Number(message.spot);
         onSelect?.(message.id, Number.isFinite(spot) && spot > 0 ? spot : undefined);
@@ -208,7 +269,9 @@ export function PlantMap({
       html={html}
       label={label}
       onMessage={onMessage}
-      onError={() => setStatus((current) => ({ ...current, ...reduceMapMessage(current, { type: "error", reason: "webview", fatal: true }) }))}
+      onError={() => {
+        void gateFailure("message", { type: "error", reason: "webview", fatal: true });
+      }}
     />
   );
 

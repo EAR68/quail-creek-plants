@@ -5,6 +5,18 @@ const PAD_X = 4;
 const LABEL_SLACK = 4;
 const GAP = 8;
 const MIN_TAP = 48;
+export const MAP_TOOL_MIN_HEIGHT = 56;
+/** Show list and Filters. The border is saguaro, and the shadow is only enough to lift them off the map. */
+export const MAP_TOOL_FACE = {
+  borderWidth: 2,
+  borderColor: "#2F5D3A",
+  minHeight: MAP_TOOL_MIN_HEIGHT,
+  shadowColor: "#1C140E",
+  shadowOffset: { width: 0, height: 1 },
+  shadowOpacity: 0.18,
+  shadowRadius: 2,
+  elevation: 2,
+} as const;
 const COLUMN_LEFT = 16;
 /** Measured at 20px semibold, the button type size, then scaled with the phone text. */
 const LABEL_PX: Record<string, number> = {
@@ -45,7 +57,7 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390) {
   return {
     panelWidth,
     stacked,
-    minHeight: MIN_TAP,
+    minHeight: MAP_TOOL_MIN_HEIGHT,
     gap: GAP,
     fits,
   };
@@ -64,6 +76,6 @@ export function controlStackBottom(viewportWidth: number, fontScale: number, saf
   const title = Math.max(48, Math.ceil(36 * scale));
   const center = scale >= 1.5 ? Math.max(96, Math.ceil(48 * scale)) : 56;
   const toolRows = compact || !tools.stacked ? 1 : 2;
-  const toolBlock = toolRows * MIN_TAP + (toolRows - 1) * tools.gap;
+  const toolBlock = toolRows * tools.minHeight + (toolRows - 1) * tools.gap;
   return Math.round(Math.max(0, safeTop)) + 12 + title + 8 + center + 8 + toolBlock;
 }

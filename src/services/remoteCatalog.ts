@@ -25,7 +25,9 @@ export function remoteSupabaseUrl(value: string | undefined | null): string | nu
 }
 export const PLANT_PHOTO_BUCKET = "plant-photos";
 export const SAVED_PLANTS_NOTE = "Showing plants stored on this phone";
-export const STAGING_CATALOG_LOG_TAG = "QC.StagingCatalog";
+export const CATALOG_LOG_TAG = "QC.Catalog";
+/** Each remote table request is abandoned after this long so the retry schedule can run. */
+export const REMOTE_REQUEST_TIMEOUT_MS = 8_000;
 export const CATALOG_CACHE_KEY = "quail-creek.staging-catalog.v1";
 
 export const PLANT_COLUMNS = [
@@ -91,7 +93,7 @@ export type CatalogLoad = {
   failure: StagingErrorKind | null;
 };
 
-type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
+type Fetcher = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
 
 export type CatalogEnv = {
   /** This build intends to load the remote catalog. A bad URL still uses the bundled list. */
@@ -170,7 +172,7 @@ export function stagingFailureLine(timeout: boolean, error: unknown, attempt = 1
     .replace(new RegExp(`\\b(?:${["s", "b", "_", "s", "e", "c", "r", "e", "t"].join("")}|sbp_|eyJ)[A-Za-z0-9._-]*`, "gi"), "[secret]")
     .replace(/\s+/g, " ")
     .trim();
-  return `${STAGING_CATALOG_LOG_TAG} attempt=${attempt} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
+  return `${CATALOG_LOG_TAG} attempt=${attempt} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
 }
 
 export function warnStagingFailure(timeout: boolean, error: unknown, attempt = 1): void {
@@ -186,6 +188,7 @@ export async function loadRemoteCatalog(options: {
   cache: CatalogCache;
   bundled: unknown[];
   attempt?: number;
+  timeoutMs?: number;
 }): Promise<CatalogLoad> {
   if (!options.remote) {
     return { records: options.bundled, origin: "bundle", savedNote: false, failure: null };
@@ -199,14 +202,16 @@ export async function loadRemoteCatalog(options: {
     if (!options.online) throw new Error("Staging catalog is offline.");
     const headers = stagingAuthHeaders(options.anonKey);
     const origin = options.supabaseUrl;
+    const timeoutMs = options.timeoutMs ?? REMOTE_REQUEST_TIMEOUT_MS;
     const [plants, photos, locations] = await Promise.all([
-      readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers),
-      readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers),
-      readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers),
+      readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers, timeoutMs),
+      readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers, timeoutMs),
+      readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers, timeoutMs),
     ]);
     const assembled = assembleStagingRows(plants, photos, locations);
     if (!assembled) throw new Error("Staging catalog was incomplete.");
     await options.cache.write(JSON.stringify(assembled));
+    console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
     return { records: assembled, origin: "remote", savedNote: false, failure: null };
   } catch (error) {
     warnStagingFailure(false, error, options.attempt ?? 1);
@@ -226,8 +231,19 @@ async function readTable(
   table: "plants" | "photos" | "plant_locations",
   columns: readonly string[],
   headers: Record<string, string>,
+  timeoutMs: number,
 ): Promise<unknown[]> {
-  const response = await fetcher(remoteTableUrl(origin, table, columns), { headers });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetcher(remoteTableUrl(origin, table, columns), { headers, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("Remote catalog timed out.");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   if (!response.ok) {
     let detail = "";
     try {

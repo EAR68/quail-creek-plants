@@ -21,6 +21,7 @@ export type MapCanvasHandle = {
   setSelected: (id: string | null, center?: boolean, spot?: number | null) => void;
   setChrome: (chrome: object) => void;
   focusSpots: (plantId: string, topPad: number) => void;
+  reload: () => void;
 };
 
 export const MapCanvas = forwardRef<
@@ -53,6 +54,10 @@ export const MapCanvas = forwardRef<
     },
     setChrome(chrome: object) {
       frameRef.current?.contentWindow?.setChrome?.(chrome);
+    },
+    reload() {
+      const frame = frameRef.current?.contentWindow as { location?: { reload?: () => void } } | null | undefined;
+      frame?.location?.reload?.();
     },
   }));
 

@@ -73,7 +73,7 @@ describe("staging catalog retry", () => {
     const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
     expect(home.match(/setLockedOrder\(null\)/g)).toHaveLength(1);
     const provider = readFileSync("src/state/CatalogProvider.tsx", "utf8");
-    expect(stagingFailureLine(false, tls, 1)).toContain("QC.StagingCatalog attempt=1 timeout=false");
+    expect(stagingFailureLine(false, tls, 1)).toContain("QC.Catalog attempt=1 timeout=false");
     expect(stagingFailureLine(false, tls, 1)).toContain("SSLException");
     expect(provider).toContain("reduceStagingRetry");
     expect(provider).toContain("AppState");

@@ -3,16 +3,19 @@ import { StyleSheet } from "react-native";
 import WebView, { type WebViewMessageEvent } from "react-native-webview";
 
 import { mapWebViewLayerType } from "@/components/markerAnchor";
+import { webViewErrorLine } from "@/components/mapStatus";
 
 export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
   setSelected: (id: string | null, center?: boolean, spot?: number | null) => void;
   setChrome: (chrome: object) => void;
   focusSpots: (plantId: string, topPad: number) => void;
+  reload: () => void;
 };
 
 type MapWebView = {
   injectJavaScript: (script: string) => void;
+  reload?: () => void;
 };
 
 export const MapCanvas = forwardRef<
@@ -48,6 +51,9 @@ export const MapCanvas = forwardRef<
       const value = JSON.stringify(chrome);
       webRef.current?.injectJavaScript(`window.setChrome && window.setChrome(${value}); true;`);
     },
+    reload() {
+      webRef.current?.reload?.();
+    },
   }));
 
   // WebView's default generic intersects its props with `undefined`, so the JSX props are cast.
@@ -63,8 +69,18 @@ export const MapCanvas = forwardRef<
     webviewDebuggingEnabled: __DEV__,
     originWhitelist: ["*"],
     onMessage: (event: WebViewMessageEvent) => onMessage(event.nativeEvent.data),
-    onError,
-    onHttpError: onError,
+    onError: (event: { nativeEvent?: { code?: number; description?: string; url?: string } }) => {
+      const native = event.nativeEvent;
+      console.warn(webViewErrorLine("error", { code: native?.code, description: native?.description, url: native?.url }));
+      onError();
+    },
+    onHttpError: (event: { nativeEvent?: { statusCode?: number; description?: string; url?: string } }) => {
+      const native = event.nativeEvent;
+      console.warn(
+        webViewErrorLine("http", { code: native?.statusCode, description: native?.description, url: native?.url }),
+      );
+      onError();
+    },
     javaScriptEnabled: true,
     domStorageEnabled: true,
     setSupportMultipleWindows: false,
