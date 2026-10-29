@@ -37,8 +37,10 @@ const ABIS = ["armeabi-v7a", "arm64-v8a"] as const;
 type AppConfig = {
   expo: {
     orientation?: string;
+    owner?: string;
     version?: string;
     plugins?: unknown[];
+    extra?: { eas?: { projectId?: string } };
     ios?: {
       bundleIdentifier?: string;
       buildNumber?: string;
@@ -61,6 +63,27 @@ function readApp(): AppConfig {
   return JSON.parse(readFileSync(join(process.cwd(), "app.json"), "utf8")) as AppConfig;
 }
 
+type EasConfig = {
+  cli: { version?: string; appVersionSource?: string };
+  build: {
+    production: {
+      distribution?: string;
+      env?: Record<string, string>;
+      android?: { buildType?: string };
+      ios?: { autoIncrement?: boolean };
+    };
+    "ios-store"?: {
+      distribution?: string;
+      env?: Record<string, string>;
+    };
+  };
+};
+
+function readEas(): EasConfig {
+  const text = readFileSync(join(process.cwd(), "eas.json"), "utf8");
+  return JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")) as EasConfig;
+}
+
 function buildArchs(app: AppConfig): string[] | undefined {
   const plugin = app.expo.plugins?.find(
     (entry): entry is [string, { android?: { buildArchs?: string[] } }] =>
@@ -70,6 +93,28 @@ function buildArchs(app: AppConfig): string[] | undefined {
 }
 
 describe("app config", () => {
+  it("links this app to the Expo project and keeps store builds off the Android profile", () => {
+    const app = readApp();
+    expect(app.expo.owner).toBe("ear168");
+    expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
+    expect(app.expo.version).toBe("1.0.1");
+    expect(app.expo.android?.versionCode).toBe(25);
+    expect(app.expo.ios?.buildNumber).toBe("1");
+
+    const eas = readEas();
+    expect(eas.cli.appVersionSource).toBe("local");
+    expect(eas.build["ios-store"]).toEqual({
+      distribution: "store",
+      env: { EXPO_PUBLIC_CATALOG_SOURCE: "staging" },
+    });
+    expect(eas.build.production).toEqual({
+      distribution: "internal",
+      env: { EXPO_PUBLIC_CATALOG_SOURCE: "bundled" },
+      android: { buildType: "apk" },
+      ios: { autoIncrement: false },
+    });
+  });
+
   it("identifies the iOS app and explains location in plain words", () => {
     const app = readApp();
     const ios = app.expo.ios;

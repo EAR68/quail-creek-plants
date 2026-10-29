@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 16.0.0"
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
   },
   "build": {
     "staging": {
@@ -22,6 +23,12 @@
       },
       "ios": {
         "autoIncrement": false
+      }
+    },
+    "ios-store": {
+      "distribution": "store",
+      "env": {
+        "EXPO_PUBLIC_CATALOG_SOURCE": "staging"
       }
     }
   },

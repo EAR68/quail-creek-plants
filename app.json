@@ -1,6 +1,7 @@
 {
   "expo": {
     "name": "Quail Creek Wonder",
+    "owner": "ear168",
     "slug": "quail-creek-plants",
     "version": "1.0.1",
     "orientation": "portrait",
@@ -76,6 +77,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "f2dc480b-0b75-4f05-9f5b-11c7431af404"
+      }
     }
   }
 }
