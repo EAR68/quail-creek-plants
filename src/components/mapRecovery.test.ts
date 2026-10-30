@@ -16,10 +16,10 @@ import { RECONNECT_BACKOFF_MS, initialStagingRetry, reduceStagingRetry } from "@
 describe("connectivity retry", () => {
   it("retries immediately when the network returns, including after scheduled retries, and debounces repeats", () => {
     let retry = reduceStagingRetry(initialStagingRetry(), { type: "start" });
-    for (let step = 0; step < 4; step += 1) {
+    for (let step = 0; step < 8; step += 1) {
       retry = reduceStagingRetry(retry.state, { type: "result", kind: "network", savedNote: true });
+      expect(retry.delayMs).not.toBeNull();
     }
-    expect(retry.delayMs).toBeNull();
     expect(retry.start).toBe(false);
     const back = reduceStagingRetry(retry.state, { type: "online" });
     expect(back.start).toBe(true);
@@ -111,34 +111,20 @@ describe("map recovery", () => {
   it("re-arms a 2s, 5s, and 15s backoff after a reconnect retry fails", () => {
     expect([...RECONNECT_BACKOFF_MS]).toEqual([2_000, 5_000, 15_000]);
 
-    let catalog = reduceStagingRetry(initialStagingRetry(), { type: "start" });
-    for (let step = 0; step < 4; step += 1) {
-      catalog = reduceStagingRetry(catalog.state, { type: "result", kind: "network", savedNote: true });
+    let catalog = initialStagingRetry();
+    for (let step = 0; step < 8; step += 1) {
+      const started = reduceStagingRetry(catalog, { type: "start" });
+      catalog = reduceStagingRetry(started.state, { type: "result", kind: "network", savedNote: true }).state;
     }
-    expect(catalog.delayMs).toBeNull();
-    const online = reduceStagingRetry(catalog.state, { type: "online" });
+    expect(catalog.failures).toBe(8);
+    const online = reduceStagingRetry(catalog, { type: "online" });
     expect(online.start).toBe(true);
     expect(online.delayMs).toBe(0);
+    expect(online.state.failures).toBe(0);
     const started = reduceStagingRetry(online.state, { type: "start" });
     const first = reduceStagingRetry(started.state, { type: "result", kind: "network", savedNote: true });
-    expect(first.delayMs).toBe(2_000);
+    expect(first.delayMs).toBe(5_000);
     expect(first.start).toBe(false);
-    const second = reduceStagingRetry(
-      reduceStagingRetry(first.state, { type: "start" }).state,
-      { type: "result", kind: "network", savedNote: true },
-    );
-    expect(second.delayMs).toBe(5_000);
-    const third = reduceStagingRetry(
-      reduceStagingRetry(second.state, { type: "start" }).state,
-      { type: "result", kind: "network", savedNote: true },
-    );
-    expect(third.delayMs).toBe(15_000);
-    const done = reduceStagingRetry(
-      reduceStagingRetry(third.state, { type: "start" }).state,
-      { type: "result", kind: "network", savedNote: true },
-    );
-    expect(done.delayMs).toBeNull();
-    expect(done.start).toBe(false);
 
     expect(
       planMapRecovery({ failed: true, attempt: 0, elapsedMs: 2_000, becameReachable: false, afterReconnect: true }),

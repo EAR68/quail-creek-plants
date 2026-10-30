@@ -153,7 +153,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       if (!stagingResultIsCurrent(session.current, next.attempt)) return;
       if (session.current.outcome === "remote") return;
       session.current = stagingSessionTimedOut(session.current);
-      warnStagingFailure(true, new Error("Staging catalog was still loading."), next.attempt);
+      warnStagingFailure(true, new Error("The plant list was still loading."), next.attempt);
       dispatchPublish({ type: "timeout" });
     }, STAGING_CATALOG_WAIT_MS);
     void load(next.attempt).finally(() => clearTimeout(timer));

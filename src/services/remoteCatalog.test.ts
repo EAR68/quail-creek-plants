@@ -37,6 +37,42 @@ const bundled = [
   },
 ];
 
+function quotedStrings(source: string): string[] {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  return [...withoutComments.matchAll(/`(?:\\[\s\S]|[^`])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g)].map(
+    (match) => match[0],
+  );
+}
+
+/** Copy a person can read: screen text, plus catalog errors written to the log. */
+function userFacingStagingHits(): string[] {
+  const hits: string[] = [];
+  const screens: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".tsx") && !entry.name.includes(".test.")) screens.push(full);
+    }
+  };
+  walk(path.join(process.cwd(), "src/app"));
+  walk(path.join(process.cwd(), "src/components"));
+  for (const file of screens) {
+    for (const literal of quotedStrings(readFileSync(file, "utf8"))) {
+      if (/staging/i.test(literal)) hits.push(`${path.relative(process.cwd(), file)}: ${literal}`);
+    }
+  }
+  for (const relative of ["src/services/remoteCatalog.ts", "src/state/CatalogProvider.tsx"]) {
+    const source = readFileSync(path.join(process.cwd(), relative), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const match of source.matchAll(/new Error\(\s*(`(?:\\[\s\S]|[^`])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g)) {
+      if (/staging/i.test(match[1] ?? "")) hits.push(`${relative}: ${match[1]}`);
+    }
+    const fallback = source.match(/typeof error === "string" \? error : ("(?:\\.|[^"\\])*")/);
+    if (fallback?.[1] && /staging/i.test(fallback[1])) hits.push(`${relative}: ${fallback[1]}`);
+  }
+  return hits;
+}
+
 function memoryCache(initial: string | null = null): CatalogCache & { text: () => string | null; writes: string[] } {
   let value = initial;
   const writes: string[] = [];
@@ -510,6 +546,28 @@ describe("staging catalog", () => {
     const arrived = reduceCatalogPublish(waiting, { type: "resolved", plants: staging, savedNote: false });
     expect(arrived.savedNote).toBe(false);
     expect(arrived.plants.find((plant) => plant.id === "ocotillo")?.commonName).toBe("Staging Ocotillo");
+  });
+
+  it("does not put the word staging in any user-facing string", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await loadRemoteCatalog({
+        remote: true,
+        supabaseUrl: projectUrl,
+        anonKey: publishableKey,
+        online: false,
+        fetcher: vi.fn(),
+        cache: memoryCache(null),
+        bundled,
+      });
+      expect(warn).toHaveBeenCalled();
+      const line = String(warn.mock.calls[0]?.[0]);
+      expect(line.toLowerCase()).not.toContain("staging");
+      expect(line).toContain(SAVED_PLANTS_NOTE);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(userFacingStagingHits()).toEqual([]);
   });
 
   it("logs a staging failure without keys or secret URLs", async () => {

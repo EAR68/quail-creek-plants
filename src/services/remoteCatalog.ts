@@ -164,7 +164,7 @@ export function withRemotePhotos(plants: readonly PlantView[], supabaseUrl: stri
 /** One logcat line. Keys and URLs are removed so a release build can print it. */
 export function stagingFailureLine(timeout: boolean, error: unknown, attempt = 1): string {
   const name = error instanceof Error && error.name ? error.name : "Error";
-  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "Staging catalog failed.";
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "The plant list failed.";
   const message = raw
     .replace(/https?:\/\/\S+/gi, "[url]")
     .replace(/\b(?:bearer\s+)\S+/gi, "Bearer [secret]")
@@ -216,8 +216,8 @@ export async function loadRemoteCatalog(options: {
     const assembled = await withAttemptDeadline(options.timeoutMs ?? REMOTE_REQUEST_TIMEOUT_MS, async (signal) => {
       const online = options.resolveOnline ? await options.resolveOnline() : options.online;
       throwIfAborted(signal);
-      if (!online) throw new Error("Staging catalog is offline.");
-      if (!options.anonKey) throw new Error("Staging catalog is unavailable.");
+      if (!online) throw new Error(SAVED_PLANTS_NOTE);
+      if (!options.anonKey) throw new Error("The plant list is unavailable.");
       const headers = stagingAuthHeaders(options.anonKey);
       const origin = options.supabaseUrl!;
       const [plants, photos, locations] = await Promise.all([
@@ -227,7 +227,7 @@ export async function loadRemoteCatalog(options: {
       ]);
       throwIfAborted(signal);
       const rows = assembleStagingRows(plants, photos, locations);
-      if (!rows) throw new Error("Staging catalog was incomplete.");
+      if (!rows) throw new Error("The plant list was incomplete.");
       return rows;
     });
     await options.cache.write(JSON.stringify(assembled));
@@ -296,10 +296,10 @@ async function readTable(
     } catch {
       detail = "";
     }
-    throw new Error(`Staging ${table} returned ${response.status}${detail ? `: ${detail}` : "."}`);
+    throw new Error(`The plant list returned ${response.status}${detail ? `: ${detail}` : "."}`);
   }
   const body: unknown = await response.json();
-  if (!Array.isArray(body)) throw new Error(`Staging ${table} was partial.`);
+  if (!Array.isArray(body)) throw new Error("The plant list was partial.");
   return body;
 }
 
