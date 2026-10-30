@@ -778,4 +778,38 @@ describe("plant page navigation", () => {
     });
     expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "lantana", spot: "1" } });
   });
+
+  it("renders no selectable text, including the body and its parents", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      summary: "A shrub with clusters of flowers.",
+      caution: { level: "caution", summary: "The leaves can bother skin." },
+      bloomSeason: "Spring",
+      sections: [
+        {
+          id: "describe",
+          group: "description",
+          title: "Description",
+          body: "DANGER: All parts are poisonous.\n\nThe flowers are small and bright.",
+        },
+      ],
+      sources: [{ title: "UA Campus Arboretum", url: "https://arboretum.arizona.edu/" }],
+      locations: [{ latitude: 31.89, longitude: -110.94, note: "By the path" }],
+    };
+    const page = renderPage();
+    const lines = visibleText(page);
+    expect(lines).toContain("DANGER");
+    expect(lines.some((line) => line.includes("poisonous"))).toBe(true);
+    expect(lines).toContain("The flowers are small and bright.");
+    const texts = page.root.findAll((node) => String(node.type) === "Text");
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts.filter((node) => node.props.selectable === true)).toEqual([]);
+    for (const node of texts) {
+      let parent = node.parent;
+      while (parent) {
+        expect(parent.props?.selectable).not.toBe(true);
+        parent = parent.parent;
+      }
+    }
+  });
 });

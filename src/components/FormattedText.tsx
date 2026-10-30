@@ -16,7 +16,7 @@ export function FormattedText({ text }: { text: string }) {
   return (
     <View style={styles.block}>
       {paragraphs.map((paragraph) => (
-        <AppText key={paragraph} selectable>
+        <AppText key={paragraph} selectable={false}>
           {renderParagraph(paragraph)}
         </AppText>
       ))}
@@ -42,8 +42,10 @@ function renderParagraph(paragraph: string) {
   if (!match) return paragraph;
   const word = match[1].toUpperCase();
   return (
-    <Text>
-      <Text style={styles.warningWord}>{word}: </Text>
+    <Text selectable={false}>
+      <Text selectable={false} style={styles.warningWord}>
+        {word}:{" "}
+      </Text>
       {paragraph.slice(match[0].length)}
     </Text>
   );

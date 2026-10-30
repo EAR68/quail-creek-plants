@@ -6,11 +6,13 @@ import { PlantMap } from "@/components/PlantMap";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+type NetState = { isConnected?: boolean; isInternetReachable?: boolean };
+
 const network = vi.hoisted(() => {
-  const listeners = new Set<(state: { isConnected?: boolean; isInternetReachable?: boolean }) => void>();
+  const listeners = new Set<(state: NetState) => void>();
   return {
     listeners,
-    state: { isConnected: true, isInternetReachable: true },
+    state: { isConnected: true, isInternetReachable: true } as NetState,
   };
 });
 
@@ -27,7 +29,7 @@ vi.mock("react-native", () => ({
 
 vi.mock("expo-network", () => ({
   getNetworkStateAsync: vi.fn(async () => network.state),
-  addNetworkStateListener: (listener: (state: typeof network.state) => void) => {
+  addNetworkStateListener: (listener: (state: NetState) => void) => {
     network.listeners.add(listener);
     return { remove: () => network.listeners.delete(listener) };
   },
@@ -81,7 +83,8 @@ describe("release WebView logs", () => {
       await act(async () => {
         renderer = create(createElement(PlantMap, { pins: [pin] }));
       });
-      const web = renderer!.root.findByType("WebView");
+      const web = renderer!.root.findAll((node) => String(node.type) === "WebView")[0];
+      if (!web) throw new Error("WebView was not rendered.");
       await act(async () => {
         web.props.onMessage(bridge({ type: "error", reason: "webgl", fatal: true }));
         web.props.onMessage(bridge({ type: "error", reason: "library", fatal: true }));
