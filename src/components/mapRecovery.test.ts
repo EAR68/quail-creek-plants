@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { initialMapLoad, reduceMapMessage } from "@/components/mapStatus";
@@ -9,7 +11,7 @@ import {
   planMapRecovery,
 } from "@/components/mapRecovery";
 import { bundledCatalog } from "@/services/catalogSource";
-import { initialStagingRetry, reduceStagingRetry } from "@/services/catalogRetry";
+import { RECONNECT_BACKOFF_MS, initialStagingRetry, reduceStagingRetry } from "@/services/catalogRetry";
 
 describe("connectivity retry", () => {
   it("retries immediately when the network returns, including after scheduled retries, and debounces repeats", () => {
@@ -104,6 +106,56 @@ describe("map recovery", () => {
     expect(
       planMapRecovery({ failed: false, attempt: 2, elapsedMs: 99999, becameReachable: true }),
     ).toEqual({ retry: false, delayMs: 8000, nextAttempt: 2 });
+  });
+
+  it("re-arms a 2s, 5s, and 15s backoff after a reconnect retry fails", () => {
+    expect([...RECONNECT_BACKOFF_MS]).toEqual([2_000, 5_000, 15_000]);
+
+    let catalog = reduceStagingRetry(initialStagingRetry(), { type: "start" });
+    for (let step = 0; step < 4; step += 1) {
+      catalog = reduceStagingRetry(catalog.state, { type: "result", kind: "network", savedNote: true });
+    }
+    expect(catalog.delayMs).toBeNull();
+    const online = reduceStagingRetry(catalog.state, { type: "online" });
+    expect(online.start).toBe(true);
+    expect(online.delayMs).toBe(0);
+    const started = reduceStagingRetry(online.state, { type: "start" });
+    const first = reduceStagingRetry(started.state, { type: "result", kind: "network", savedNote: true });
+    expect(first.delayMs).toBe(2_000);
+    expect(first.start).toBe(false);
+    const second = reduceStagingRetry(
+      reduceStagingRetry(first.state, { type: "start" }).state,
+      { type: "result", kind: "network", savedNote: true },
+    );
+    expect(second.delayMs).toBe(5_000);
+    const third = reduceStagingRetry(
+      reduceStagingRetry(second.state, { type: "start" }).state,
+      { type: "result", kind: "network", savedNote: true },
+    );
+    expect(third.delayMs).toBe(15_000);
+    const done = reduceStagingRetry(
+      reduceStagingRetry(third.state, { type: "start" }).state,
+      { type: "result", kind: "network", savedNote: true },
+    );
+    expect(done.delayMs).toBeNull();
+    expect(done.start).toBe(false);
+
+    expect(
+      planMapRecovery({ failed: true, attempt: 0, elapsedMs: 2_000, becameReachable: false, afterReconnect: true }),
+    ).toEqual({ retry: true, delayMs: 2_000, nextAttempt: 1 });
+    expect(
+      planMapRecovery({ failed: true, attempt: 1, elapsedMs: 5_000, becameReachable: false, afterReconnect: true }),
+    ).toEqual({ retry: true, delayMs: 5_000, nextAttempt: 2 });
+    expect(
+      planMapRecovery({ failed: true, attempt: 2, elapsedMs: 15_000, becameReachable: false, afterReconnect: true }),
+    ).toEqual({ retry: true, delayMs: 15_000, nextAttempt: 3 });
+    expect(
+      planMapRecovery({ failed: true, attempt: 3, elapsedMs: 15_000, becameReachable: false, afterReconnect: true }).retry,
+    ).toBe(false);
+
+    const plantMap = readFileSync("src/components/PlantMap.tsx", "utf8");
+    expect(plantMap).toContain("afterReconnect: true");
+    expect(plantMap).toContain("reconnectBackoffMs");
   });
 
   it("still lists plants when the map cannot reach the network", () => {

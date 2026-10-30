@@ -174,6 +174,81 @@ describe("staging catalog", () => {
     expect(missing.records).toEqual(bundled);
   });
 
+  it("shows a cached catalog immediately and keeps the deadline on the network check, fetch, and parse", async () => {
+    const shown: string[] = [];
+    let releaseOnline: (online: boolean) => void = () => undefined;
+    const onlineGate = new Promise<boolean>((resolve) => {
+      releaseOnline = resolve;
+    });
+    const hanging = loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      resolveOnline: () => onlineGate,
+      fetcher: fetchRoutes({
+        plants: jsonResponse(remoteRows().plants),
+        photos: jsonResponse(remoteRows().photos),
+        locations: jsonResponse(remoteRows().locations),
+      }),
+      cache: memoryCache(JSON.stringify(adaptReady("Cached Ocotillo"))),
+      bundled,
+      timeoutMs: 400,
+      onCache: (records) => {
+        shown.push(adaptCatalog(records)[0]?.commonName ?? "");
+      },
+    });
+    await vi.waitFor(() => {
+      expect(shown).toEqual(["Cached Ocotillo"]);
+    });
+    releaseOnline(false);
+    const offline = await hanging;
+    expect(offline.origin).toBe("cache");
+    expect(offline.savedNote).toBe(true);
+
+    let onlineAt = 0;
+    let cacheDoneAt = 0;
+    const started = Date.now();
+    const fresh = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      resolveOnline: async () => {
+        onlineAt = Date.now();
+        return true;
+      },
+      fetcher: fetchRoutes({
+        plants: jsonResponse(remoteRows("Fresh Ocotillo").plants),
+        photos: jsonResponse(remoteRows().photos),
+        locations: jsonResponse(remoteRows().locations),
+      }),
+      cache: {
+        async read() {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          cacheDoneAt = Date.now();
+          return JSON.stringify(adaptReady("Cached Ocotillo"));
+        },
+        async write() {},
+      },
+      bundled,
+      timeoutMs: 40,
+      onCache: () => undefined,
+    });
+    expect(fresh.origin).toBe("remote");
+    expect(adaptCatalog(fresh.records)[0]?.commonName).toBe("Fresh Ocotillo");
+    expect(onlineAt - started).toBeLessThan(40);
+    await vi.waitFor(() => {
+      expect(cacheDoneAt).toBeGreaterThan(onlineAt);
+    });
+
+    const source = readFileSync("src/services/remoteCatalog.ts", "utf8");
+    expect(source).toContain("network check, fetch, and parse");
+    expect(source).not.toContain("network check, cache, fetch");
+    const provider = readFileSync("src/state/CatalogProvider.tsx", "utf8");
+    expect(provider).toContain("onCache");
+  });
+
   it("stops a stalled body read and a stalled network check within one attempt deadline", async () => {
     const stalledBody = vi.fn(async () => {
       return {

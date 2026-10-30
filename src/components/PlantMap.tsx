@@ -14,6 +14,7 @@ import {
   mapRetryDelayMs,
   planConnectivityRetry,
   planMapRecovery,
+  reconnectBackoffMs,
   type NetworkSnapshot,
 } from "@/components/mapRecovery";
 import { MAP_LOAD_TIMEOUT_MS, decideMapFailure, initialMapLoad, mapLogLine, reduceMapMessage, type MapBridgeMessage } from "@/components/mapStatus";
@@ -87,9 +88,11 @@ export function PlantMap({
   const failed = status.failed;
   const showMessage = failed || (attempt > 0 && !ready);
   const retryResult: TryAgainResult = ready ? "loaded" : failed ? "failed" : "pending";
+  const afterReconnect = useRef(false);
   const manualRetry = useTryAgain(retryResult, () => {
     onRetry?.();
     retriesUsed.current = 0;
+    afterReconnect.current = false;
     setAttempt(0);
     const next = { token: html, ...initialMapLoad() };
     statusRef.current = next;
@@ -103,6 +106,7 @@ export function PlantMap({
     if (seenHtml.current === html) return;
     seenHtml.current = html;
     retriesUsed.current = 0;
+    afterReconnect.current = false;
   }, [html, status]);
 
   const gateFailure = useCallback(async (kind: "message" | "timeout", message?: MapBridgeMessage) => {
@@ -154,10 +158,18 @@ export function PlantMap({
   }, [failed, gateFailure, generation, html, ready]);
 
   useEffect(() => {
+    if (ready) afterReconnect.current = false;
+  }, [ready]);
+
+  useEffect(() => {
     if (!failed) return;
-    const delay = mapRetryDelayMs(attempt);
+    const reconnecting = afterReconnect.current;
+    const delay = reconnecting ? reconnectBackoffMs(attempt) : mapRetryDelayMs(attempt);
+    if (delay == null) return;
     const timer = setTimeout(() => {
-      const plan = planMapRecovery({ failed: true, attempt, elapsedMs: delay, becameReachable: false });
+      const plan = reconnecting
+        ? planMapRecovery({ failed: true, attempt, elapsedMs: delay, becameReachable: false, afterReconnect: true })
+        : planMapRecovery({ failed: true, attempt, elapsedMs: delay, becameReachable: false });
       if (!plan.retry) return;
       setAttempt(plan.nextAttempt);
       setStatus({ token: html, ...initialMapLoad() });
@@ -187,6 +199,8 @@ export function PlantMap({
     const retryNow = () => {
       if (!failedRef.current) return;
       retriesUsed.current = 0;
+      afterReconnect.current = true;
+      setAttempt(0);
       const next = { token: htmlRef.current, ...initialMapLoad() };
       statusRef.current = next;
       failedRef.current = false;
@@ -251,7 +265,7 @@ export function PlantMap({
         spot?: number | string | null;
       };
       const line = mapLogLine(message);
-      if (__DEV__ && line) console.warn("[map]", line);
+      if (line && (message.type === "error" || __DEV__)) console.warn("[map]", line);
       if (message.type === "log" || message.type === "milestone") return;
       if (message.type === "error") {
         const fatal = message.fatal === true || message.reason === "library" || message.reason === "webgl";

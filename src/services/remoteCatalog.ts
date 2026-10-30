@@ -191,6 +191,8 @@ export async function loadRemoteCatalog(options: {
   timeoutMs?: number;
   /** Included in the same deadline as the fetch. A hang here must not block first launch. */
   resolveOnline?: () => Promise<boolean>;
+  /** Called as soon as a stored catalog is readable, before the network deadline ends. */
+  onCache?: (records: unknown[]) => void;
 }): Promise<CatalogLoad> {
   if (!options.remote) {
     return { records: options.bundled, origin: "bundle", savedNote: false, failure: null };
@@ -198,11 +200,20 @@ export async function loadRemoteCatalog(options: {
   if (!options.supabaseUrl) {
     return { records: options.bundled, origin: "bundle", savedNote: true, failure: "validation" };
   }
-  let saved: string | null = null;
+  const cacheRead = options.cache.read().then(
+    (text) => {
+      try {
+        const cached = recordsFromCache(text, []);
+        if (cached.origin === "cache") options.onCache?.(cached.records);
+      } catch {
+        // Showing the cache is optional. The text is still there if the network fails.
+      }
+      return text;
+    },
+    () => null,
+  );
   try {
-    return await withAttemptDeadline(options.timeoutMs ?? REMOTE_REQUEST_TIMEOUT_MS, async (signal) => {
-      saved = await options.cache.read();
-      throwIfAborted(signal);
+    const assembled = await withAttemptDeadline(options.timeoutMs ?? REMOTE_REQUEST_TIMEOUT_MS, async (signal) => {
       const online = options.resolveOnline ? await options.resolveOnline() : options.online;
       throwIfAborted(signal);
       if (!online) throw new Error("Staging catalog is offline.");
@@ -215,15 +226,16 @@ export async function loadRemoteCatalog(options: {
         readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers, signal),
       ]);
       throwIfAborted(signal);
-      const assembled = assembleStagingRows(plants, photos, locations);
-      if (!assembled) throw new Error("Staging catalog was incomplete.");
-      await options.cache.write(JSON.stringify(assembled));
-      throwIfAborted(signal);
-      console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
-      return { records: assembled, origin: "remote" as const, savedNote: false, failure: null };
+      const rows = assembleStagingRows(plants, photos, locations);
+      if (!rows) throw new Error("Staging catalog was incomplete.");
+      return rows;
     });
+    await options.cache.write(JSON.stringify(assembled));
+    console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
+    return { records: assembled, origin: "remote", savedNote: false, failure: null };
   } catch (error) {
     warnStagingFailure(false, error, options.attempt ?? 1);
+    const saved = await cacheRead;
     const fallback = recordsFromCache(saved, options.bundled);
     return {
       records: fallback.records,
@@ -238,7 +250,7 @@ function throwIfAborted(signal: AbortSignal) {
   if (signal.aborted) throw new Error("Remote catalog timed out.");
 }
 
-/** One deadline for the network check, cache, fetch, and body parse. */
+/** One deadline for the network check, fetch, and parse. The cached catalog is shown before this wait. */
 function withAttemptDeadline<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   return new Promise((resolve, reject) => {

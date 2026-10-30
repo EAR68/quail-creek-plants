@@ -106,6 +106,15 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       },
       bundled: bundledCatalogRecords,
       attempt,
+      onCache: (records) => {
+        if (!stagingResultIsCurrent(session.current, attempt)) return;
+        if (session.current.outcome === "remote") return;
+        dispatchPublish({
+          type: "resolved",
+          plants: withRemotePhotos(adaptCatalog(records), env.supabaseUrl),
+          savedNote: true,
+        });
+      },
     });
     if (!stagingResultIsCurrent(session.current, attempt)) return;
     session.current = stagingSessionResolved(session.current, result.origin === "remote");
