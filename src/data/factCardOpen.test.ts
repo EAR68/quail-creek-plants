@@ -79,14 +79,19 @@ describe("fact card opens the plant it names", () => {
     expect(plantNamedOnCard({ plantId: "missing", commonName: "" }, saved)).toBeUndefined();
   });
 
-  it("keeps today's bundled fact on Lantana, with Ocotillo as the next fact", () => {
+  it("keeps today's bundled fact on Orange Jubilee, with Texas Sage as the next fact", () => {
     const date = new Date("2026-10-25T19:00:00.000Z");
     const shown = factOfTheDay(bundled, date, 0);
     const rotated = factOfTheDay(bundled, date, nextFactOffset(0, dailyFactEntries(bundled).length));
-    expect(shown?.plantId).toBe("lantana");
-    expect(shown?.commonName).toBe("Lantana");
-    expect(shown?.text).toMatch(/little berries/);
-    expect(rotated?.plantId).toBe("ocotillo");
-    expect(rotated?.commonName).toBe("Ocotillo");
+    expect(shown?.plantId).toBe("tecoma-orange-jubilee");
+    expect(shown?.commonName).toBe("Orange Jubilee (Orange Bells)");
+    expect(shown?.text).toBe(
+      "It's a caterpillar food plant for the plebeian sphinx moth. Hummingbirds and butterflies come for the nectar.",
+    );
+    expect(rotated?.plantId).toBe("texas-sage");
+    expect(rotated?.commonName).toBe("Texas Sage");
+    expect(rotated?.text).toBe(
+      "Texas sage is nicknamed 'barometer bush': it often bursts into purple bloom right after a summer rain.",
+    );
   });
 });

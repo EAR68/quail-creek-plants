@@ -11,10 +11,25 @@ const sourcePhotos = path.join(root, "data/catalog-source/photos");
 const bundledPhotos = path.join(root, "assets/plants");
 
 const TRUE_SPOTS = [
+  "beaked-yucca-1",
+  "beaked-yucca-2",
+  "bottlebrush-1",
+  "chain-fruit-cholla-1",
+  "engelmann-prickly-pear-1",
+  "juniper-1",
   "lantana-1",
+  "live-oak-1",
+  "mediterranean-fan-palm-1",
+  "mexican-bird-of-paradise-1",
+  "mexican-fan-palm-1",
+  "mulga-1",
   "palo-verde-1",
+  "parrys-agave-1",
+  "pencil-cholla-1",
+  "resin-spurge-1",
   "slipper-plant-1",
   "texas-sage-1",
+  "texas-sage-2",
   "velvet-mesquite-1",
 ];
 
@@ -41,10 +56,10 @@ describe("bundled catalog matches the curated source", () => {
     expect(bundled).toEqual(source);
 
     const photos = source.flatMap((plant) => plant.photos?.map((photo) => photo.file ?? "") ?? []);
-    expect(photos).toHaveLength(54);
+    expect(photos).toHaveLength(118);
     expect(new Set(photos).size).toBe(photos.length);
-    expect(source).toHaveLength(11);
-    expect(source.reduce((count, plant) => count + (plant.daily_facts?.length ?? 0), 0)).toBe(33);
+    expect(source).toHaveLength(28);
+    expect(source.reduce((count, plant) => count + (plant.daily_facts?.length ?? 0), 0)).toBe(69);
 
     const onDisk = (dir: string) =>
       readdirSync(dir)

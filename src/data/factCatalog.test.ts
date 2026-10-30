@@ -26,13 +26,30 @@ describe("bundled facts and See this plant", () => {
     });
     expect(missing).toEqual([]);
     expect(plants.map((plant) => plant.id).sort()).toEqual([
+      "beaked-yucca",
+      "bottlebrush",
+      "chain-fruit-cholla",
       "creosote-bush",
+      "elephant-bush",
+      "engelmann-prickly-pear",
+      "fishhook-barrel",
+      "juniper",
       "lantana",
+      "live-oak",
+      "mediterranean-fan-palm",
+      "mexican-bird-of-paradise",
+      "mexican-fan-palm",
+      "mulga",
       "ocotillo",
+      "olive",
       "palo-verde",
+      "parrys-agave",
+      "pencil-cholla",
       "red-bird-of-paradise",
       "red-yucca",
+      "resin-spurge",
       "sacred-datura",
+      "saguaro",
       "slipper-plant",
       "tecoma-orange-jubilee",
       "texas-sage",
@@ -42,9 +59,11 @@ describe("bundled facts and See this plant", () => {
 
   it("resolves every real fact to that plant and keeps its id in the route", () => {
     const today = factOfTheDay(plants, new Date("2026-10-25T19:00:00.000Z"));
-    expect(today?.plantId).toBe("lantana");
-    expect(today?.commonName).toBe("Lantana");
-    expect(today?.text).toMatch(/little berries/);
+    expect(today?.plantId).toBe("tecoma-orange-jubilee");
+    expect(today?.commonName).toBe("Orange Jubilee (Orange Bells)");
+    expect(today?.text).toBe(
+      "It's a caterpillar food plant for the plebeian sphinx moth. Hummingbirds and butterflies come for the nectar.",
+    );
 
     for (const fact of facts) {
       const opened = plantNamedOnCard(fact, plants);

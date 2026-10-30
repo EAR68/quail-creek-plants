@@ -23,6 +23,12 @@ export const TAB_ROW_MIN_DP = 56;
 const TITLE_SIZE = theme.fontSize.title3;
 const TAB_SIZE = theme.fontSize.caption;
 
+/**
+ * Horizontal inset of a stacked title. 6dp leaves "Mediterranean" whole
+ * at 2x text on a 320dp phone. A wider inset clips that word.
+ */
+export const STACKED_TITLE_INSET = 6;
+
 export function unbreakablePieces(text: string): string[] {
   const pieces: string[] = [];
   for (const word of text.split(/\s+/)) {
@@ -113,7 +119,7 @@ export function homeTitleWidth(
   thumb: number = theme.size.listThumb,
 ): number {
   const inner = Math.max(0, cardWidth - theme.space.md * 2);
-  if (tier === "B") return inner;
+  if (tier === "B") return Math.max(0, cardWidth - STACKED_TITLE_INSET * 2);
   return Math.max(0, inner - theme.space.md - favoriteButtonWidth(fontScale) - thumb - theme.space.md);
 }
 

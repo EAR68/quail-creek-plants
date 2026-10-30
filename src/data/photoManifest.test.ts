@@ -19,8 +19,8 @@ describe("bundled plant photos", () => {
       expect(manifest).toContain(`require("../../assets/plants/${file}")`);
       expect(bundled).toContain(file);
     }
-    expect(files).toHaveLength(54);
-    expect(bundled).toHaveLength(54);
+    expect(files).toHaveLength(118);
+    expect(bundled).toHaveLength(118);
     expect(bundled).toEqual([...new Set(files)].sort());
     const yucca = catalog.find((plant) => plant.id === "red-yucca");
     expect(yucca?.photos.map((photo) => photo.file)).toEqual([

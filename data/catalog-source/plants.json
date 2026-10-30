@@ -66,32 +66,32 @@
     ],
     "sources": [
       {
-        "title": "Arizona-Sonora Desert Museum plant care sheet: Orange Bell Esperanza, Tecoma x 'Orange Jubilee'",
-        "url": "https://www.desertmuseum.org/visit/sheets/TecOrangeJub.pdf"
+        "url": "https://www.desertmuseum.org/visit/sheets/TecOrangeJub.pdf",
+        "title": "Arizona-Sonora Desert Museum plant care sheet: Orange Bell Esperanza, Tecoma x 'Orange Jubilee'"
       },
       {
-        "title": "NC State Extension Plant Toolbox: Tecoma fulva subsp. guarume (Orange Bells, 'Orange Jubilee')",
-        "url": "https://plants.ces.ncsu.edu/plants/tecoma-fulva-subsp-guarume/"
+        "url": "https://plants.ces.ncsu.edu/plants/tecoma-fulva-subsp-guarume/",
+        "title": "NC State Extension Plant Toolbox: Tecoma fulva subsp. guarume (Orange Bells, 'Orange Jubilee')"
       },
       {
-        "title": "NC State Extension Plant Toolbox: Tecoma stans",
-        "url": "https://plants.ces.ncsu.edu/plants/tecoma-stans/"
+        "url": "https://plants.ces.ncsu.edu/plants/tecoma-stans/",
+        "title": "NC State Extension Plant Toolbox: Tecoma stans"
       },
       {
-        "title": "Lady Bird Johnson Wildflower Center: Tecoma stans (Yellow bells)",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=TEST"
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=TEST",
+        "title": "Lady Bird Johnson Wildflower Center: Tecoma stans (Yellow bells)"
       },
       {
-        "title": "Lady Bird Johnson Wildflower Center, Mr. Smarty Plants: Are seeds of Tecoma stans (yellow bells) toxic to birds?",
-        "url": "https://www.wildflower.org/expert/show.php?id=2524"
+        "url": "https://www.wildflower.org/expert/show.php?id=2524",
+        "title": "Lady Bird Johnson Wildflower Center, Mr. Smarty Plants: Are seeds of Tecoma stans (yellow bells) toxic to birds?"
       },
       {
-        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list",
+        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs"
       },
       {
-        "title": "University of Arizona (Dr. Ursula Schuch): Blooming Season and Pruning Recommendations of Some Common Shrubs for Low and Medium Elevations in Arizona",
-        "url": "https://content.civicplus.com/api/assets/9a46b58a-7901-4f92-9909-f1ada9fcde76"
+        "url": "https://content.civicplus.com/api/assets/9a46b58a-7901-4f92-9909-f1ada9fcde76",
+        "title": "University of Arizona (Dr. Ursula Schuch): Blooming Season and Pruning Recommendations of Some Common Shrubs for Low and Medium Elevations in Arizona"
       }
     ],
     "category": "shrub",
@@ -193,16 +193,16 @@
     ],
     "sources": [
       {
-        "title": "University of Arizona Campus Arboretum: Euphorbia lomelii (lady slipper; syn. Pedilanthus macrocarpus)",
-        "url": "https://apps.cals.arizona.edu/arboretum/taxon.aspx?id=894"
+        "url": "https://apps.cals.arizona.edu/arboretum/taxon.aspx?id=894",
+        "title": "University of Arizona Campus Arboretum: Euphorbia lomelii (lady slipper; syn. Pedilanthus macrocarpus)"
       },
       {
-        "title": "Arizona State University, Chuck Martin plant files: Euphorbia lomelii (Lady's slippers)",
-        "url": "https://www.public.asu.edu/~camartin/plants/Plant%20html%20files/euphorbialomelii.html"
+        "url": "https://www.public.asu.edu/~camartin/plants/Plant%20html%20files/euphorbialomelii.html",
+        "title": "Arizona State University, Chuck Martin plant files: Euphorbia lomelii (Lady's slippers)"
       },
       {
-        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list",
+        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs"
       }
     ],
     "category": "cactus/succulent",
@@ -304,24 +304,24 @@
     ],
     "sources": [
       {
-        "title": "NC State Extension Plant Toolbox: Lantana camara",
-        "url": "https://plants.ces.ncsu.edu/plants/lantana-camara/"
+        "url": "https://plants.ces.ncsu.edu/plants/lantana-camara/",
+        "title": "NC State Extension Plant Toolbox: Lantana camara"
       },
       {
-        "title": "ASPCA Toxic and Non-toxic Plants: Lantana",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/lantana"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/lantana",
+        "title": "ASPCA Toxic and Non-toxic Plants: Lantana"
       },
       {
-        "title": "Garden.org (Cathy Cromell, quoting Ed Northam, University of Arizona): Lantana's Potential Invasiveness",
-        "url": "https://garden.org/learn/regional/view/2900/"
+        "url": "https://garden.org/learn/regional/view/2900/",
+        "title": "Garden.org (Cathy Cromell, quoting Ed Northam, University of Arizona): Lantana's Potential Invasiveness"
       },
       {
-        "title": "University of Arizona (Dr. Ursula Schuch): Blooming Season and Pruning Recommendations of Some Common Shrubs for Low and Medium Elevations in Arizona",
-        "url": "https://content.civicplus.com/api/assets/9a46b58a-7901-4f92-9909-f1ada9fcde76"
+        "url": "https://content.civicplus.com/api/assets/9a46b58a-7901-4f92-9909-f1ada9fcde76",
+        "title": "University of Arizona (Dr. Ursula Schuch): Blooming Season and Pruning Recommendations of Some Common Shrubs for Low and Medium Elevations in Arizona"
       },
       {
-        "title": "UA Cooperative Extension, SaddleBrooke Master Gardeners: Frost/Freeze",
-        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/Frost-freeze.%20prelim.%20SBMG%20docx.pdf"
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/Frost-freeze.%20prelim.%20SBMG%20docx.pdf",
+        "title": "UA Cooperative Extension, SaddleBrooke Master Gardeners: Frost/Freeze"
       }
     ],
     "category": "shrub",
@@ -461,20 +461,20 @@
     ],
     "sources": [
       {
-        "title": "NC State Extension Plant Toolbox: Caesalpinia pulcherrima",
-        "url": "https://plants.ces.ncsu.edu/plants/caesalpinia-pulcherrima/"
+        "url": "https://plants.ces.ncsu.edu/plants/caesalpinia-pulcherrima/",
+        "title": "NC State Extension Plant Toolbox: Caesalpinia pulcherrima"
       },
       {
-        "title": "ASPCA Toxic and Non-toxic Plants: Bird of Paradise (Caesalpinia gilliesii)",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/bird-paradise"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/bird-paradise",
+        "title": "ASPCA Toxic and Non-toxic Plants: Bird of Paradise (Caesalpinia gilliesii)"
       },
       {
-        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list",
+        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs"
       },
       {
-        "title": "University of Arizona (Dr. Ursula Schuch): Blooming Season and Pruning Recommendations of Some Common Shrubs for Low and Medium Elevations in Arizona",
-        "url": "https://content.civicplus.com/api/assets/9a46b58a-7901-4f92-9909-f1ada9fcde76"
+        "url": "https://content.civicplus.com/api/assets/9a46b58a-7901-4f92-9909-f1ada9fcde76",
+        "title": "University of Arizona (Dr. Ursula Schuch): Blooming Season and Pruning Recommendations of Some Common Shrubs for Low and Medium Elevations in Arizona"
       }
     ],
     "category": "shrub",
@@ -615,28 +615,28 @@
     ],
     "sources": [
       {
-        "title": "NC State Extension Plant Toolbox: Hesperaloe parviflora",
-        "url": "https://plants.ces.ncsu.edu/plants/hesperaloe-parviflora/"
+        "url": "https://plants.ces.ncsu.edu/plants/hesperaloe-parviflora/",
+        "title": "NC State Extension Plant Toolbox: Hesperaloe parviflora"
       },
       {
-        "title": "Lady Bird Johnson Wildflower Center: Hesperaloe parviflora",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=HEPA8"
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=HEPA8",
+        "title": "Lady Bird Johnson Wildflower Center: Hesperaloe parviflora"
       },
       {
-        "title": "ASPCA Toxic and Non-toxic Plants: Yucca",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/yucca"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/yucca",
+        "title": "ASPCA Toxic and Non-toxic Plants: Yucca"
       },
       {
-        "title": "Texas A&M AgriLife, Texas Superstar plant brochure (Red Yucca)",
-        "url": "https://texassuperstar.com/wp-content/uploads/2023/09/TexasSuperstar-Brochure-2023.pdf"
+        "url": "https://texassuperstar.com/wp-content/uploads/2023/09/TexasSuperstar-Brochure-2023.pdf",
+        "title": "Texas A&M AgriLife, Texas Superstar plant brochure (Red Yucca)"
       },
       {
-        "title": "UA Cooperative Extension, SaddleBrooke Master Gardeners: Frost/Freeze",
-        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/Frost-freeze.%20prelim.%20SBMG%20docx.pdf"
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/Frost-freeze.%20prelim.%20SBMG%20docx.pdf",
+        "title": "UA Cooperative Extension, SaddleBrooke Master Gardeners: Frost/Freeze"
       },
       {
-        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list",
+        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs"
       }
     ],
     "category": "cactus/succulent",
@@ -728,6 +728,22 @@
       {
         "file": "ocotillo_6_flowers.jpg",
         "caption": "Ocotillo: a flowering stem tip on a nearby ocotillo blooming in October (photo Oct 21, 2026)"
+      },
+      {
+        "file": "ocotillo_7_second-planting.jpg",
+        "caption": "Ocotillo: a second ocotillo planting about 130 m from the first pin (photo Oct 29, 2026)"
+      },
+      {
+        "file": "ocotillo_8_second-planting.jpg",
+        "caption": "Ocotillo: the second ocotillo planting up close (photo Oct 29, 2026)"
+      },
+      {
+        "file": "ocotillo_9_leafy.jpg",
+        "caption": "Ocotillo: another ocotillo, fully leafed out (photo Oct 29, 2026)"
+      },
+      {
+        "file": "ocotillo_10_yellow-leaves.jpg",
+        "caption": "Ocotillo: a nearby ocotillo with leaves turning yellow (photo Oct 29, 2026)"
       }
     ],
     "invasive_notes": "Native and non-invasive (US Forest Service FEIS). Protected by Arizona law as a salvage-restricted native plant: removing or moving one generally needs the landowner's permission and an Arizona Department of Agriculture permit (Ariz. Admin. Code R3-3-1104 and Appendix A).",
@@ -750,48 +766,70 @@
         "pathName": "East Quail Crossing Boulevard",
         "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-16); not field-checked.",
         "species_unconfirmed": false
+      },
+      {
+        "id": "ocotillo-2",
+        "lat": 31.894125,
+        "lon": -110.944715,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 2 photos taken 2026-10-29 (separate planting)",
+        "pathName": "East Longspur Plaza",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": false
+      },
+      {
+        "id": "ocotillo-3",
+        "lat": 31.893956,
+        "lon": -110.943781,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 1 photo taken 2026-10-29 (separate plant)",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": false
       }
     ],
     "sources": [
       {
-        "title": "Arizona-Sonora Desert Museum: Ocotillo Fact Sheet",
-        "url": "https://www.desertmuseum.org/kids/oz/long-fact-sheets/Ocotillo.php"
+        "url": "https://www.desertmuseum.org/kids/oz/long-fact-sheets/Ocotillo.php",
+        "title": "Arizona-Sonora Desert Museum: Ocotillo Fact Sheet"
       },
       {
-        "title": "Lady Bird Johnson Wildflower Center: Fouquieria splendens",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=fosp2"
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=fosp2",
+        "title": "Lady Bird Johnson Wildflower Center: Fouquieria splendens"
       },
       {
-        "title": "US Forest Service Fire Effects Information System: Fouquieria splendens",
-        "url": "https://research.fs.usda.gov/feis/species-reviews/fouspl"
+        "url": "https://research.fs.usda.gov/feis/species-reviews/fouspl",
+        "title": "US Forest Service Fire Effects Information System: Fouquieria splendens"
       },
       {
-        "title": "Ariz. Admin. Code tit. 3, ch. 3, art. 11, App. A: Protected Native Plants by Category",
-        "url": "https://www.law.cornell.edu/regulations/arizona/Ariz-Admin-Code-tit-3-ch-3-art-11-app-A_v3"
+        "url": "https://www.law.cornell.edu/regulations/arizona/Ariz-Admin-Code-tit-3-ch-3-art-11-app-A_v3",
+        "title": "Ariz. Admin. Code tit. 3, ch. 3, art. 11, App. A: Protected Native Plants by Category"
       },
       {
-        "title": "Ariz. Admin. Code R3-3-1104: Protected Native Plant Permits",
-        "url": "https://www.law.cornell.edu/regulations/arizona/Ariz-Admin-Code-SS-R3-3-1104"
+        "url": "https://www.law.cornell.edu/regulations/arizona/Ariz-Admin-Code-SS-R3-3-1104",
+        "title": "Ariz. Admin. Code R3-3-1104: Protected Native Plant Permits"
       },
       {
-        "title": "BRIT Native American Ethnobotany Database (Moerman): Fouquieria splendens",
-        "url": "http://naeb.brit.org/uses/search/?string=Fouquieria+splendens"
+        "url": "http://naeb.brit.org/uses/search/?string=Fouquieria+splendens",
+        "title": "BRIT Native American Ethnobotany Database (Moerman): Fouquieria splendens"
       },
       {
-        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list",
+        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs"
       },
       {
-        "title": "UA Cooperative Extension: Ocotillo",
-        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/Ocotillo.pdf"
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/Ocotillo.pdf",
+        "title": "UA Cooperative Extension: Ocotillo"
       },
       {
-        "title": "USDA Forest Service Celebrating Wildflowers: Ocotillo",
-        "url": "https://www.fs.usda.gov/wildflowers/plant-of-the-week/fouquieria_splendens.shtml"
+        "url": "https://www.fs.usda.gov/wildflowers/plant-of-the-week/fouquieria_splendens.shtml",
+        "title": "USDA Forest Service Celebrating Wildflowers: Ocotillo"
       },
       {
-        "title": "NPS Grand Canyon-Parashant National Monument: Ocotillo",
-        "url": "https://www.nps.gov/para/learn/nature/ocotillo.htm"
+        "url": "https://www.nps.gov/para/learn/nature/ocotillo.htm",
+        "title": "NPS Grand Canyon-Parashant National Monument: Ocotillo"
       }
     ],
     "category": "shrub",
@@ -906,40 +944,40 @@
     ],
     "sources": [
       {
-        "title": "SEINet Arizona-New Mexico Chapter: Datura discolor",
-        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=3869"
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=3869",
+        "title": "SEINet Arizona-New Mexico Chapter: Datura discolor"
       },
       {
-        "title": "Flora of North America: Datura discolor",
-        "url": "http://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=250131442"
+        "url": "http://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=250131442",
+        "title": "Flora of North America: Datura discolor"
       },
       {
-        "title": "University of Arizona Cooperative Extension, Yavapai County Native and Naturalized Plants: Datura discolor",
-        "url": "https://yavapaiplants.extension.arizona.edu/datura-discolor"
+        "url": "https://yavapaiplants.extension.arizona.edu/datura-discolor",
+        "title": "University of Arizona Cooperative Extension, Yavapai County Native and Naturalized Plants: Datura discolor"
       },
       {
-        "title": "Jepson eFlora (UC Berkeley): Datura discolor",
-        "url": "https://ucjeps.berkeley.edu/eflora/eflora_display.php?name=Datura+discolor"
+        "url": "https://ucjeps.berkeley.edu/eflora/eflora_display.php?name=Datura+discolor",
+        "title": "Jepson eFlora (UC Berkeley): Datura discolor"
       },
       {
-        "title": "USDA PLANTS Database: Datura discolor (DADI2)",
-        "url": "https://plants.usda.gov/home/plantProfile?symbol=DADI2"
+        "url": "https://plants.usda.gov/home/plantProfile?symbol=DADI2",
+        "title": "USDA PLANTS Database: Datura discolor (DADI2)"
       },
       {
-        "title": "BRIT Native American Ethnobotany Database (Moerman): Datura discolor",
-        "url": "http://naeb.brit.org/uses/search/?string=Datura+discolor"
+        "url": "http://naeb.brit.org/uses/search/?string=Datura+discolor",
+        "title": "BRIT Native American Ethnobotany Database (Moerman): Datura discolor"
       },
       {
-        "title": "US Forest Service, Celebrating Wildflowers: The Powerful Solanaceae: Datura",
-        "url": "https://www.fs.usda.gov/wildflowers/ethnobotany/Mind_and_Spirit/datura.shtml"
+        "url": "https://www.fs.usda.gov/wildflowers/ethnobotany/Mind_and_Spirit/datura.shtml",
+        "title": "US Forest Service, Celebrating Wildflowers: The Powerful Solanaceae: Datura"
       },
       {
-        "title": "Arizona-Sonora Desert Museum, A Natural History of the Sonoran Desert: Solanaceae",
-        "url": "https://www.desertmuseum.org/books/nhsd_solanaceae.php"
+        "url": "https://www.desertmuseum.org/books/nhsd_solanaceae.php",
+        "title": "Arizona-Sonora Desert Museum, A Natural History of the Sonoran Desert: Solanaceae"
       },
       {
-        "title": "Pet Poison Helpline: Jimson Weed (Datura stramonium)",
-        "url": "https://www.petpoisonhelpline.com/poison/jimson-weed/"
+        "url": "https://www.petpoisonhelpline.com/poison/jimson-weed/",
+        "title": "Pet Poison Helpline: Jimson Weed (Datura stramonium)"
       }
     ],
     "category": "wildflower",
@@ -1035,6 +1073,14 @@
       {
         "file": "texas-sage_4_stems.jpg",
         "caption": "Texas Sage: the woody stems inside"
+      },
+      {
+        "file": "texas-sage_5_second-planting.jpg",
+        "caption": "Texas Sage: a separate planting near North Wigeon Lane; its very white, woolly leaves may mean a different Leucophyllum such as L. candidum (photo Oct 29, 2026)"
+      },
+      {
+        "file": "texas-sage_6_woolly-leaves.jpg",
+        "caption": "Texas Sage: woolly silver leaves and spent flowers on the second planting (photo Oct 29, 2026)"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -1057,20 +1103,31 @@
         "pathName": "East Quail Crossing Boulevard",
         "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-19); not field-checked.",
         "species_unconfirmed": true
+      },
+      {
+        "id": "texas-sage-2",
+        "lat": 31.891947,
+        "lon": -110.956653,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 2 photos taken 2026-10-29 (separate planting)",
+        "pathName": "North Wigeon Lane",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-30); not field-checked.",
+        "species_unconfirmed": true
       }
     ],
     "sources": [
       {
-        "title": "Lady Bird Johnson Wildflower Center: Leucophyllum frutescens",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=LEFR3"
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=LEFR3",
+        "title": "Lady Bird Johnson Wildflower Center: Leucophyllum frutescens"
       },
       {
-        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs",
-        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list"
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/dogs-plant-list",
+        "title": "ASPCA Toxic and Non-Toxic Plant List: Dogs"
       },
       {
-        "title": "ASPCA: Texas Sage (Salvia coccinea)",
-        "url": "https://www.aspca.org/pet-care/aspca-poison-control/toxic-and-non-toxic-plants/texas-sage"
+        "url": "https://www.aspca.org/pet-care/aspca-poison-control/toxic-and-non-toxic-plants/texas-sage",
+        "title": "ASPCA: Texas Sage (Salvia coccinea)"
       }
     ],
     "category": "shrub",
@@ -1195,60 +1252,60 @@
     ],
     "sources": [
       {
-        "title": "Lady Bird Johnson Wildflower Center: Parkinsonia microphylla",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=PAMI5"
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=PAMI5",
+        "title": "Lady Bird Johnson Wildflower Center: Parkinsonia microphylla"
       },
       {
-        "title": "Arizona-Sonora Desert Museum: 'Desert Museum' Palo Verde plant care sheet",
-        "url": "https://www.desertmuseum.org/visit/sheets/ParX.pdf"
+        "url": "https://www.desertmuseum.org/visit/sheets/ParX.pdf",
+        "title": "Arizona-Sonora Desert Museum: 'Desert Museum' Palo Verde plant care sheet"
       },
       {
-        "title": "Arizona-Sonora Desert Museum: Foothills Palo Verde fact sheet",
-        "url": "https://www.desertmuseum.org/kids/oz/long-fact-sheets/Foothills%20Palo%20Verde.php"
+        "url": "https://www.desertmuseum.org/kids/oz/long-fact-sheets/Foothills%20Palo%20Verde.php",
+        "title": "Arizona-Sonora Desert Museum: Foothills Palo Verde fact sheet"
       },
       {
-        "title": "Schuch & Kelly, Palo Verde Trees for the Urban Landscape (UA / Boyce Thompson Desert Legume Program, Aridus 20-1, 2008)",
-        "url": "https://cales.arizona.edu/desertlegumeprogram/sites/cals.arizona.edu.desertlegumeprogram/files/aridus20-1.pdf"
+        "url": "https://cales.arizona.edu/desertlegumeprogram/sites/cals.arizona.edu.desertlegumeprogram/files/aridus20-1.pdf",
+        "title": "Schuch & Kelly, Palo Verde Trees for the Urban Landscape (UA / Boyce Thompson Desert Legume Program, Aridus 20-1, 2008)"
       },
       {
-        "title": "Dimmitt, The Hybrid Palo Verde 'Desert Museum' (Desert Plants, 1987)",
-        "url": "https://repository.arizona.edu/handle/10150/554229"
+        "url": "https://repository.arizona.edu/handle/10150/554229",
+        "title": "Dimmitt, The Hybrid Palo Verde 'Desert Museum' (Desert Plants, 1987)"
       },
       {
-        "title": "State Symbols USA: Arizona State Tree",
-        "url": "https://statesymbolsusa.org/symbol-official-item/arizona/state-tree/palo-verde"
+        "url": "https://statesymbolsusa.org/symbol-official-item/arizona/state-tree/palo-verde",
+        "title": "State Symbols USA: Arizona State Tree"
       },
       {
-        "title": "Flora of North America (via nwwildflowers.com): Parkinsonia florida vs. P. microphylla",
-        "url": "https://nwwildflowers.com/compare/?t=Parkinsonia+florida%2C+Parkinsonia+microphylla"
+        "url": "https://nwwildflowers.com/compare/?t=Parkinsonia+florida%2C+Parkinsonia+microphylla",
+        "title": "Flora of North America (via nwwildflowers.com): Parkinsonia florida vs. P. microphylla"
       },
       {
-        "title": "National Park Service, Saguaro NP: Trees and Shrubs (palo verdes)",
-        "url": "https://www.nps.gov/sagu/learn/nature/treesandshrubs.htm"
+        "url": "https://www.nps.gov/sagu/learn/nature/treesandshrubs.htm",
+        "title": "National Park Service, Saguaro NP: Trees and Shrubs (palo verdes)"
       },
       {
-        "title": "UA Campus Arboretum: Parkinsonia microphylla",
-        "url": "https://arboretum.arizona.edu/dunbar-spring-neighborhood-parkinsonia-microphylla"
+        "url": "https://arboretum.arizona.edu/dunbar-spring-neighborhood-parkinsonia-microphylla",
+        "title": "UA Campus Arboretum: Parkinsonia microphylla"
       },
       {
-        "title": "UA Yavapai County plant ID: Parkinsonia microphylla",
-        "url": "https://cales.arizona.edu/yavapaiplants/SpeciesDetail.php?genus=Parkinsonia&species=microphylla"
+        "url": "https://cales.arizona.edu/yavapaiplants/SpeciesDetail.php?genus=Parkinsonia&species=microphylla",
+        "title": "UA Yavapai County plant ID: Parkinsonia microphylla"
       },
       {
-        "title": "Arizona Native Plant Society: Arizona State Tree",
-        "url": "https://aznps.com/arizona-state-tree/"
+        "url": "https://aznps.com/arizona-state-tree/",
+        "title": "Arizona Native Plant Society: Arizona State Tree"
       },
       {
-        "title": "UA Cooperative Extension: Mesquite and Palo Verde Trees for the Urban Landscape",
-        "url": "https://extension.arizona.edu/publication/mesquite-and-palo-verde-trees-urban-landscape"
+        "url": "https://extension.arizona.edu/publication/mesquite-and-palo-verde-trees-urban-landscape",
+        "title": "UA Cooperative Extension: Mesquite and Palo Verde Trees for the Urban Landscape"
       },
       {
-        "title": "UA Cooperative Extension (Master Gardener newsletter, July 2019): Palo Verde Root Borers",
-        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/july-2019.pdf"
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/attachment/july-2019.pdf",
+        "title": "UA Cooperative Extension (Master Gardener newsletter, July 2019): Palo Verde Root Borers"
       },
       {
-        "title": "UA Cooperative Extension: Drought and Extreme Heat: Plant Responses and Landscape Maintenance Practices",
-        "url": "https://extension.arizona.edu/publication/drought-and-extreme-heat-plant-responses-and-landscape-maintenance-practices"
+        "url": "https://extension.arizona.edu/publication/drought-and-extreme-heat-plant-responses-and-landscape-maintenance-practices",
+        "title": "UA Cooperative Extension: Drought and Extreme Heat: Plant Responses and Landscape Maintenance Practices"
       }
     ],
     "category": "tree",
@@ -1364,32 +1421,32 @@
     ],
     "sources": [
       {
-        "title": "Lady Bird Johnson Wildflower Center: Prosopis velutina",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=PRVE"
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=PRVE",
+        "title": "Lady Bird Johnson Wildflower Center: Prosopis velutina"
       },
       {
-        "title": "Arizona-Sonora Desert Museum: Velvet Mesquite plant care sheet",
-        "url": "https://www.desertmuseum.org/visit/sheets/Provel.pdf"
+        "url": "https://www.desertmuseum.org/visit/sheets/Provel.pdf",
+        "title": "Arizona-Sonora Desert Museum: Velvet Mesquite plant care sheet"
       },
       {
-        "title": "Arizona-Sonora Desert Museum: Ethnobotany of the Sonoran Desert",
-        "url": "https://www.desertmuseum.org/fileexchange/fileexchange/ethnobotany.pdf"
+        "url": "https://www.desertmuseum.org/fileexchange/fileexchange/ethnobotany.pdf",
+        "title": "Arizona-Sonora Desert Museum: Ethnobotany of the Sonoran Desert"
       },
       {
-        "title": "UA Cooperative Extension AZ1644: Mesquite (cooking with mesquite)",
-        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/pubs/az1644-2014.pdf"
+        "url": "https://extension.arizona.edu/sites/extension.arizona.edu/files/pubs/az1644-2014.pdf",
+        "title": "UA Cooperative Extension AZ1644: Mesquite (cooking with mesquite)"
       },
       {
-        "title": "UA Campus Arboretum: Velvet Mesquite",
-        "url": "https://arboretum.arizona.edu/sonoran-native-virtual-tour-velvet-mesquite"
+        "url": "https://arboretum.arizona.edu/sonoran-native-virtual-tour-velvet-mesquite",
+        "title": "UA Campus Arboretum: Velvet Mesquite"
       },
       {
-        "title": "O'odham Action News: Mesquite Usage by the O'odham and Piipaash",
-        "url": "https://oan.srpmic-nsn.gov/mesquite-usage-by-the-oodham-and-piipaash/"
+        "url": "https://oan.srpmic-nsn.gov/mesquite-usage-by-the-oodham-and-piipaash/",
+        "title": "O'odham Action News: Mesquite Usage by the O'odham and Piipaash"
       },
       {
-        "title": "Wildflower Center Mr. Smarty Plants: Are Chilean mesquite pods poisonous to dogs?",
-        "url": "https://www.wildflower.org/expert/show.php?id=5920"
+        "url": "https://www.wildflower.org/expert/show.php?id=5920",
+        "title": "Wildflower Center Mr. Smarty Plants: Are Chilean mesquite pods poisonous to dogs?"
       }
     ],
     "category": "tree",
@@ -1508,32 +1565,32 @@
     ],
     "sources": [
       {
-        "title": "Lady Bird Johnson Wildflower Center: Larrea tridentata",
-        "url": "https://www.wildflower.org/plants/result.php?id_plant=LATR2"
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=LATR2",
+        "title": "Lady Bird Johnson Wildflower Center: Larrea tridentata"
       },
       {
-        "title": "Arizona-Sonora Desert Museum: Ethnobotany of the Sonoran Desert",
-        "url": "https://www.desertmuseum.org/fileexchange/fileexchange/ethnobotany.pdf"
+        "url": "https://www.desertmuseum.org/fileexchange/fileexchange/ethnobotany.pdf",
+        "title": "Arizona-Sonora Desert Museum: Ethnobotany of the Sonoran Desert"
       },
       {
-        "title": "National Park Service, Joshua Tree NP: Creosote Bush",
-        "url": "https://nps.gov/jotr/learn/nature/creosote.htm"
+        "url": "https://nps.gov/jotr/learn/nature/creosote.htm",
+        "title": "National Park Service, Joshua Tree NP: Creosote Bush"
       },
       {
-        "title": "ASPCA Toxic and Non-toxic Plants: Chaparral",
-        "url": "https://www.aspca.org/pet-care/aspca-poison-control/toxic-and-non-toxic-plants/chaparral"
+        "url": "https://www.aspca.org/pet-care/aspca-poison-control/toxic-and-non-toxic-plants/chaparral",
+        "title": "ASPCA Toxic and Non-toxic Plants: Chaparral"
       },
       {
-        "title": "NIH LiverTox: Chaparral",
-        "url": "https://www.ncbi.nlm.nih.gov/books/NBK548355/"
+        "url": "https://www.ncbi.nlm.nih.gov/books/NBK548355/",
+        "title": "NIH LiverTox: Chaparral"
       },
       {
-        "title": "CDC MMWR: Chaparral-Induced Toxic Hepatitis, California and Texas, 1992",
-        "url": "https://www.cdc.gov/mmwr/preview/mmwrhtml/00017883.htm"
+        "url": "https://www.cdc.gov/mmwr/preview/mmwrhtml/00017883.htm",
+        "title": "CDC MMWR: Chaparral-Induced Toxic Hepatitis, California and Texas, 1992"
       },
       {
-        "title": "O'odham Action News: O'odham Reconnecting With Desert Plants: Creosote",
-        "url": "https://oan.srpmic-nsn.gov/oodham-reconnecting-with-desert-plants-creosote/"
+        "url": "https://oan.srpmic-nsn.gov/oodham-reconnecting-with-desert-plants-creosote/",
+        "title": "O'odham Action News: O'odham Reconnecting With Desert Plants: Creosote"
       }
     ],
     "category": "shrub",
@@ -1567,6 +1624,1754 @@
           10
         ],
         "prompt": "Find the fuzzy white seed balls tucked among the leaves."
+      }
+    ]
+  },
+  {
+    "id": "beaked-yucca",
+    "common_name": "Beaked Yucca",
+    "other_names": [
+      "Big Bend Yucca",
+      "Blue Beaked Yucca"
+    ],
+    "scientific_name": "Yucca rostrata",
+    "family": "Asparagaceae (asparagus family)",
+    "native_status": "Planted. Native to southwest Texas and nearby northern Mexico (NC State Extension).",
+    "id_confidence": "medium",
+    "id_notes": "A trunk topped by a round pom-pom of narrow blue-green leaves. Desert spoon (Dasylirion) is the main look-alike, but its leaves have hooked teeth on the edges. A flower stalk with white flowers would confirm it. A second plant was photographed about 210 m away.",
+    "bloom_season": "Late spring: a stalk of waxy white flowers above the leaves (NC State Extension).",
+    "wildlife_value": "Yucca moths pollinate the flowers and their larvae eat some seeds. Hummingbirds visit (NC State Extension).",
+    "care_notes": "Full sun and very well-drained soil. Slow growing and very drought tolerant; cold hardy (NC State Extension). Don't overwater.",
+    "safety_notes": "Leaf tips are sharp, though softer than many yuccas (NC State Extension).",
+    "fun_facts": [
+      "'Rostrata' means 'beaked,' for the pointed tip on the fruit (NC State Extension).",
+      "A big plant can carry more than 100 leaves in its crown (NC State Extension)."
+    ],
+    "daily_facts": [
+      "Beaked yucca is named for the little 'beak' on the tip of its fruit.",
+      "Yuccas and yucca moths need each other: the moth pollinates the flower, and its young eat a few seeds."
+    ],
+    "description": "A slow-growing, tree-like yucca with a shaggy trunk and a perfect ball of narrow, silvery blue-green leaves. White flowers rise above it in late spring.",
+    "photos": [
+      {
+        "file": "beaked-yucca_1_habit.jpg",
+        "caption": "Beaked Yucca: the whole plant"
+      },
+      {
+        "file": "beaked-yucca_2_leaves.jpg",
+        "caption": "Beaked Yucca: the narrow blue-green leaves"
+      },
+      {
+        "file": "beaked-yucca_3_trunk.jpg",
+        "caption": "Beaked Yucca: the trunk"
+      },
+      {
+        "file": "beaked-yucca_4_second-plant.jpg",
+        "caption": "Beaked Yucca: a second beaked yucca about 210 m away (photo Oct 29, 2026)"
+      }
+    ],
+    "invasive_notes": "Not known to be invasive here.",
+    "edibility_people": "No reliable source found for this species. We don't recommend eating it.",
+    "toxicity_people": "No species-specific source found.",
+    "toxicity_dogs": "ASPCA lists yucca as toxic to dogs and cats: it contains saponins that can cause vomiting and diarrhea. Call your vet or ASPCA Animal Poison Control at (888) 426-4435.",
+    "seasonal_calendar": "Late spring: white flower stalk on mature plants. All year: evergreen blue-green leaves; old leaves fold down to cover the trunk (NC State Extension).",
+    "life_cycle": "Long-lived and slow growing. The trunk forms over many years, covered with old dead leaves (NC State Extension).",
+    "uses_human": "A popular landscape accent plant (NC State Extension).",
+    "uses_wildlife": "Yucca moths and hummingbirds (NC State Extension).",
+    "history": "No reliable source found beyond its Texas and Mexico origin.",
+    "locations": [
+      {
+        "id": "beaked-yucca-1",
+        "lat": 31.894923,
+        "lon": -110.946265,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      },
+      {
+        "id": "beaked-yucca-2",
+        "lat": 31.894047,
+        "lon": -110.94425,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 1 photo taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/yucca-rostrata/",
+        "title": "NC State Extension Gardener Plant Toolbox: Yucca rostrata"
+      },
+      {
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=Yucca+rostrata",
+        "title": "SEINet Arizona-New Mexico Chapter: Yucca rostrata"
+      },
+      {
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/yucca",
+        "title": "ASPCA Animal Poison Control: Yucca"
+      }
+    ],
+    "category": "shrub",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted Texas yucca with a shaggy trunk and a ball of silvery blue-green leaves.",
+    "caution": "Pointed leaf tips. ASPCA lists yucca as toxic to dogs.",
+    "look_closer": [
+      {
+        "months": [
+          4,
+          5,
+          6
+        ],
+        "prompt": "Is a flower stalk rising from the top? Look for white, bell-shaped flowers."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Watch the thin leaves move in a breeze."
+      }
+    ]
+  },
+  {
+    "id": "bottlebrush",
+    "common_name": "Bottlebrush",
+    "other_names": [
+      "Dwarf Bottlebrush"
+    ],
+    "scientific_name": "Callistemon sp. (likely C. viminalis 'Little John')",
+    "family": "Myrtaceae (myrtle family)",
+    "native_status": "Planted. Bottlebrushes are native to Australia (NC State Extension).",
+    "id_confidence": "medium",
+    "id_notes": "Compact shrub with narrow, leathery, blue-green leaves. Without flowers the cultivar can't be confirmed; red bottle-brush flower spikes in spring would confirm the genus. Bottlebrush is now often placed in the genus Melaleuca (NC State Extension).",
+    "bloom_season": "Spring into summer: bright red, brush-like flower spikes (NC State Extension).",
+    "wildlife_value": "Flowers provide nectar (NC State Extension).",
+    "care_notes": "Full sun, well-drained soil. Needs regular water but mature plants survive drought. Not fully frost hardy (NC State Extension).",
+    "safety_notes": "No known hazards.",
+    "fun_facts": [
+      "Its flower spikes look just like a brush for cleaning bottles.",
+      "The branch keeps growing past the flowers after they bloom (NC State Extension)."
+    ],
+    "daily_facts": [
+      "Bottlebrush flowers are mostly long red stamens, which is what makes them look like a brush.",
+      "Bottlebrush is from Australia and is safe for dogs and cats, according to the ASPCA."
+    ],
+    "description": "A compact evergreen shrub from Australia with narrow leaves and, in spring, bright red flower spikes shaped like bottle brushes.",
+    "photos": [
+      {
+        "file": "bottlebrush_3_whole-plant.jpg",
+        "caption": "Bottlebrush: the whole plant, low and spreading over the gravel"
+      },
+      {
+        "file": "bottlebrush_1_habit.jpg",
+        "caption": "Bottlebrush: the whole plant"
+      },
+      {
+        "file": "bottlebrush_2_leaves.jpg",
+        "caption": "Bottlebrush: the narrow leaves"
+      }
+    ],
+    "invasive_notes": "Not known to be invasive here.",
+    "edibility_people": "No reliable source found. We don't recommend eating it.",
+    "toxicity_people": "No reliable source found.",
+    "toxicity_dogs": "Non-toxic to dogs, cats and horses (ASPCA).",
+    "seasonal_calendar": "Spring to summer: red flower spikes at the branch tips. All year: evergreen (NC State Extension).",
+    "life_cycle": "A long-lived evergreen shrub; the full-size species grows to 30 feet, dwarf forms stay small (NC State Extension).",
+    "uses_human": "Ornamental shrub, screen or street tree (NC State Extension).",
+    "uses_wildlife": "Nectar for pollinators (NC State Extension).",
+    "history": "One of the most commonly grown bottlebrushes in Australian gardens (NC State Extension).",
+    "locations": [
+      {
+        "id": "bottlebrush-1",
+        "lat": 31.892832,
+        "lon": -110.941929,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 2 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/callistemon-viminalis/",
+        "title": "NC State Extension Gardener Plant Toolbox: Melaleuca (Callistemon) viminalis"
+      },
+      {
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/bottlebrush",
+        "title": "ASPCA Animal Poison Control: Bottlebrush"
+      }
+    ],
+    "category": "shrub",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted Australian shrub with bright red, brush-shaped spring flowers.",
+    "caution": "No known hazards; non-toxic to pets (ASPCA).",
+    "look_closer": [
+      {
+        "months": [
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "prompt": "Look for the red 'brushes' and any hummingbirds or bees visiting."
+      }
+    ]
+  },
+  {
+    "id": "chain-fruit-cholla",
+    "common_name": "Chain-fruit Cholla",
+    "other_names": [
+      "Jumping Cholla",
+      "Hanging Chain Cholla"
+    ],
+    "scientific_name": "Cylindropuntia fulgida",
+    "family": "Cactaceae (cactus family)",
+    "native_status": "Native to the Sonoran Desert of Arizona and northwestern Mexico (SEINet; NPS).",
+    "id_confidence": "medium",
+    "id_notes": "Densely spiny, tree-like cholla with short chains of fruit hanging from the branches. Teddybear cholla looks similar but rarely has hanging fruit chains. Pink-magenta flowers in early summer would help confirm it (SEINet).",
+    "bloom_season": "May and June. Pink to magenta flowers, often growing from last year's fruits (Desert Museum; SEINet).",
+    "wildlife_value": "A favorite nest site for cactus wrens; the spiny branches protect the nest (NPS Organ Pipe).",
+    "care_notes": "No care needed in the desert. Full sun, very little water.",
+    "safety_notes": "DANGER: Joints break off at a light touch and cling to skin, clothes and paws; that is why it is called 'jumping' cholla (NPS). Keep pets on a short leash nearby. Use a comb or tongs, not fingers, to remove a joint.",
+    "fun_facts": [
+      "New flowers grow from old fruits, so the fruit builds up into long hanging chains (Desert Museum).",
+      "Its fruit is usually sterile; it spreads mostly by dropped joints that take root (NPS)."
+    ],
+    "daily_facts": [
+      "Chain-fruit cholla fruits keep flowering year after year, building long chains that hang from the branches.",
+      "'Jumping' cholla doesn't really jump. Its joints break off so easily they seem to leap onto you.",
+      "Cactus wrens love to build their nests deep in chain-fruit cholla, where the spines keep snakes away."
+    ],
+    "description": "A shaggy, tree-like native cholla covered in shiny spines, with chains of green fruit hanging from its arms. Pink flowers appear in early summer.",
+    "photos": [
+      {
+        "file": "chain-fruit-cholla_1_habit.jpg",
+        "caption": "Chain-fruit Cholla: the whole plant"
+      },
+      {
+        "file": "chain-fruit-cholla_2_fruit.jpg",
+        "caption": "Chain-fruit Cholla: short chains of fruit"
+      },
+      {
+        "file": "chain-fruit-cholla_3_spines.jpg",
+        "caption": "Chain-fruit Cholla: the dense spines"
+      },
+      {
+        "file": "chain-fruit-cholla_4_detail.jpg",
+        "caption": "Chain-fruit Cholla: a branch tip"
+      }
+    ],
+    "invasive_notes": "Native.",
+    "edibility_people": "No reliable source found. We don't recommend eating it.",
+    "toxicity_people": "Not known to be poisonous. The danger is the spines, which are hard to remove.",
+    "toxicity_dogs": "Not listed as poisonous by ASPCA, and we found no reliable source saying it is. The real danger to dogs is the spines; pull them out carefully or see your vet. Dogs often get joints stuck in paws and mouths.",
+    "seasonal_calendar": "May to June: pink flowers. Summer onward: fruits stay on and add new links to the chains (Desert Museum). All year: spiny, green-gray stems.",
+    "life_cycle": "A tree-like cactus up to about 12 feet tall (Desert Museum). Seldom makes good seed; fallen joints and fruits root to form new plants nearby (NPS; Desert Museum).",
+    "uses_human": "Desert landscaping. No traditional uses found in reliable sources.",
+    "uses_wildlife": "Cactus wrens nest in it (NPS Organ Pipe).",
+    "history": "It is named 'fulgida,' meaning shining, for its glossy spines.",
+    "locations": [
+      {
+        "id": "chain-fruit-cholla-1",
+        "lat": 31.894573,
+        "lon": -110.945112,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 4 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=Cylindropuntia+fulgida",
+        "title": "SEINet Arizona-New Mexico Chapter: Cylindropuntia fulgida"
+      },
+      {
+        "url": "https://www.nps.gov/orpi/learn/nature/cacti.htm",
+        "title": "National Park Service, Organ Pipe Cactus NM: Cacti"
+      },
+      {
+        "url": "https://www.nps.gov/orpi/learn/nature/birds.htm",
+        "title": "National Park Service, Organ Pipe Cactus NM: Birds"
+      },
+      {
+        "url": "https://www.desertmuseum.org/programs/ifnm_cactusgallery.php",
+        "title": "Arizona-Sonora Desert Museum: Ironwood Forest cactus gallery"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A shaggy native cholla with hanging chains of fruit and spiny joints that cling at a touch.",
+    "caution": "Joints cling at the lightest touch. Keep people and pets well back.",
+    "look_closer": [
+      {
+        "months": [
+          5,
+          6
+        ],
+        "prompt": "Look for pink flowers sprouting from the hanging fruit."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Follow one fruit chain. How many links can you count?"
+      },
+      {
+        "months": [
+          3,
+          4,
+          5,
+          6
+        ],
+        "prompt": "Look for a cactus wren's football-shaped nest tucked among the branches."
+      }
+    ]
+  },
+  {
+    "id": "elephant-bush",
+    "common_name": "Elephant Bush",
+    "other_names": [
+      "Spekboom",
+      "Elephant Food",
+      "Dwarf Jade",
+      "Porkbush"
+    ],
+    "scientific_name": "Portulacaria afra",
+    "family": "Didiereaceae",
+    "native_status": "Planted (in a pot). Native to South Africa and nearby southern Africa (UW Extension).",
+    "id_confidence": "high",
+    "id_notes": "Small, round, fleshy leaves in opposite pairs on reddish-brown stems. The leaves here look yellow-green, which may be a variegated or sun-stressed form. Not related to the true jade plant, which looks similar.",
+    "bloom_season": "Tiny pink flowers in late spring or early summer, but flowers are rare in cultivation (UW Extension).",
+    "wildlife_value": "In Africa, elephants, goats and tortoises eat it (UW Extension). No source found for local wildlife use.",
+    "care_notes": "Bright light and very well-drained soil. Drought tolerant; overwatering causes root rot. Not frost tolerant (UW Extension; Port St. Lucie Botanical Gardens). Leaves can sunburn if moved suddenly into full sun.",
+    "safety_notes": "No known hazards. Don't confuse it with jade plant (Crassula ovata), which is toxic to pets (Port St. Lucie Botanical Gardens).",
+    "fun_facts": [
+      "Elephants strip its branches, and the broken twigs root to grow new thickets (UW Extension).",
+      "In South Africa the sour leaves are added to salads and soups (UW Extension)."
+    ],
+    "daily_facts": [
+      "Elephant bush is a favorite food of elephants and tortoises in South Africa.",
+      "The leaves of elephant bush are edible and taste a bit sour."
+    ],
+    "description": "A succulent shrub from South Africa with small, round, fleshy leaves on reddish stems, here grown in a planter.",
+    "photos": [
+      {
+        "file": "elephant-bush_1_habit.jpg",
+        "caption": "Elephant Bush: the plant in its planter"
+      },
+      {
+        "file": "elephant-bush_2_stems.jpg",
+        "caption": "Elephant Bush: leaves and reddish stems"
+      },
+      {
+        "file": "elephant-bush_3_leaves.jpg",
+        "caption": "Elephant Bush: the round fleshy leaves up close"
+      }
+    ],
+    "invasive_notes": "Not known to be invasive here.",
+    "edibility_people": "The leaves are edible and are eaten in southern Africa in salads and soups (UW Extension).",
+    "toxicity_people": "Not known to be poisonous.",
+    "toxicity_dogs": "Not on ASPCA's toxic list, and we found no reliable source saying it is toxic. Don't confuse it with jade plant, which is toxic to pets. Any plant can upset a dog's stomach.",
+    "seasonal_calendar": "All year: evergreen. Late spring to early summer: rare tiny pink flowers (UW Extension). Winter: protect from frost.",
+    "life_cycle": "A long-lived succulent shrub, up to 8 to 12 feet where planted in the ground (Port St. Lucie Botanical Gardens). Easily grown from cuttings.",
+    "uses_human": "Food in southern Africa, traditional medicine for minor ailments, bonsai and container plant (UW Extension). Used in South Africa to restore overgrazed land (Port St. Lucie Botanical Gardens).",
+    "uses_wildlife": "Browse for elephants, goats and tortoises in Africa (UW Extension).",
+    "history": "Called spekboom in Afrikaans. It forms large thickets in South Africa (UW Extension).",
+    "locations": [
+      {
+        "id": "elephant-bush-1",
+        "lat": 31.89184,
+        "lon": -110.956195,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-29",
+        "pathName": "North Ruff Court",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-30); not field-checked.",
+        "species_unconfirmed": false
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://hort.extension.wisc.edu/articles/elephant-bush-portulacaria-afra/",
+        "title": "University of Wisconsin-Madison Extension: Elephant Bush, Portulacaria afra"
+      },
+      {
+        "url": "https://www.pslbg.org/elephant-bush/",
+        "title": "Port St. Lucie Botanical Gardens: Elephant Bush"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A potted South African succulent with small round leaves on reddish stems.",
+    "caution": "No known hazards. Not the same as toxic jade plant.",
+    "look_closer": [
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Look at the stems. Are they reddish-brown? Count the leaves in each pair."
+      }
+    ]
+  },
+  {
+    "id": "engelmann-prickly-pear",
+    "common_name": "Engelmann's Prickly Pear",
+    "other_names": [
+      "Cactus Apple",
+      "Nopal",
+      "Tuna"
+    ],
+    "scientific_name": "Opuntia engelmannii",
+    "family": "Cactaceae (cactus family)",
+    "native_status": "Native across southern and central Arizona (UA Extension; SEINet).",
+    "id_confidence": "medium",
+    "id_notes": "Large, flat, round to oval blue-green pads with widely spaced pale spines. Other native prickly pears look similar; yellow (never two-toned) flowers and deep red-purple fruit would confirm it (UA Extension).",
+    "bloom_season": "April to June. Yellow to orange flowers on the pad edges (UA Campus Arboretum; UA Extension).",
+    "wildlife_value": "Flowers are of special value to native bees (Wildflower Center / Xerces Society). Fruit and pads feed many birds and mammals; desert tortoises eat it too (UA Campus Arboretum).",
+    "care_notes": "Full sun, little water. Very drought tolerant.",
+    "safety_notes": "Spines AND glochids: tiny hair-like barbs in patches that stick in skin. Use tongs and gloves (UA Extension).",
+    "fun_facts": [
+      "The pads are actually flattened stems (UA Extension).",
+      "Its fruit is a good source of vitamins A and C, magnesium and fiber (UA Campus Arboretum)."
+    ],
+    "daily_facts": [
+      "Prickly pear pads are really flattened stems, and young ones can be cooked like green beans.",
+      "The O'odham name for prickly pear fruit is l:ibhai. In Spanish it is called a tuna.",
+      "Prickly pear has tiny hair-like spines called glochids. They're hard to see but easy to feel!"
+    ],
+    "description": "A big, spreading native cactus of flat blue-green pads. Yellow spring flowers turn into deep red-purple fruit by late summer.",
+    "photos": [
+      {
+        "file": "engelmann-prickly-pear_1_habit.jpg",
+        "caption": "Engelmann's Prickly Pear: the whole plant"
+      },
+      {
+        "file": "engelmann-prickly-pear_2_pads.jpg",
+        "caption": "Engelmann's Prickly Pear: the pads and spines"
+      }
+    ],
+    "invasive_notes": "Native.",
+    "edibility_people": "Yes, with care. Young pads (nopales) and ripe fruit (tunas) are edible once all spines and glochids are removed (UA Extension; UA Campus Arboretum). Harvest young pads in spring and fruit from late July to October. Native species have more oxalic acid than cultivated ones, so prepare carefully (UA Extension).",
+    "toxicity_people": "Not poisonous. Glochids can irritate skin.",
+    "toxicity_dogs": "Not listed as poisonous by ASPCA, and we found no reliable source saying it is. The real danger to dogs is the spines; pull them out carefully or see your vet.",
+    "seasonal_calendar": "April to May: new pads (best for eating). April to June: yellow flowers. Late July to October: red-purple fruit ripens (UA Campus Arboretum). All year: evergreen pads.",
+    "life_cycle": "A long-lived, spreading cactus, 4 to 6 feet tall and up to 15 feet across (UA Extension, Yavapai plants). New plants also grow from fallen pads.",
+    "uses_human": "Food for Native peoples of the desert for centuries. The Tohono O'odham and Cahuilla use both pads and fruit (UA Extension). Today fruit is made into juice, syrup and salsa, and pads into nopalitos (UA Campus Arboretum).",
+    "uses_wildlife": "Native bees at the flowers; birds and mammals at the fruit; desert tortoises eat it (Wildflower Center; UA Campus Arboretum).",
+    "history": "Named for botanist George Engelmann. Arizona's Sonoran Desert has about 18 kinds of wild prickly pear (UA Extension).",
+    "locations": [
+      {
+        "id": "engelmann-prickly-pear-1",
+        "lat": 31.893849,
+        "lon": -110.943432,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 2 photos taken 2026-10-29",
+        "pathName": "East Orchid Lane",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://extension.arizona.edu/publication/prickly-pear-cactus-food-desert",
+        "title": "UA Cooperative Extension: Prickly Pear Cactus, Food of the Desert"
+      },
+      {
+        "url": "https://www.arboretum.arizona.edu/dunbar-spring-neighborhood-opuntia-engelmannii",
+        "title": "University of Arizona Campus Arboretum: Opuntia engelmannii"
+      },
+      {
+        "url": "https://yavapaiplants.extension.arizona.edu/SpeciesDetailCactus.php?genus=Opuntia&species=engelmannii",
+        "title": "UA Extension, Yavapai County Native & Naturalized Plants: Opuntia engelmannii"
+      },
+      {
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=OPEN3",
+        "title": "Lady Bird Johnson Wildflower Center: Opuntia engelmannii"
+      },
+      {
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=Opuntia+engelmannii",
+        "title": "SEINet Arizona-New Mexico Chapter: Opuntia engelmannii"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A spreading native cactus with flat pads, yellow spring flowers and edible red-purple fruit.",
+    "caution": "Spines and tiny glochids. Use tongs and gloves.",
+    "look_closer": [
+      {
+        "months": [
+          4,
+          5,
+          6
+        ],
+        "prompt": "Look for yellow flowers on the pad edges, and bees inside them."
+      },
+      {
+        "months": [
+          7,
+          8,
+          9,
+          10
+        ],
+        "prompt": "Spot the red-purple fruit on top of the pads."
+      },
+      {
+        "months": [
+          11,
+          12,
+          1,
+          2,
+          3
+        ],
+        "prompt": "Look closely at a pad for the fuzzy patches of tiny glochids. Don't touch!"
+      }
+    ]
+  },
+  {
+    "id": "fishhook-barrel",
+    "common_name": "Fishhook Barrel Cactus",
+    "other_names": [
+      "Candy Barrel Cactus",
+      "Arizona Barrel Cactus",
+      "Compass Barrel"
+    ],
+    "scientific_name": "Ferocactus wislizeni",
+    "family": "Cactaceae (cactus family)",
+    "native_status": "Native from Arizona to west Texas and northwestern Mexico (Wildflower Center; US Forest Service FEIS).",
+    "id_confidence": "high",
+    "id_notes": "A thick barrel with many ribs, hooked central spines, and a crown of yellow fruit. Unmistakable here.",
+    "bloom_season": "Mainly July to September, with some flowers in late spring (US Forest Service FEIS). Flowers are orange, red or yellow (Wildflower Center).",
+    "wildlife_value": "Mule deer and javelina eat the fruit; birds and small mammals eat fruit and seeds (US Forest Service FEIS; Wildflower Center).",
+    "care_notes": "Full sun and well-drained soil. Very little water.",
+    "safety_notes": "Strong hooked spines. Keep back from paths.",
+    "fun_facts": [
+      "Fruit can make up over 40% of a mule deer's winter diet in parts of the Sonoran Desert (US Forest Service FEIS).",
+      "It can live 50 to 130 years (US Forest Service FEIS)."
+    ],
+    "daily_facts": [
+      "Fishhook barrel cactus is named for its hooked center spines.",
+      "The yellow fruits on top of a barrel cactus can stay on for months, feeding deer and javelina into winter."
+    ],
+    "description": "A stout native barrel cactus with red-and-gray hooked spines. Late-summer flowers ring the top and turn into a crown of yellow, pineapple-like fruit.",
+    "photos": [
+      {
+        "file": "fishhook-barrel_1_habit.jpg",
+        "caption": "Fishhook Barrel Cactus: the whole plant"
+      },
+      {
+        "file": "fishhook-barrel_2_fruit.jpg",
+        "caption": "Fishhook Barrel Cactus: yellow fruit on top"
+      },
+      {
+        "file": "fishhook-barrel_3_spines.jpg",
+        "caption": "Fishhook Barrel Cactus: the hooked spines"
+      },
+      {
+        "file": "fishhook-barrel_4_detail.jpg",
+        "caption": "Fishhook Barrel Cactus: the ribs"
+      }
+    ],
+    "invasive_notes": "Native. Cactus collecting is regulated in Arizona.",
+    "edibility_people": "Native Americans used the pulp for jelly and cactus candy (US Forest Service FEIS). We don't recommend harvesting it.",
+    "toxicity_people": "Not known to be poisonous. The danger is the spines.",
+    "toxicity_dogs": "Not listed as poisonous by ASPCA, and we found no reliable source saying it is. The real danger to dogs is the spines; pull them out carefully or see your vet.",
+    "seasonal_calendar": "Late spring: a few flowers. July to September: main bloom. Fall into winter: yellow fruits sit on top (US Forest Service FEIS).",
+    "life_cycle": "A slow-growing barrel, 2 to 10 feet tall with 20 to 28 ribs, living 50 to 130 years (US Forest Service FEIS).",
+    "uses_human": "Jelly and cactus candy from the pulp; widely used in landscaping (US Forest Service FEIS).",
+    "uses_wildlife": "Fruit food for mule deer, javelina, birds and small mammals (US Forest Service FEIS; Wildflower Center).",
+    "history": "Named for Frederick Wislizenus, a 19th-century doctor and explorer.",
+    "locations": [
+      {
+        "id": "fishhook-barrel-1",
+        "lat": 31.893783,
+        "lon": -110.943438,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 4 photos taken 2026-10-29",
+        "pathName": "East Orchid Lane",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": false
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://www.fs.usda.gov/database/feis/plants/cactus/ferwis/all.html",
+        "title": "US Forest Service FEIS: Ferocactus wislizeni"
+      },
+      {
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=FEWI",
+        "title": "Lady Bird Johnson Wildflower Center: Ferocactus wislizeni"
+      },
+      {
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=Ferocactus+wislizeni",
+        "title": "SEINet Arizona-New Mexico Chapter: Ferocactus wislizeni"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A stout native barrel cactus with hooked spines, summer flowers and a crown of yellow fruit.",
+    "caution": "Strong hooked spines.",
+    "look_closer": [
+      {
+        "months": [
+          7,
+          8,
+          9
+        ],
+        "prompt": "Look for the ring of orange-red flowers on top."
+      },
+      {
+        "months": [
+          10,
+          11,
+          12,
+          1,
+          2,
+          3
+        ],
+        "prompt": "Count the yellow fruits on the crown."
+      },
+      {
+        "months": [
+          4,
+          5,
+          6
+        ],
+        "prompt": "Find a hooked spine. Can you see why it's called fishhook?"
+      }
+    ]
+  },
+  {
+    "id": "juniper",
+    "common_name": "Juniper",
+    "other_names": [],
+    "scientific_name": "Juniperus sp.",
+    "family": "Cupressaceae (cypress family)",
+    "native_status": "Planted. The exact species is not known; some junipers are native to Arizona and many landscape junipers are from Asia (NC State Extension).",
+    "id_confidence": "low",
+    "id_notes": "Scale-like evergreen foliage and berry-like cones show it is a juniper, but the photos don't show enough to name the species or cultivar. Closer photos of the cones and the leaf tips would help.",
+    "bloom_season": "Not a flowering plant. It makes pollen cones and berry-like seed cones (NC State Extension).",
+    "wildlife_value": "Gives cover to wildlife. Birds and small mammals eat the cones and spread the seeds (NC State Extension).",
+    "care_notes": "Full sun, well-drained soil. Watch for scale and mites (NC State Extension).",
+    "safety_notes": "Some junipers shed lots of wind-blown pollen (NC State Extension), which may bother people with allergies.",
+    "fun_facts": [
+      "A juniper 'berry' is really a soft, fleshy cone (NC State Extension).",
+      "There are up to 73 kinds of juniper, from ground covers to 130-foot trees (NC State Extension)."
+    ],
+    "daily_facts": [
+      "A juniper berry isn't a berry at all. It's a soft cone, like a tiny squishy pine cone.",
+      "Birds eat juniper 'berries' and plant the seeds wherever they fly."
+    ],
+    "description": "An evergreen shrub with scaly blue-green foliage and small, berry-like cones. The exact species is not yet known.",
+    "photos": [
+      {
+        "file": "juniper_1_habit.jpg",
+        "caption": "Juniper: the whole plant"
+      },
+      {
+        "file": "juniper_2_foliage.jpg",
+        "caption": "Juniper: the scaly foliage"
+      },
+      {
+        "file": "juniper_3_cones.jpg",
+        "caption": "Juniper: berry-like cones"
+      }
+    ],
+    "invasive_notes": "Unknown until the species is identified.",
+    "edibility_people": "The cones are edible on some species, but not all (NC State Extension). Since we don't know the species, don't eat them.",
+    "toxicity_people": "Unknown for this plant until the species is identified.",
+    "toxicity_dogs": "Unknown. No reliable source found for junipers as a group. Call your vet if your dog eats some.",
+    "seasonal_calendar": "All year: evergreen. Cones ripen over months and may stay on the plant.",
+    "life_cycle": "A long-lived evergreen shrub or tree (NC State Extension).",
+    "uses_human": "Landscaping. Juniper wood is used for building and fuel, and Native Americans used junipers in medicine (NC State Extension).",
+    "uses_wildlife": "Cover, plus cones for birds and small mammals (NC State Extension).",
+    "history": "No reliable source found for this planting.",
+    "locations": [
+      {
+        "id": "juniper-1",
+        "lat": 31.892945,
+        "lon": -110.942019,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/juniperus/",
+        "title": "NC State Extension Gardener Plant Toolbox: Juniperus"
+      }
+    ],
+    "category": "shrub",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted evergreen juniper with scaly foliage and berry-like cones; species not yet known.",
+    "caution": "Species unknown: don't eat the berries.",
+    "look_closer": [
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Look for the small blue 'berries.' Do you see a bird eating them?"
+      }
+    ]
+  },
+  {
+    "id": "live-oak",
+    "common_name": "Live Oak",
+    "other_names": [
+      "Southern Live Oak"
+    ],
+    "scientific_name": "Quercus virginiana",
+    "family": "Fagaceae (beech family)",
+    "native_status": "Planted. Native to the southeastern US coastal plain and Texas, not Arizona (NC State Extension; Wildflower Center).",
+    "id_confidence": "medium",
+    "id_notes": "Evergreen oak with small, smooth-edged, leathery leaves and acorns. Texas live oak (Quercus fusiformis) and other evergreen oaks look very similar; a botanist should confirm.",
+    "bloom_season": "Spring: small catkins (not showy). Acorns ripen September to November (Wildflower Center).",
+    "wildlife_value": "Birds and squirrels use it for cover and eat the acorns (Wildflower Center). A bird nest was seen in this tree.",
+    "care_notes": "Long-lived and slow to medium growth. Give it room: it spreads very wide (NC State Extension).",
+    "safety_notes": "Raw acorns and young leaves are mildly poisonous (NC State Extension).",
+    "fun_facts": [
+      "In 1799 the US bought forest land to save live oaks for building warships (Wildflower Center).",
+      "It can spread 100 feet wide (NC State Extension)."
+    ],
+    "daily_facts": [
+      "Live oaks are called 'live' because they stay green all winter.",
+      "In 1799 the U.S. bought land just to grow live oaks for building ships."
+    ],
+    "description": "A broad, evergreen shade tree with small, leathery, dark green leaves and small acorns in fall.",
+    "photos": [
+      {
+        "file": "live-oak_1_habit.jpg",
+        "caption": "Live Oak: the whole tree"
+      },
+      {
+        "file": "live-oak_2_leaves.jpg",
+        "caption": "Live Oak: the small leathery leaves"
+      },
+      {
+        "file": "live-oak_3_trunk.jpg",
+        "caption": "Live Oak: the trunk"
+      },
+      {
+        "file": "live-oak_4_branch.jpg",
+        "caption": "Live Oak: a branch"
+      },
+      {
+        "file": "live-oak_5_nest.jpg",
+        "caption": "Live Oak: a bird nest and acorns in the branches"
+      }
+    ],
+    "invasive_notes": "Not known to be invasive here.",
+    "edibility_people": "Acorns are edible only after the bitter tannins are leached or boiled out (NC State Extension).",
+    "toxicity_people": "Low severity. Eating raw acorns or young leaves can cause stomach pain, constipation and diarrhea (NC State Extension).",
+    "toxicity_dogs": "Oak is toxic to horses (ASPCA); acorns can upset a dog's stomach and may block the gut (ASPCA, oak listing). Call your vet or (888) 426-4435.",
+    "seasonal_calendar": "Spring: new leaves and catkins. September to November: acorns ripen (Wildflower Center). All year: evergreen.",
+    "life_cycle": "A long-lived evergreen tree, 40 to 80 feet tall and up to 100 feet wide (NC State Extension).",
+    "uses_human": "Shade tree; historically prized timber for shipbuilding (Wildflower Center). The Houma reportedly used it to treat dysentery (Wildflower Center).",
+    "uses_wildlife": "Cover and acorns for birds and squirrels (Wildflower Center).",
+    "history": "Live oak timber was so important for wooden ships that the first publicly owned US timber lands were bought in 1799 to protect it (Wildflower Center).",
+    "locations": [
+      {
+        "id": "live-oak-1",
+        "lat": 31.893598,
+        "lon": -110.94324,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 5 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/quercus-virginiana/",
+        "title": "NC State Extension Gardener Plant Toolbox: Quercus virginiana"
+      },
+      {
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=QUVI",
+        "title": "Lady Bird Johnson Wildflower Center: Quercus virginiana"
+      },
+      {
+        "url": "https://www.fs.usda.gov/database/feis/plants/tree/quevir/all.html",
+        "title": "US Forest Service FEIS: Quercus virginiana"
+      },
+      {
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/oak",
+        "title": "ASPCA Animal Poison Control: Oak"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted evergreen oak with small leathery leaves and fall acorns.",
+    "caution": "Raw acorns are mildly poisonous; keep dogs from eating them.",
+    "look_closer": [
+      {
+        "months": [
+          9,
+          10,
+          11
+        ],
+        "prompt": "Look for acorns on the branches and on the ground."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          12
+        ],
+        "prompt": "Search the branches for a bird nest."
+      }
+    ]
+  },
+  {
+    "id": "mediterranean-fan-palm",
+    "common_name": "Mediterranean Fan Palm",
+    "other_names": [
+      "European Fan Palm",
+      "Dwarf Fan Palm"
+    ],
+    "scientific_name": "Chamaerops humilis",
+    "family": "Arecaceae (palm family)",
+    "native_status": "Planted. Native to the Mediterranean coasts of Europe and North Africa (NC State Extension).",
+    "id_confidence": "medium",
+    "id_notes": "Clumping, short-trunked palm with stiff, deeply split fan leaves and spiny leaf stems. Other small fan palms can look similar; check for multiple trunks and spines on the leaf stems.",
+    "bloom_season": "Spring: small yellow flowers among the leaves (NC State Extension).",
+    "wildlife_value": "No reliable source found.",
+    "care_notes": "Sunny spot, well-drained soil. Drought and heat tolerant once established; slow growing (NC State Extension).",
+    "safety_notes": "Sharp spines on the leaf stems; wear gloves when trimming.",
+    "fun_facts": [
+      "Its genus name means 'ground shrub,' for its low size (NC State Extension)."
+    ],
+    "daily_facts": [
+      "The Mediterranean fan palm's name comes from Greek words meaning 'ground shrub,' because it stays low."
+    ],
+    "description": "A slow-growing, clumping palm from the Mediterranean, with several short trunks and stiff, fan-shaped leaves.",
+    "photos": [
+      {
+        "file": "mediterranean-fan-palm_1_habit.jpg",
+        "caption": "Mediterranean Fan Palm: the whole plant"
+      },
+      {
+        "file": "mediterranean-fan-palm_2_leaves.jpg",
+        "caption": "Mediterranean Fan Palm: the fan leaves"
+      },
+      {
+        "file": "mediterranean-fan-palm_3_trunk.jpg",
+        "caption": "Mediterranean Fan Palm: the trunks"
+      }
+    ],
+    "invasive_notes": "Not known to be invasive here.",
+    "edibility_people": "No reliable source found. We don't recommend eating it.",
+    "toxicity_people": "No reliable source found.",
+    "toxicity_dogs": "Unknown. No reliable source found.",
+    "seasonal_calendar": "Spring: yellow flowers. All year: evergreen fans (NC State Extension).",
+    "life_cycle": "A long-lived clumping palm, usually 6 to 15 feet tall (NC State Extension).",
+    "uses_human": "Accent, barrier or container plant; common in commercial landscapes (NC State Extension).",
+    "uses_wildlife": "No reliable source found.",
+    "history": "Native to the western and central Mediterranean (NC State Extension).",
+    "locations": [
+      {
+        "id": "mediterranean-fan-palm-1",
+        "lat": 31.892794,
+        "lon": -110.941902,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/chamaerops-humilis/",
+        "title": "NC State Extension Gardener Plant Toolbox: Chamaerops humilis"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted, slow-growing clumping palm from the Mediterranean.",
+    "caution": "Spiny leaf stems.",
+    "look_closer": [
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Count the trunks in the clump."
+      }
+    ]
+  },
+  {
+    "id": "mexican-bird-of-paradise",
+    "common_name": "Mexican Bird of Paradise",
+    "other_names": [
+      "Yellow Mexican Bird of Paradise"
+    ],
+    "scientific_name": "Erythrostemon mexicanus (Caesalpinia mexicana)",
+    "family": "Fabaceae (pea family)",
+    "native_status": "Planted. Native to Mexico and extreme southern Texas (UA Desert Legume Program).",
+    "id_confidence": "medium",
+    "id_notes": "Small evergreen tree with fern-like leaves and solid yellow flowers. Desert bird of paradise (Erythrostemon gilliesii) has yellow flowers with long red stamens; red bird of paradise has orange-red flowers. The white trunk is probably paint.",
+    "bloom_season": "Spring through fall: clusters of solid yellow flowers (UA Desert Legume Program; UA Extension).",
+    "wildlife_value": "No species-specific source found.",
+    "care_notes": "Full sun, low to moderate water. Hardy to about 18–21°F (UA Extension; UA Desert Legume Program). Can be pruned as a hedge.",
+    "safety_notes": "Seeds are reported to be toxic (UA Desert Legume Program). Pods split and fling seeds.",
+    "fun_facts": [
+      "Ripe pods twist open and shoot their seeds away (UA Desert Legume Program).",
+      "It is a legume, in the same family as peas and mesquite."
+    ],
+    "daily_facts": [
+      "Mexican bird of paradise pods pop open and fling their seeds, like a tiny catapult.",
+      "This bird of paradise has solid yellow flowers. Its cousins have red or red-and-yellow ones."
+    ],
+    "description": "An evergreen small tree with fern-like leaves and clusters of clear yellow flowers from spring into fall.",
+    "photos": [
+      {
+        "file": "mexican-bird-of-paradise_1_habit.jpg",
+        "caption": "Mexican Bird of Paradise: the whole tree"
+      },
+      {
+        "file": "mexican-bird-of-paradise_2_flowers.jpg",
+        "caption": "Mexican Bird of Paradise: yellow flower cluster"
+      },
+      {
+        "file": "mexican-bird-of-paradise_3_flower.jpg",
+        "caption": "Mexican Bird of Paradise: a flower up close"
+      },
+      {
+        "file": "mexican-bird-of-paradise_4_trunk.jpg",
+        "caption": "Mexican Bird of Paradise: the trunk"
+      },
+      {
+        "file": "mexican-bird-of-paradise_5_leaves.jpg",
+        "caption": "Mexican Bird of Paradise: the fern-like leaves"
+      },
+      {
+        "file": "mexican-bird-of-paradise_6_branch.jpg",
+        "caption": "Mexican Bird of Paradise: a branch"
+      }
+    ],
+    "invasive_notes": "It reseeds and occasionally escapes cultivation (UA Extension; UA Desert Legume Program).",
+    "edibility_people": "DANGER: Do not eat. The seeds are reported to be toxic (UA Desert Legume Program).",
+    "toxicity_people": "The seeds are reported to be toxic (UA Desert Legume Program).",
+    "toxicity_dogs": "No listing for this species. ASPCA lists its close relative, desert bird of paradise (Caesalpinia gilliesii), as toxic to dogs (mouth irritation, vomiting, diarrhea). Keep dogs away from pods and seeds; call your vet or (888) 426-4435.",
+    "seasonal_calendar": "Spring through fall: yellow flowers. Summer and fall: flat pods that split and throw seeds. Winter: evergreen in mild years (UA Desert Legume Program).",
+    "life_cycle": "An evergreen shrub or small tree up to about 16 feet (UA Desert Legume Program) or 10–15 feet (UA Extension). Grows from seed.",
+    "uses_human": "Landscape tree or hedge in warm-winter areas of the Southwest (UA Desert Legume Program).",
+    "uses_wildlife": "No species-specific source found.",
+    "history": "Long known as Caesalpinia mexicana; botanists now place it in Erythrostemon (UA Desert Legume Program).",
+    "locations": [
+      {
+        "id": "mexican-bird-of-paradise-1",
+        "lat": 31.893805,
+        "lon": -110.942929,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 6 photos taken 2026-10-29",
+        "pathName": "North Oak Hill Lane",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://cales.arizona.edu/desertlegumeprogram/legume-taxa/erythrostemon-mexicanus.html",
+        "title": "University of Arizona Desert Legume Program: Erythrostemon mexicanus"
+      },
+      {
+        "url": "https://extension.arizona.edu/publication/bird-paradise-shrubberies-low-desert",
+        "title": "UA Cooperative Extension: Bird of Paradise Shrubberies for the Low Desert"
+      },
+      {
+        "url": "https://www.aspca.org/pet-care/animal-poison-control/toxic-and-non-toxic-plants/bird-paradise",
+        "title": "ASPCA Animal Poison Control: Bird of Paradise (Caesalpinia gilliesii)"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted small tree from Mexico with fern-like leaves and solid yellow flowers.",
+    "caution": "Seeds are toxic. Keep dogs and children away from pods.",
+    "look_closer": [
+      {
+        "months": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "prompt": "Look closely at a flower. Is it solid yellow, with no long red stamens?"
+      },
+      {
+        "months": [
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "prompt": "Find a twisted, empty pod that has already flung its seeds."
+      }
+    ]
+  },
+  {
+    "id": "mexican-fan-palm",
+    "common_name": "Mexican Fan Palm",
+    "other_names": [
+      "Washingtonia Palm"
+    ],
+    "scientific_name": "Washingtonia robusta",
+    "family": "Arecaceae (palm family)",
+    "native_status": "Planted. Native to northwest Mexico (NC State Extension).",
+    "id_confidence": "medium",
+    "id_notes": "Tall, slender single trunk with a crown of fan leaves. California fan palm (W. filifera) and hybrids look similar; California fan palm has a much thicker trunk.",
+    "bloom_season": "No reliable source found for bloom time. Clusters of small black fruits follow in summer and fall (NC State Extension).",
+    "wildlife_value": "If left on, the 'skirt' of dead leaves shelters owls, bats and other wildlife. Birds spread the seeds (NC State Extension).",
+    "care_notes": "Full sun, well-drained soil. Drought, wind and salt tolerant; leaves damaged around 20°F (NC State Extension).",
+    "safety_notes": "Leaf stems have sharp teeth. Trimming tall palms is a job for professionals.",
+    "fun_facts": [
+      "The genus is named for George Washington (NC State Extension).",
+      "It can grow up to 100 feet tall (NC State Extension)."
+    ],
+    "daily_facts": [
+      "The Mexican fan palm's genus, Washingtonia, is named after George Washington.",
+      "An untrimmed palm 'skirt' of dead leaves can be a home for owls and bats."
+    ],
+    "description": "A tall, slender palm from northwest Mexico with a crown of bright green fan leaves on a narrow trunk.",
+    "photos": [
+      {
+        "file": "mexican-fan-palm_1_habit.jpg",
+        "caption": "Mexican Fan Palm: the whole tree"
+      },
+      {
+        "file": "mexican-fan-palm_2_crown.jpg",
+        "caption": "Mexican Fan Palm: the crown of fan leaves"
+      },
+      {
+        "file": "mexican-fan-palm_3_trunk.jpg",
+        "caption": "Mexican Fan Palm: the trunk"
+      }
+    ],
+    "invasive_notes": "Has naturalized in parts of California, Florida, Texas and elsewhere (NC State Extension).",
+    "edibility_people": "The small fruits are edible but thin-fleshed (NC State Extension).",
+    "toxicity_people": "No reliable source found.",
+    "toxicity_dogs": "Unknown. No reliable source found.",
+    "seasonal_calendar": "Summer and fall: clusters of black, pea-sized fruits (NC State Extension). All year: evergreen.",
+    "life_cycle": "A fast-growing single-trunk palm, up to 100 feet tall (NC State Extension).",
+    "uses_human": "Street and landscape palm (NC State Extension).",
+    "uses_wildlife": "Roosts for owls and bats; fruit for birds (NC State Extension).",
+    "history": "Named for George Washington (NC State Extension).",
+    "locations": [
+      {
+        "id": "mexican-fan-palm-1",
+        "lat": 31.8927,
+        "lon": -110.941814,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/washingtonia-robusta/",
+        "title": "NC State Extension Gardener Plant Toolbox: Washingtonia robusta"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted, very tall palm from Mexico with a slim trunk and fan leaves.",
+    "caution": "Sharp teeth on the leaf stems.",
+    "look_closer": [
+      {
+        "months": [
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "prompt": "Look for hanging clusters of small black fruits."
+      }
+    ]
+  },
+  {
+    "id": "mulga",
+    "common_name": "Mulga",
+    "other_names": [
+      "Mulga Acacia"
+    ],
+    "scientific_name": "Acacia aneura",
+    "family": "Fabaceae (pea family)",
+    "native_status": "Planted. Native across dry central Australia; commonly planted in Arizona (Legumes of Arizona; UA Desert Legume Program).",
+    "id_confidence": "medium",
+    "id_notes": "Small evergreen tree with narrow, silver-gray, needle-like 'leaves' (really flattened leaf stalks called phyllodes) about 1 to 2 inches long and dark, fissured bark. Other narrow-leaved Australian acacias look similar. Small yellow rod-shaped flower spikes would help confirm it.",
+    "bloom_season": "Rod-shaped yellow flower spikes. In Tucson, planted mulgas have been seen flowering from June to February; in Australia it flowers April to June (Legumes of Arizona).",
+    "wildlife_value": "No reliable source found for wildlife use in Arizona. In Australia it is valued as drought fodder for livestock (Legumes of Arizona).",
+    "care_notes": "Full sun. Established trees are very drought tolerant but grow faster with some irrigation. Evergreen, drops little litter and needs little maintenance. Hardy to at least about 16°F (-9°C) (Legumes of Arizona).",
+    "safety_notes": "No thorns (Legumes of Arizona). No known hazards found.",
+    "fun_facts": [
+      "The name 'aneura' means 'without nerves,' because the leaf veins are hard to see (Legumes of Arizona).",
+      "Mulga covers over 150 million hectares of Australia (Legumes of Arizona)."
+    ],
+    "daily_facts": [
+      "Mulga 'leaves' aren't true leaves. They are flattened leaf stalks called phyllodes.",
+      "Aboriginal peoples of Australia gathered mulga seeds and ground them for food."
+    ],
+    "description": "A small, airy evergreen tree from Australia with silver-gray, needle-like foliage and dark bark. Bright yellow, rod-shaped flower spikes appear at several times of year.",
+    "photos": [
+      {
+        "file": "mulga_1_habit.jpg",
+        "caption": "Mulga: the whole tree"
+      },
+      {
+        "file": "mulga_2_foliage.jpg",
+        "caption": "Mulga: the narrow silver-gray foliage"
+      },
+      {
+        "file": "mulga_3_phyllodes.jpg",
+        "caption": "Mulga: the needle-like phyllodes up close"
+      },
+      {
+        "file": "mulga_4_trunk.jpg",
+        "caption": "Mulga: the trunk and dark bark"
+      }
+    ],
+    "invasive_notes": "Not known to be invasive here.",
+    "edibility_people": "Aboriginal peoples gathered and ground the seeds for food (Legumes of Arizona). We don't recommend eating seeds from landscape trees.",
+    "toxicity_people": "No reliable source found.",
+    "toxicity_dogs": "Unknown. Not on the ASPCA list, and we found no reliable source.",
+    "seasonal_calendar": "All year: evergreen silver-gray foliage. Flowers can appear from June to February here, followed by flat, papery brown pods (Legumes of Arizona).",
+    "life_cycle": "A long-lived, drought-tolerant tree, usually small in landscapes (up to 18 m in the wild). Grows from seed (Legumes of Arizona).",
+    "uses_human": "Street-median, patio, screen and accent tree in Arizona. In Australia: livestock fodder in drought, erosion control, and seeds ground for food by Aboriginal peoples (Legumes of Arizona).",
+    "uses_wildlife": "No reliable source found for local wildlife use.",
+    "history": "Described in 1855. Increasingly planted in Arizona landscapes (Legumes of Arizona).",
+    "locations": [
+      {
+        "id": "mulga-1",
+        "lat": 31.891939,
+        "lon": -110.95666,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 4 photos taken 2026-10-29",
+        "pathName": "North Wigeon Lane",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-30); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://repository.arizona.edu/bitstream/handle/10150/622041/dp_30_01_19_28.pdf?isAllowed=y&sequence=1",
+        "title": "Legumes of Arizona (Desert Plants, Univ. of Arizona): Genus treatment for Acacia"
+      },
+      {
+        "url": "https://cales.arizona.edu/desertlegumeprogram/legume-taxa/acacia-aneura.html",
+        "title": "University of Arizona Desert Legume Program: Acacia aneura"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted Australian tree with silver-gray needle-like foliage and yellow rod-shaped flowers.",
+    "caution": "No known hazards.",
+    "look_closer": [
+      {
+        "months": [
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          1,
+          2
+        ],
+        "prompt": "Look for small yellow flower spikes shaped like fuzzy rods."
+      },
+      {
+        "months": [
+          3,
+          4,
+          5
+        ],
+        "prompt": "Look closely: can you see any veins on the narrow gray 'leaves'?"
+      }
+    ]
+  },
+  {
+    "id": "olive",
+    "common_name": "Olive",
+    "other_names": [
+      "Common Olive",
+      "European Olive"
+    ],
+    "scientific_name": "Olea europaea",
+    "family": "Oleaceae (olive family)",
+    "native_status": "Planted. Native to the Mediterranean region (NC State Extension).",
+    "id_confidence": "high",
+    "id_notes": "Narrow, gray-green leaves with silvery undersides, gnarled gray bark and olive fruits. Unmistakable. Fruitless olive varieties are common in Arizona; this one has fruit.",
+    "bloom_season": "Summer, by NC State Extension; small, fragrant, white flowers in clusters. (Local bloom timing here may be earlier; not confirmed.)",
+    "wildlife_value": "Birds and small mammals eat the fruit and spread the seeds (NC State Extension).",
+    "care_notes": "Full sun, well-drained soil, drought tolerant. Fruit can be messy near paving (NC State Extension).",
+    "safety_notes": "Fallen fruit can stain and make paths slippery (NC State Extension says trees near hardscape can be messy).",
+    "fun_facts": [
+      "Olive branches are a symbol of peace (NC State Extension).",
+      "Green and black olives come from the same tree; black ones are just riper (NC State Extension)."
+    ],
+    "daily_facts": [
+      "Green olives and black olives grow on the same tree. Black ones are simply riper.",
+      "Raw olives straight off the tree are terribly bitter. They have to be cured before you can eat them."
+    ],
+    "description": "A Mediterranean tree with narrow, silvery-green leaves and a gnarled gray trunk. Small white flowers become green olives that ripen purple-black.",
+    "photos": [
+      {
+        "file": "olive_1_habit.jpg",
+        "caption": "Olive: the whole tree"
+      },
+      {
+        "file": "olive_2_fruit.jpg",
+        "caption": "Olive: olives on a branch"
+      },
+      {
+        "file": "olive_3_leaves.jpg",
+        "caption": "Olive: the narrow silvery leaves"
+      },
+      {
+        "file": "olive_4_trunk.jpg",
+        "caption": "Olive: the gnarled trunk"
+      }
+    ],
+    "invasive_notes": "Reported as invasive in Australia, New Zealand, Hawaii and southern California, where it can form dense stands (NC State Extension).",
+    "edibility_people": "Yes, but only after curing. The fruits are edible and used for olive oil (NC State Extension). Raw olives are extremely bitter.",
+    "toxicity_people": "Not poisonous.",
+    "toxicity_dogs": "Unknown. No reliable source found. Pits could be a choking hazard.",
+    "seasonal_calendar": "Summer: white flower clusters (NC State Extension). Fall: green olives turn purplish-black (NC State Extension). All year: evergreen leaves.",
+    "life_cycle": "A long-lived evergreen tree, 20 to 30 feet tall; the trunk becomes twisted and gnarled with age (NC State Extension).",
+    "uses_human": "Olives and olive oil; also an ornamental and container tree (NC State Extension).",
+    "uses_wildlife": "Fruit for birds and small mammals (NC State Extension).",
+    "history": "Grown around the Mediterranean since ancient times; the olive branch is a symbol of peace (NC State Extension).",
+    "locations": [
+      {
+        "id": "olive-1",
+        "lat": 31.892748,
+        "lon": -110.942011,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 4 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": false
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/olea-europaea/",
+        "title": "NC State Extension Gardener Plant Toolbox: Olea europaea"
+      }
+    ],
+    "category": "tree",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted Mediterranean tree with silvery leaves and olives that must be cured before eating.",
+    "caution": "Raw olives are inedibly bitter; fallen fruit can be slippery.",
+    "look_closer": [
+      {
+        "months": [
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Look for olives changing from green to purple-black."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "prompt": "Flip a leaf over. See how silvery the underside is?"
+      }
+    ]
+  },
+  {
+    "id": "parrys-agave",
+    "common_name": "Parry's Agave",
+    "other_names": [
+      "Artichoke Agave",
+      "Mescal Agave"
+    ],
+    "scientific_name": "Agave parryi",
+    "family": "Asparagaceae (asparagus family)",
+    "native_status": "Native to Arizona, New Mexico, Texas and northern Mexico (NC State Extension); here it is a landscape planting.",
+    "id_confidence": "medium",
+    "id_notes": "Compact, artichoke-like rosette of broad, blue-gray leaves with dark teeth and a dark terminal spine. Likely variety truncata, a common landscape form. Other compact agaves look similar.",
+    "bloom_season": "Summer, once in its life: after 8 to 15 years it sends up a 10 to 20 foot stalk of red buds opening bright yellow (NC State Extension).",
+    "wildlife_value": "Hummingbirds visit the flowers (NC State Extension).",
+    "care_notes": "Full sun, well-drained soil. Let soil dry completely between waterings; don't water in winter. Cold hardy to -5°F if dry (NC State Extension).",
+    "safety_notes": "Sharp terminal spine and toothed leaf edges. Keep back from paths.",
+    "fun_facts": [
+      "It blooms once, after 8 to 15 years, then the main rosette dies. Its pups carry on (NC State Extension).",
+      "Its flower stalk can shoot up 10 to 20 feet (NC State Extension)."
+    ],
+    "daily_facts": [
+      "Parry's agave waits 8 to 15 years to bloom once, sending up a stalk as tall as a lamp post.",
+      "After an agave blooms, the main plant dies, but the little 'pups' around it live on."
+    ],
+    "description": "A tidy, artichoke-shaped rosette of thick blue-gray leaves tipped with dark spines. After many years it blooms once on a towering stalk of yellow flowers.",
+    "photos": [
+      {
+        "file": "parrys-agave_1_habit.jpg",
+        "caption": "Parry's Agave: the whole plant"
+      },
+      {
+        "file": "parrys-agave_2_leaves.jpg",
+        "caption": "Parry's Agave: the toothed blue-gray leaves"
+      }
+    ],
+    "invasive_notes": "Native to Arizona.",
+    "edibility_people": "The leaves and stalk are edible (NC State Extension), traditionally after roasting. Don't eat it raw.",
+    "toxicity_people": "No species-specific source found. Agave sap can irritate skin in some people; wear gloves.",
+    "toxicity_dogs": "Unknown. No reliable source found for this species. The spines are a hazard.",
+    "seasonal_calendar": "All year: evergreen rosette. Summer of the bloom year: tall stalk with yellow flowers, then the rosette slowly dies while pups grow (NC State Extension).",
+    "life_cycle": "Grows for 8 to 15 years, blooms once, and dies; it spreads by underground stems into colonies (NC State Extension).",
+    "uses_human": "Native Americans used it for fiber, soap and medicine. The sap of a plant about to flower can be fermented into pulque (NC State Extension).",
+    "uses_wildlife": "Hummingbirds at the flowers (NC State Extension).",
+    "history": "Named for Charles Parry, a 19th-century botanist. Native from Arizona to northern Mexico (NC State Extension).",
+    "locations": [
+      {
+        "id": "parrys-agave-1",
+        "lat": 31.892757,
+        "lon": -110.942047,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 2 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/agave-parryi/",
+        "title": "NC State Extension Gardener Plant Toolbox: Agave parryi"
+      },
+      {
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=Agave+parryi",
+        "title": "SEINet Arizona-New Mexico Chapter: Agave parryi"
+      },
+      {
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=AGPA14",
+        "title": "Lady Bird Johnson Wildflower Center: Agave parryi"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial (monocarpic: blooms once, then dies)",
+    "summary": "A compact native agave with blue-gray leaves that blooms once on a towering yellow stalk.",
+    "caution": "Sharp spines on leaf tips and edges.",
+    "look_closer": [
+      {
+        "months": [
+          5,
+          6,
+          7,
+          8
+        ],
+        "prompt": "Is any agave sending up a giant asparagus-like stalk?"
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Look for the leaf 'prints' pressed into each leaf from its neighbors."
+      }
+    ]
+  },
+  {
+    "id": "pencil-cholla",
+    "common_name": "Pencil Cholla",
+    "other_names": [
+      "Arizona Pencil Cholla"
+    ],
+    "scientific_name": "Cylindropuntia arbuscula",
+    "family": "Cactaceae (cactus family)",
+    "native_status": "Native to southern Arizona and northwestern Mexico (SEINet).",
+    "id_confidence": "medium",
+    "id_notes": "Thin, pencil-thick green stems with few spines and green fruits that stay on the plant. Christmas cholla is similar but has thinner stems and bright red fruit (Desert Museum). Confirm by checking flowers in spring: pencil cholla flowers are usually yellow-green to bronze.",
+    "bloom_season": "April to June. Flowers are usually yellowish-green, sometimes reddish-bronze (SEINet; Desert Museum).",
+    "wildlife_value": "No species-specific source found. Its spiny branches give cover to small birds and animals, as other chollas do.",
+    "care_notes": "Very little water once established. Full sun and well-drained soil.",
+    "safety_notes": "Sharp spines that stick in skin and paws. Keep it back from paths.",
+    "fun_facts": [
+      "Its fruits are often sterile and can hang on the plant for a long time (SEINet).",
+      "It is usually small, but in one valley northwest of Tucson plants grow 15 feet tall (Desert Museum)."
+    ],
+    "daily_facts": [
+      "Pencil cholla gets its name from its thin stems, about as thick as a pencil.",
+      "Pencil cholla fruits stay green and can hang on the plant for months."
+    ],
+    "description": "A small, shrubby native cactus made of thin, pencil-like green stems with scattered spines. Green, pear-shaped fruits often hang on for months.",
+    "photos": [
+      {
+        "file": "pencil-cholla_1_habit.jpg",
+        "caption": "Pencil Cholla: the whole plant"
+      },
+      {
+        "file": "pencil-cholla_2_fruit.jpg",
+        "caption": "Pencil Cholla: green fruits on the stems"
+      },
+      {
+        "file": "pencil-cholla_3_stems.jpg",
+        "caption": "Pencil Cholla: the thin stems and spines"
+      }
+    ],
+    "invasive_notes": "Native.",
+    "edibility_people": "No reliable source found. We don't recommend eating it.",
+    "toxicity_people": "Not known to be poisonous. The danger is the spines.",
+    "toxicity_dogs": "Not listed as poisonous by ASPCA, and we found no reliable source saying it is. The real danger to dogs is the spines; pull them out carefully or see your vet.",
+    "seasonal_calendar": "April to June: flowers. Summer onward: green fruits form and may stay on the plant, turning yellowish (SEINet). All year: green stems.",
+    "life_cycle": "A long-lived shrubby cactus, usually 1.5 to 10 feet tall (SEINet). Fruits are often sterile.",
+    "uses_human": "Desert landscaping. No traditional uses found in reliable sources.",
+    "uses_wildlife": "No species-specific source found.",
+    "history": "First described by botanist George Engelmann as Opuntia arbuscula, later moved to the genus Cylindropuntia. Spanish names include siviri and clavellina (SEINet).",
+    "locations": [
+      {
+        "id": "pencil-cholla-1",
+        "lat": 31.894961,
+        "lon": -110.946767,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://swbiodiversity.org/seinet/taxa/index.php?taxon=Cylindropuntia+arbuscula",
+        "title": "SEINet Arizona-New Mexico Chapter: Cylindropuntia arbuscula"
+      },
+      {
+        "url": "https://www.desertmuseum.org/programs/ifnm_cactusgallery.php",
+        "title": "Arizona-Sonora Desert Museum: Ironwood Forest cactus gallery"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A small native cactus with thin, pencil-like stems and long-lasting green fruit.",
+    "caution": "Sharp spines. Keep hands and pets away.",
+    "look_closer": [
+      {
+        "months": [
+          4,
+          5,
+          6
+        ],
+        "prompt": "Look for flowers: are they yellow-green or bronze?"
+      },
+      {
+        "months": [
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          1,
+          2,
+          3
+        ],
+        "prompt": "Count the green fruits still hanging on the stems."
+      }
+    ]
+  },
+  {
+    "id": "resin-spurge",
+    "common_name": "Resin Spurge",
+    "other_names": [
+      "Moroccan Mound"
+    ],
+    "scientific_name": "Euphorbia resinifera",
+    "family": "Euphorbiaceae (spurge family)",
+    "native_status": "Planted. Native to the Atlas Mountains of Morocco (NC State Extension).",
+    "id_confidence": "medium",
+    "id_notes": "A low mound of four-sided, gray-green, cactus-like stems with paired short spines. Other mounding euphorbias look similar.",
+    "bloom_season": "Small yellow flowers along the stem ribs, but it rarely flowers outside its native range (NC State Extension).",
+    "wildlife_value": "No reliable source found.",
+    "care_notes": "Full sun to part shade, well-drained soil; overwatering can cause root rot (NC State Extension).",
+    "safety_notes": "DANGER: All parts are toxic. The milky sap irritates skin and eyes. Wear gloves and keep children and pets away (NC State Extension).",
+    "fun_facts": [
+      "It looks like a cactus but is a spurge. Cut a cactus and it's clear; cut a spurge and it bleeds milky sap.",
+      "'Resinifera' means 'resin-bearing,' for its sap (NC State Extension)."
+    ],
+    "daily_facts": [
+      "Resin spurge looks like a cactus, but it comes from Morocco and is related to poinsettias.",
+      "Never break a resin spurge stem: its milky sap is toxic and burns skin and eyes."
+    ],
+    "description": "A low, spreading mound of square, gray-green, cactus-like stems from Morocco. It looks like a cactus but has toxic milky sap.",
+    "photos": [
+      {
+        "file": "resin-spurge_1_habit.jpg",
+        "caption": "Resin Spurge: the whole plant"
+      },
+      {
+        "file": "resin-spurge_2_stems.jpg",
+        "caption": "Resin Spurge: the four-sided stems"
+      }
+    ],
+    "invasive_notes": "Not known to be invasive here.",
+    "edibility_people": "DANGER: Do not eat. All parts are toxic (NC State Extension).",
+    "toxicity_people": "DANGER: All parts are toxic if eaten; the sap causes skin irritation (NC State Extension).",
+    "toxicity_dogs": "DANGER: NC State Extension lists it as poisonous to dogs, cats and horses. Call your vet or ASPCA Animal Poison Control at (888) 426-4435.",
+    "seasonal_calendar": "All year: evergreen stems. Flowers are rare here (NC State Extension).",
+    "life_cycle": "A slow-spreading succulent, 1 to 2 feet tall and 4 to 6 feet wide (NC State Extension).",
+    "uses_human": "Border, container and rock-garden plant (NC State Extension).",
+    "uses_wildlife": "No reliable source found.",
+    "history": "Native to Morocco's Atlas Mountains (NC State Extension).",
+    "locations": [
+      {
+        "id": "resin-spurge-1",
+        "lat": 31.892904,
+        "lon": -110.941942,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 2 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": true
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://plants.ces.ncsu.edu/plants/euphorbia-resinifera/",
+        "title": "NC State Extension Gardener Plant Toolbox: Euphorbia resinifera"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "A planted, cactus-like Moroccan succulent with toxic milky sap.",
+    "caution": "DANGER: Toxic. The sap burns skin and eyes. Keep pets away.",
+    "look_closer": [
+      {
+        "months": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Count the sides on one stem. A cactus wouldn't have paired spines like these."
+      }
+    ]
+  },
+  {
+    "id": "saguaro",
+    "common_name": "Saguaro",
+    "other_names": [
+      "Giant Cactus",
+      "Sahuaro"
+    ],
+    "scientific_name": "Carnegiea gigantea",
+    "family": "Cactaceae (cactus family)",
+    "native_status": "Native. The Sonoran Desert's signature cactus, found in southern Arizona and northwestern Mexico (NPS; Desert Museum).",
+    "id_confidence": "high",
+    "id_notes": "Tall, ribbed, column-shaped cactus with woodpecker nest holes. Nothing else here looks like it.",
+    "bloom_season": "April to June. White, waxy flowers open at night and stay open into the next day (Desert Museum; NPS).",
+    "wildlife_value": "A keystone plant. Bats, birds and insects drink from the flowers. Many animals eat the red fruit. Gila woodpeckers and gilded flickers dig nest holes, later used by elf owls and other birds (NPS; Desert Museum).",
+    "care_notes": "Needs nothing once established. Young saguaros grow best in the shade of a 'nurse' tree or shrub (Desert Museum). Avoid overwatering.",
+    "safety_notes": "Sharp spines. Arms and dead ribs can fall from old plants; keep back from leaning or damaged saguaros. Protected by Arizona law: a permit is needed to remove or move one (Desert Museum).",
+    "fun_facts": [
+      "A saguaro may not grow its first arm until it is 60 to 75 years old (NPS).",
+      "Saguaros can live up to 200 years and grow up to 24 arms (Desert Museum).",
+      "One fruit can hold 2,000 to 3,500 seeds (NPS)."
+    ],
+    "daily_facts": [
+      "A saguaro may wait 60 to 75 years before growing its first arm.",
+      "Saguaro flowers open at night for bats, then stay open into the next day for birds and bees.",
+      "Holes in a saguaro are homes. Woodpeckers dig them, and little elf owls move in later."
+    ],
+    "description": "The giant of the Sonoran Desert: a tall green column with upturned arms. White flowers crown it in late spring, and red fruits feed birds and people in early summer.",
+    "photos": [
+      {
+        "file": "saguaro_1_habit.jpg",
+        "caption": "Saguaro: the whole plant"
+      },
+      {
+        "file": "saguaro_2_holes.jpg",
+        "caption": "Saguaro: woodpecker nest holes in the stem"
+      },
+      {
+        "file": "saguaro_3_detail.jpg",
+        "caption": "Saguaro: the ribs and spines"
+      }
+    ],
+    "invasive_notes": "Native. Protected by Arizona law (Desert Museum). Its main threat is invasive buffelgrass, which brings fire (Desert Museum).",
+    "edibility_people": "The ripe red fruit is edible. The Tohono O'odham harvest it to make syrup and other foods (Desert Museum). Harvesting on public land may need permission.",
+    "toxicity_people": "Not known to be poisonous. The danger is the spines.",
+    "toxicity_dogs": "Not listed as poisonous by ASPCA, and we found no reliable source saying it is. The real danger to dogs is the spines; pull them out carefully or see your vet.",
+    "seasonal_calendar": "April to June: white flowers at the arm tips. June to July: fruits ripen and split open red (Desert Museum). Summer rains: the pleats swell as it stores water. Winter: quiet; frost can damage the tips.",
+    "life_cycle": "Grows very slowly from seed, often under a nurse plant. First flowers at about 35 years old; first arms at 60 to 75 years, up to 100 in drier areas (NPS). Lives up to 200 years (Desert Museum).",
+    "uses_human": "The Tohono O'odham regard saguaros as sacred, as embodiments of their ancestors. They, the Pima and the Seri use every part: fruit eaten or made into syrup, the woody 'boots' used as water containers, and the ribs of dead saguaros used for roofs, fences and furniture (Desert Museum).",
+    "uses_wildlife": "Nectar for bats, white-winged doves and bees; fruit for birds, coyotes and insects; nest holes for woodpeckers, flickers and owls. Cactus wrens and coyotes spread the seeds (NPS; Desert Museum).",
+    "history": "Native peoples of the Sonoran Desert have harvested saguaro fruit for generations (Desert Museum). Saguaro National Park, near Tucson, protects large saguaro forests; repeat photos there since 1935 track how the stands have changed (NPS).",
+    "locations": [
+      {
+        "id": "saguaro-1",
+        "lat": 31.894977,
+        "lon": -110.946558,
+        "accuracy": "photo GPS",
+        "date": "2026-10-29",
+        "note": "Quail Creek, Sahuarita AZ; average of 3 photos taken 2026-10-29",
+        "pathName": "East Quail Crossing Boulevard",
+        "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-10-29); not field-checked.",
+        "species_unconfirmed": false
+      }
+    ],
+    "sources": [
+      {
+        "url": "https://www.nps.gov/sagu/learn/nature/saguaro.htm",
+        "title": "National Park Service, Saguaro National Park: Saguaro Cactus"
+      },
+      {
+        "url": "https://www.desertmuseum.org/kids/oz/long-fact-sheets/Saguaro%20Cactus.php",
+        "title": "Arizona-Sonora Desert Museum: Saguaro Cactus fact sheet"
+      },
+      {
+        "url": "https://plants.usda.gov/home/plantProfile?symbol=CAGI10",
+        "title": "USDA PLANTS Database: Carnegiea gigantea (CAGI10)"
+      },
+      {
+        "url": "https://www.wildflower.org/plants/result.php?id_plant=CAGI10",
+        "title": "Lady Bird Johnson Wildflower Center: Carnegiea gigantea"
+      }
+    ],
+    "category": "cactus/succulent",
+    "life_cycle_type": "perennial, evergreen",
+    "summary": "The giant column cactus of the Sonoran Desert, with night-blooming white flowers and red fruit.",
+    "caution": "Sharp spines. Protected by Arizona law; never remove or damage one.",
+    "look_closer": [
+      {
+        "months": [
+          4,
+          5,
+          6
+        ],
+        "prompt": "Look at the arm tips for white flowers. Early morning is best."
+      },
+      {
+        "months": [
+          6,
+          7
+        ],
+        "prompt": "Watch for red, split-open fruits and the birds feeding on them."
+      },
+      {
+        "months": [
+          1,
+          2,
+          3,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "prompt": "Find the round nest holes. Who might live inside?"
       }
     ]
   }

@@ -79,7 +79,16 @@ describe("filters and nearby", () => {
     expect(allOn.map((plant) => plant.id).sort()).toEqual(plants.map((plant) => plant.id).sort());
 
     const everyTrait = applyFilters(plants, { ...emptyFilters(), traits: traitOptions(plants) });
-    expect(everyTrait.map((plant) => plant.id)).toEqual(["velvet-mesquite"]);
+    expect(everyTrait.every((plant) => plant.edible && plant.attractsWildlife)).toBe(true);
+    expect(everyTrait.map((plant) => plant.id)).toEqual([
+      "elephant-bush",
+      "engelmann-prickly-pear",
+      "live-oak",
+      "mexican-fan-palm",
+      "olive",
+      "saguaro",
+      "velvet-mesquite",
+    ]);
   });
 
   it("does not change chip width when a filter turns on", () => {

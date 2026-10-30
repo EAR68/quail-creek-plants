@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View, type LayoutChangeEvent, type TextProps, ty
 
 import { PlantImage } from "@/components/PlantImage";
 import { AppText, FavoriteButton } from "@/components/ui";
-import type { ListCardTier } from "@/components/largeType";
+import { STACKED_TITLE_INSET, type ListCardTier } from "@/components/largeType";
 import { distanceLabel } from "@/data/distance";
 import { shortScientificName } from "@/data/text";
 import type { PlantView } from "@/data/types";
@@ -214,7 +214,8 @@ const styles = StyleSheet.create({
     aspectRatio: 16 / 9,
   },
   copyStacked: {
-    padding: theme.space.md,
+    paddingVertical: theme.space.md,
+    paddingHorizontal: STACKED_TITLE_INSET,
   },
   italic: {
     fontStyle: "italic",
