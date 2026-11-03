@@ -61,10 +61,10 @@ describe("fact of the day", () => {
     const afterMidnightUtc = new Date("2026-10-26T02:00:00.000Z");
     expect(factDayKey(afterMidnightUtc)).toBe("2026-10-25");
     const shown = stableFactOfTheDay(afterMidnightUtc);
-    expect(shown?.plantId).toBe("tecoma-orange-jubilee");
-    expect(shown?.commonName).toBe("Orange Jubilee (Orange Bells)");
+    expect(shown?.plantId).toBe("pink-muhly");
+    expect(shown?.commonName).toBe("Pink Muhly");
     expect(shown?.text).toBe(
-      "It's a caterpillar food plant for the plebeian sphinx moth. Hummingbirds and butterflies come for the nectar.",
+      "Pink muhly can handle both drought and flooding.",
     );
     const otherList = plants.map((plant) => ({ ...plant, dailyFacts: [`A different fact about ${plant.commonName}.`] }));
     expect(factOfTheDay(otherList, afterMidnightUtc)?.plantId).not.toBe(shown?.plantId);
@@ -84,7 +84,7 @@ describe("fact of the day", () => {
     });
     expect(hidden.fact?.text).toBe(shown?.text);
     expect(settled.fact?.text).toBe(shown?.text);
-    expect(settled.fact?.plantId).toBe("tecoma-orange-jubilee");
+    expect(settled.fact?.plantId).toBe("pink-muhly");
   });
 
   it("falls back to the first sentence of the summary", () => {

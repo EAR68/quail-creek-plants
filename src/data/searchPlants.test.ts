@@ -55,7 +55,7 @@ describe("plant search", () => {
   });
 
   it("finds a prefix of a real name, including a taxon hidden in the scientific name", () => {
-    expect(ids("red").sort()).toEqual(["lantana", "red-bird-of-paradise", "red-yucca"]);
+    expect(ids("red").sort()).toEqual(["autumn-sage", "baja-fairy-duster", "lantana", "red-bird-of-paradise", "red-yucca"]);
     expect(ids("yucca")).toEqual(["beaked-yucca", "red-yucca"]);
     expect(ids("hesper")).toEqual(["red-yucca"]);
     expect(ids("lady")).toEqual(["slipper-plant"]);

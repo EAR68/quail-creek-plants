@@ -286,7 +286,7 @@ describe("catalog spot links", () => {
         }
       }
     }
-    expect(linked).toBe(113);
+    expect(linked).toBe(195);
     expect(loose).toBe(5);
     const migration = readFileSync("supabase/migrations/20261102180000_photo_spots.sql", "utf8");
     expect(migration).toContain("location_id text");
