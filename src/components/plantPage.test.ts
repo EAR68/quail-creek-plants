@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as photoViewer from "@/components/photoViewer";
 import { captionReverts } from "@/components/photoPager";
 import { PHOTO_GESTURE_DEBUG } from "@/components/photoZoom";
+import { mapSpotOrder } from "@/data/spotGroups";
 import { beginPlantSession } from "@/data/plantSwipe";
 import type { PlantView } from "@/data/types";
 import PlantDetailScreen from "@/app/plant/[id]";
@@ -166,7 +167,8 @@ vi.mock("@/components/PlantImage", () => ({
 }));
 
 vi.mock("@/components/PlantMap", () => ({
-  PlantMap: () => createElement("PlantMap"),
+  PlantMap: (props: { pins?: { number: number; latitude: number }[] }) =>
+    createElement("PlantMap", { pins: props.pins ?? [] }),
 }));
 
 vi.mock("@/state/CatalogProvider", () => ({
@@ -736,6 +738,34 @@ describe("plant page navigation", () => {
     expect(showMe).not.toHaveBeenCalled();
     expect(visibleText(page)).not.toContain("Use my location");
     expect(visibleText(page)).not.toContain("Closest to the clubhouse");
+  });
+
+  it("does not repeat a missing road name, and numbers the small map like the big one", () => {
+    const locations = [
+      { id: "far", latitude: 32.5, longitude: -110.94, pathName: "Far Road" },
+      { id: "near", latitude: 31.8927, longitude: -110.9417, note: "A survey note with no road" },
+    ];
+    plants["red-yucca"] = {
+      ...plant("red-yucca", "Red Yucca"),
+      locations,
+    };
+    const ordered = mapSpotOrder(locations, { permissionGranted: false, device: null });
+    const unnamed = ordered.find((spot) => spot.id === "near");
+    route.id = "red-yucca";
+    route.spot = String(unnamed?.number ?? 1);
+    const page = renderPage();
+    const lines = visibleText(page);
+    expect(lines).toContain(`📍 You came from Spot ${unnamed?.number}`);
+    expect(lines.join("\n")).not.toContain("along Spot");
+    expect(lines.join("\n")).not.toContain("near Spot");
+    act(() => {
+      button(page, "Show Where to find it").props.onPress();
+    });
+    const map = page.root.findAll((node) => String(node.type) === "PlantMap")[0];
+    const pins = (map?.props.pins ?? []) as { number: number; latitude: number }[];
+    expect(pins.find((pin) => pin.latitude === 31.8927)?.number).toBe(ordered.find((spot) => spot.id === "near")?.number);
+    expect(pins.find((pin) => pin.latitude === 32.5)?.number).toBe(ordered.find((spot) => spot.id === "far")?.number);
+    expect(pins.find((pin) => pin.latitude === 31.8927)?.number).not.toBe(2);
   });
 
   it("shows one See where button for a single spot", () => {

@@ -71,7 +71,7 @@ export function mapSpotOrder(
     longitude: row.spot.longitude,
     ...(row.spot.pathName ? { pathName: row.spot.pathName } : {}),
     ...(row.spot.note ? { note: row.spot.note } : {}),
-    place: row.spot.pathName?.trim() ? row.spot.pathName : `Spot ${index + 1}`,
+    place: row.spot.pathName?.trim() || "",
     number: index + 1,
     meters: row.meters,
     curatorIndex: row.curatorIndex,
@@ -83,9 +83,24 @@ export function spotMiles(meters: number, words: boolean): string {
   return `${tenths.toFixed(1)} ${words ? "miles" : "mi"}`;
 }
 
+/** A real road or place. The Spot N fallback is not a place name. */
+export function roadName(spot: OrderedSpot): string | null {
+  const place = spot.place.trim();
+  if (!place || place === `Spot ${spot.number}`) return null;
+  return place;
+}
+
+export function cameFromLabel(spot: OrderedSpot): string {
+  const road = roadName(spot);
+  return road ? `You came from Spot ${spot.number} · along ${road}` : `You came from Spot ${spot.number}`;
+}
+
 export function spotPinAccessLabel(plantName: string, spot: OrderedSpot, fromClubhouse: boolean): string {
   const distance = fromClubhouse ? `${spotMiles(spot.meters, true)} from the clubhouse` : spotMiles(spot.meters, true);
-  return `${plantName} spot ${spot.number}, near ${spot.place}, ${distance}`;
+  const road = roadName(spot);
+  return road
+    ? `${plantName} spot ${spot.number}, near ${road}, ${distance}`
+    : `${plantName} spot ${spot.number}, ${distance}`;
 }
 
 export function spotCameraPadding(bannerHeight: number, sheetHeight: number): {
@@ -143,7 +158,8 @@ export function spotSheetModel(input: {
   const fromClubhouse = input.fromClubhouse === true;
   const rowLabel = (spot: OrderedSpot) => {
     const distance = fromClubhouse ? `${spotMiles(spot.meters, false)} from the clubhouse` : spotMiles(spot.meters, false);
-    return `Spot ${spot.number} · near ${spot.place} · ${distance}`;
+    const road = roadName(spot);
+    return road ? `Spot ${spot.number} · near ${road} · ${distance}` : `Spot ${spot.number} · ${distance}`;
   };
   if (input.selected) {
     const spot = input.spots.find((item) => item.number === input.selected) ?? input.spots[0];
@@ -164,7 +180,7 @@ export function spotSheetModel(input: {
       listButton: null,
       rows: [],
       summary: spot
-        ? `Spot ${spot.number} · along ${spot.place} · ${spotMiles(spot.meters, false)} · ${photoCountPhrase(photos)}`
+        ? `Spot ${spot.number} · ${roadName(spot) ? `along ${roadName(spot)} · ` : ""}${spotMiles(spot.meters, false)} · ${photoCountPhrase(photos)}`
         : null,
       openButton: `Open ${input.plantName} (Spot ${input.selected} photos)`,
       neighbors: large ? null : neighbors,
@@ -212,10 +228,11 @@ function spotGroupTitle(spot: OrderedSpot, count: number): string {
   return `${fallback} · ${spot.place} (${photos})`;
 }
 
-function spotGroup(spot: OrderedSpot, photos: readonly SpotPhoto[], showAll: boolean): PhotoGroup {
+function spotGroup(spot: OrderedSpot, photos: readonly SpotPhoto[], showAll: boolean, heroFile?: string): PhotoGroup {
   const sorted = photosForSpot(photos, spot.id);
-  const preview = showAll ? sorted : sorted.slice(0, 2);
-  const more = sorted.length - preview.length;
+  const afterHero = heroFile ? sorted.filter((photo) => photo.file !== heroFile) : sorted;
+  const preview = showAll ? sorted : afterHero.slice(0, 2);
+  const more = (showAll ? sorted.length : afterHero.length) - preview.length;
   return {
     spotId: spot.id,
     spotNumber: spot.number,
@@ -226,15 +243,15 @@ function spotGroup(spot: OrderedSpot, photos: readonly SpotPhoto[], showAll: boo
   };
 }
 
-function otherGroup(photos: readonly SpotPhoto[]): PhotoGroup | null {
+function otherGroup(photos: readonly SpotPhoto[], plantName: string): PhotoGroup | null {
   if (photos.length === 0) return null;
   return {
     spotId: null,
     spotNumber: null,
-    title: "Other photos",
+    title: `More ${plantName} photos (spot not recorded)`,
     photos: [...photos],
     preview: photos.slice(0, 2),
-    moreLabel: photos.length > 2 ? `+ ${photos.length - 2} more from Other photos` : null,
+    moreLabel: photos.length > 2 ? `+ ${photos.length - 2} more of these` : null,
   };
 }
 
@@ -243,6 +260,7 @@ export function groupPhotosForPin(input: {
   spots: readonly OrderedSpot[];
   openedNumber: number;
   expanded: boolean;
+  plantName?: string;
 }): {
   note: string | null;
   title: string | null;
@@ -262,8 +280,8 @@ export function groupPhotosForPin(input: {
       return a.number - b.number;
     }).map((spot) => spotGroup(spot, input.photos, true)),
   ];
-  const other = otherGroup(loose);
-  if (other) groups.push({ ...other, preview: other.photos });
+  const other = otherGroup(loose, input.plantName ?? "plant");
+  if (other) groups.push({ ...other, preview: other.photos, moreLabel: null });
   if (mine.length === 0) {
     return {
       note: "No photos from this spot yet",
@@ -298,18 +316,18 @@ export function groupPhotosForPin(input: {
 export function groupPhotosForList(input: {
   photos: readonly SpotPhoto[];
   spots: readonly OrderedSpot[];
-  permissionGranted: boolean;
+  permissionGranted?: boolean;
+  plantName?: string;
 }): {
   hero: SpotPhoto | null;
   groups: PhotoGroup[];
   mapLabel: string | null;
 } {
   const single = input.spots.length <= 1;
-  const spotOrder = input.permissionGranted
-    ? [...input.spots].sort((a, b) => a.number - b.number)
-    : [...input.spots].sort((a, b) => a.curatorIndex - b.curatorIndex);
-  const groups = spotOrder.map((spot) => spotGroup(spot, input.photos, single));
-  const other = otherGroup(loosePhotos(input.photos, new Set(input.spots.map((spot) => spot.id))));
+  const heroFile = sortPhotos(input.photos)[0]?.file;
+  const spotOrder = [...input.spots].sort((a, b) => a.number - b.number);
+  const groups = spotOrder.map((spot) => spotGroup(spot, input.photos, single, single ? undefined : heroFile));
+  const other = otherGroup(loosePhotos(input.photos, new Set(input.spots.map((spot) => spot.id))), input.plantName ?? "plant");
   if (other) groups.push(single ? { ...other, preview: other.photos, moreLabel: null } : other);
   const sorted = sortPhotos(input.photos);
   return {

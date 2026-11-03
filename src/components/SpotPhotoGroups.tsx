@@ -14,6 +14,7 @@ export function SpotPhotoGroups({
   spots,
   openedNumber,
   permissionGranted,
+  plantName = "plant",
   onSeeMap,
 }: {
   mode: "pin" | "list";
@@ -21,12 +22,13 @@ export function SpotPhotoGroups({
   spots: readonly OrderedSpot[];
   openedNumber: number | null;
   permissionGranted: boolean;
+  plantName?: string;
   onSeeMap?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [openedGroups, setOpenedGroups] = useState<Record<string, boolean>>({});
   if (mode === "pin" && openedNumber) {
-    const state = groupPhotosForPin({ photos, spots, openedNumber, expanded });
+    const state = groupPhotosForPin({ photos, spots, openedNumber, expanded, plantName });
     const groups = state.note || expanded ? state.groups : [];
     return (
       <View style={styles.block}>
@@ -60,7 +62,7 @@ export function SpotPhotoGroups({
       </View>
     );
   }
-  const listed = groupPhotosForList({ photos, spots, permissionGranted });
+  const listed = groupPhotosForList({ photos, spots, permissionGranted, plantName });
   return (
     <View style={styles.block}>
       {listed.hero ? <PlantImage file={listed.hero.file} remoteUri={listed.hero.remoteUri} label={listed.hero.caption} /> : null}

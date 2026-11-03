@@ -1,5 +1,5 @@
 import * as Application from "expo-application";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { appVersionLabel, installedAppVersion } from "@/components/appVersion";
 import { openLink } from "@/components/FormattedText";
@@ -13,6 +13,7 @@ export default function AboutScreen() {
   const installed = installedAppVersion(
     Application.nativeApplicationVersion,
     Application.nativeBuildVersion,
+    Platform.OS,
   );
   return (
     <Screen header={<BackBar label="Back" />} landmark="About This App">

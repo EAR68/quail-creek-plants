@@ -22,11 +22,11 @@ describe("about version", () => {
       packages: { "": { version: string } };
     };
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android.versionCode).toBe(34);
+    expect(app.expo.android.versionCode).toBe(35);
     expect(pkg.version).toBe(app.expo.version);
     expect(lock.version).toBe(app.expo.version);
     expect(lock.packages[""].version).toBe(app.expo.version);
-    expect(appVersionLabel(app.expo.version, app.expo.android.versionCode)).toBe("Version 1.0.1 (34)");
+    expect(appVersionLabel(app.expo.version, app.expo.android.versionCode)).toBe("Version 1.0.1 (35)");
 
     const about = readFileSync("src/app/about.tsx", "utf8");
     const versionModule = readFileSync("src/components/appVersion.ts", "utf8");
@@ -56,5 +56,27 @@ describe("about version", () => {
     const shown = installedAppVersion(null, null);
     expect(shown).toEqual({ version: app.expo.version, build: String(app.expo.android.versionCode) });
     expect(label(shown.version, shown.build)).toBe(`Version ${app.expo.version} (${app.expo.android.versionCode})`);
+  });
+
+  it("uses the Android versionCode when the native build is null on Android", async () => {
+    const { installedAppVersion } = await import("@/components/appVersion");
+    const app = JSON.parse(readFileSync("app.json", "utf8")) as {
+      expo: { version: string; android: { versionCode: number }; ios: { buildNumber: string } };
+    };
+    const shown = installedAppVersion(null, null, "android");
+    expect(shown).toEqual({ version: app.expo.version, build: String(app.expo.android.versionCode) });
+    expect(shown.build).not.toBe(app.expo.ios.buildNumber);
+  });
+
+  it("uses the iOS build number when the native build is null on iOS", async () => {
+    const { installedAppVersion } = await import("@/components/appVersion");
+    const app = JSON.parse(readFileSync("app.json", "utf8")) as {
+      expo: { version: string; android: { versionCode: number }; ios: { buildNumber: string } };
+    };
+    const shown = installedAppVersion(null, null, "ios");
+    expect(shown).toEqual({ version: app.expo.version, build: app.expo.ios.buildNumber });
+    expect(shown.build).not.toBe(String(app.expo.android.versionCode));
+    const about = readFileSync("src/app/about.tsx", "utf8");
+    expect(about).toContain("Platform.OS");
   });
 });

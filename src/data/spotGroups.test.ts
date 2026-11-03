@@ -12,6 +12,8 @@ import {
   paintSpotModePins,
   spotBannerCopy,
   spotCameraPadding,
+  cameFromLabel,
+  spotMiles,
   spotPinAccessLabel,
   spotSheetModel,
   SPOT_PIN_DP,
@@ -185,40 +187,60 @@ describe("photos grouped by spot", () => {
     expect(closed.title).toBe(`Photos from Spot ${spot1.number} (4)`);
     expect(closed.photos.map((photo) => photo.file)).toEqual(["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     expect(closed.expandLabel).toBe("See photos from all 3 spots (3 more)");
-    const open = groupPhotosForPin({ photos, spots: ordered, openedNumber: spot1.number, expanded: true });
+    const open = groupPhotosForPin({
+      photos,
+      spots: ordered,
+      openedNumber: spot1.number,
+      expanded: true,
+      plantName: "Ocotillo",
+    });
     expect(open.collapseLabel).toBe(`Show only Spot ${spot1.number} photos`);
     expect(open.groups[0]?.spotNumber).toBe(spot1.number);
-    expect(open.groups.at(-1)?.title).toBe("Other photos");
+    expect(open.groups.at(-1)?.title).toBe("More Ocotillo photos (spot not recorded)");
     expect(open.groups.at(-1)?.photos.map((photo) => photo.file)).toEqual(["loose.jpg", "pending.jpg"]);
   });
 
   it("shows every group when the opened spot has no photos", () => {
     const ordered = mapSpotOrder(spots, { permissionGranted: false, device: null });
     const empty = ordered.find((spot) => spot.id === "a")!;
-    const state = groupPhotosForPin({ photos, spots: ordered, openedNumber: empty.number, expanded: false });
+    const state = groupPhotosForPin({
+      photos,
+      spots: ordered,
+      openedNumber: empty.number,
+      expanded: false,
+      plantName: "Ocotillo",
+    });
     expect(state.note).toBe("No photos from this spot yet");
     expect(state.title).toBeNull();
     expect(state.groups.map((group) => group.spotNumber)).toContain(empty.number);
-    expect(state.groups.some((group) => group.title === "Other photos")).toBe(true);
+    expect(state.groups.some((group) => group.title === "More Ocotillo photos (spot not recorded)")).toBe(true);
   });
 
   it("lists a hero, two photos per group, and unlinked photos last", () => {
     const granted = mapSpotOrder(spots, { permissionGranted: true, device });
-    const listed = groupPhotosForList({ photos, spots: granted, permissionGranted: true });
+    const listed = groupPhotosForList({ photos, spots: granted, permissionGranted: true, plantName: "Ocotillo" });
     expect(listed.hero?.file).toBe("a.jpg");
     expect(listed.groups[0]?.spotNumber).toBe(granted[0]?.number);
     const rich = listed.groups.find((group) => group.photos.length === 4);
-    expect(rich?.preview).toHaveLength(2);
-    expect(rich?.moreLabel).toBe(`+ 2 more from Spot ${rich?.spotNumber}`);
-    expect(listed.groups.at(-1)?.title).toBe("Other photos");
+    expect(rich?.preview.map((photo) => photo.file)).toEqual(["b.jpg", "c.jpg"]);
+    expect(rich?.preview.map((photo) => photo.file)).not.toContain("a.jpg");
+    expect(rich?.moreLabel).toBe(`+ 1 more from Spot ${rich?.spotNumber}`);
+    expect(listed.groups.at(-1)?.title).toBe("More Ocotillo photos (spot not recorded)");
     expect(listed.mapLabel).toBe("See all 3 spots on the map");
 
     const curator = groupPhotosForList({
-      photos,
+      photos: [
+        ...photos,
+        { file: "loose-2.jpg", caption: "Loose 2", sortOrder: 8, locationId: null },
+        { file: "loose-3.jpg", caption: "Loose 3", sortOrder: 9, locationId: null },
+      ],
       spots: mapSpotOrder(spots, { permissionGranted: false, device: null }),
       permissionGranted: false,
+      plantName: "Ocotillo",
     });
-    expect(curator.groups.filter((group) => group.spotNumber).map((group) => group.spotId)).toEqual(["a", "b", "c"]);
+    const more = curator.groups.at(-1);
+    expect(more?.moreLabel).toBe("+ 2 more of these");
+    expect(curator.groups.filter((group) => group.spotNumber).map((group) => group.spotNumber)).toEqual([1, 2, 3]);
   });
 
   it("keeps a single-spot plant as one full group", () => {
@@ -243,8 +265,35 @@ describe("catalog spot links", () => {
     const spot = ordered.find((item) => item.id === "red-yucca-3");
     expect(spot?.pathName).toBeUndefined();
     expect(spot?.note).toContain("2026-11-02");
-    expect(spot?.place).toBe(`Spot ${spot?.number}`);
+    expect(spot?.place).toBe("");
+    expect(spot?.place).not.toBe(`Spot ${spot?.number}`);
     expect(spot?.place).not.toContain("Quail Creek");
+    const miles = spotMiles(spot!.meters, false);
+    const longMiles = spotMiles(spot!.meters, true);
+    expect(spotPinAccessLabel("Red Yucca", spot!, false)).toBe(`Red Yucca spot ${spot!.number}, ${longMiles}`);
+    expect(spotPinAccessLabel("Red Yucca", spot!, false)).not.toContain("near");
+    const selected = spotSheetModel({
+      plantName: "Red Yucca",
+      spots: ordered,
+      selected: spot!.number,
+      listOpen: false,
+      fontScale: 1,
+      photoCounts: { [spot!.number]: 2 },
+    });
+    expect(selected.summary).toBe(`Spot ${spot!.number} · ${miles} · 2 photos`);
+    expect(selected.summary).not.toContain("along");
+    const list = spotSheetModel({
+      plantName: "Red Yucca",
+      spots: ordered,
+      selected: null,
+      listOpen: true,
+      fontScale: 1,
+      photoCounts: {},
+    });
+    const row = list.rows.find((item) => item.number === spot!.number);
+    expect(row?.label).toBe(`Spot ${spot!.number} · ${miles}`);
+    expect(row?.label).not.toContain("near");
+    expect(cameFromLabel(spot!)).toBe(`You came from Spot ${spot!.number}`);
   });
 
   it("maps location id onto the photo and the spot", () => {

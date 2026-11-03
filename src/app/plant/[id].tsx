@@ -21,7 +21,7 @@ import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
 import { parseSpotParam, plantSpotState, spotMapParams, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
-import { mapSpotOrder } from "@/data/spotGroups";
+import { cameFromLabel, mapSpotOrder, spotPinAccessLabel } from "@/data/spotGroups";
 import { SpotPhotoGroups } from "@/components/SpotPhotoGroups";
 import {
   plantChangeAnnouncement,
@@ -222,16 +222,21 @@ function PlantBody({
   const category = plant.category;
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
   const spots = visibleSpots(plant.locations);
-  const pins: MapPinInput[] = spots.map((spot, index) => ({
-    id: plant.id,
-    name: privateYardPinName(plant.commonName, spot.privateYard),
-    number: index + 1,
-    latitude: spot.latitude,
-    longitude: spot.longitude,
-    color: theme.colors.saguaro,
-    glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
-    accessLabel: `${plant.commonName} spot ${index + 1}`,
-  }));
+  const pins: MapPinInput[] = orderedSpots.map((spot) => {
+    const source = spots.find(
+      (item) => Math.abs(item.latitude - spot.latitude) < 1e-6 && Math.abs(item.longitude - spot.longitude) < 1e-6,
+    );
+    return {
+      id: plant.id,
+      name: privateYardPinName(plant.commonName, source?.privateYard),
+      number: spot.number,
+      latitude: spot.latitude,
+      longitude: spot.longitude,
+      color: theme.colors.saguaro,
+      glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
+      accessLabel: spotPinAccessLabel(plant.commonName, spot, !permissionGranted),
+    };
+  });
 
   const multi = orderedSpots.length > 1;
   const photoInput = plant.photos.map((photo) => ({
@@ -251,6 +256,7 @@ function PlantBody({
           spots={orderedSpots}
           openedNumber={null}
           permissionGranted={permissionGranted}
+          plantName={plant.commonName}
           onSeeMap={() =>
             router.push({ pathname: "/map", params: spotMapParams(plant.id, { kind: "all", label: "See where" }) })
           }
@@ -260,7 +266,7 @@ function PlantBody({
         {plant.commonName}
       </AppText>
       {found ? <AppText>{found}</AppText> : null}
-      {openedSpot ? <AppText>{`📍 You came from Spot ${openedSpot.number} · along ${openedSpot.place}`}</AppText> : null}
+      {openedSpot ? <AppText>{`📍 ${cameFromLabel(openedSpot)}`}</AppText> : null}
       {multi && openedSpot ? (
         <SpotPhotoGroups
           mode="pin"
@@ -268,6 +274,7 @@ function PlantBody({
           spots={orderedSpots}
           openedNumber={openedSpot.number}
           permissionGranted={permissionGranted}
+          plantName={plant.commonName}
         />
       ) : null}
       {spotBar}
