@@ -572,6 +572,10 @@ export default function MapScreen() {
         }}
         onTiles={setTilesIncomplete}
         onShowList={() => setShowList(true)}
+        onSpotList={() => {
+          setSpotPick(null);
+          setSpotListOpen(true);
+        }}
       />
       {seeAll && focusPlant ? (
         <View

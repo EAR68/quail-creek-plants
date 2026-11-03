@@ -10,6 +10,7 @@ export type MapCanvasHandle = {
   setSelected: (id: string | null, center?: boolean, spot?: number | null) => void;
   setChrome: (chrome: object) => void;
   focusSpots: (plantId: string, topPad: number, bottomPad?: number) => void;
+  clearSpotZoom: () => void;
   reload: () => void;
 };
 
@@ -47,6 +48,9 @@ export const MapCanvas = forwardRef<
       const top = Number.isFinite(topPad) ? Math.round(topPad) : 0;
       const bottom = Number.isFinite(bottomPad) ? Math.round(bottomPad) : 0;
       webRef.current?.injectJavaScript(`window.focusSpots && window.focusSpots(${id}, ${top}, ${bottom}); true;`);
+    },
+    clearSpotZoom() {
+      webRef.current?.injectJavaScript("window.clearSpotZoom && window.clearSpotZoom(); true;");
     },
     setChrome(chrome: object) {
       const value = JSON.stringify(chrome);

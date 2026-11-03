@@ -41,6 +41,7 @@ export function PlantMap({
   onRetry,
   fallbackMode = "inline",
   onCluster,
+  onSpotList,
   chrome = null,
   announceList = false,
 }: {
@@ -48,6 +49,7 @@ export function PlantMap({
   userLocation?: LatLon | null;
   onSelect?: (id: string, spot?: number) => void;
   onCluster?: (ids: string[]) => void;
+  onSpotList?: () => void;
   height?: number;
   fill?: boolean;
   selectedId?: string | null;
@@ -251,6 +253,7 @@ export function PlantMap({
       mapRef.current?.focusSpots(spotSetId, spotSetPaddingTop, spotSetPaddingBottom);
       return;
     }
+    mapRef.current?.clearSpotZoom();
     mapRef.current?.setSelected(selectedId, Boolean(focusId && selectedId === focusId), focusSpot);
   }, [focusId, focusSpot, ready, selectedId, spotSetId, spotSetPaddingBottom, spotSetPaddingTop]);
 
@@ -303,6 +306,7 @@ export function PlantMap({
         onSelect?.(message.id, Number.isFinite(spot) && spot > 0 ? spot : undefined);
       }
       if (message.type === "cluster" && Array.isArray(message.ids)) onCluster?.(message.ids);
+      if (message.type === "spot-list") onSpotList?.();
     } catch {
       // Ignore messages that are not from our map page.
     }

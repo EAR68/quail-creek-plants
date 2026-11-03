@@ -1229,7 +1229,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         return name + " spots " + list + ", and " + numbers[numbers.length - 1] + ", tap to zoom in";
       }
       function zoomMergedAt(lon, lat) {
-        const nextZoom = Math.min(MAX_ZOOM, (map.getZoom() || 0) + 2);
+        const current = map.getZoom() || 0;
+        const ceiling = Math.min(MAX_ZOOM, map.getMaxZoom ? map.getMaxZoom() : MAX_ZOOM);
+        if (current >= ceiling - 0.05) {
+          post({ type: "log", level: "info", message: "spot-merge list" });
+          post({ type: "spot-list" });
+          return;
+        }
+        const nextZoom = Math.min(ceiling, current + 2);
         mergedAtZoom = null;
         post({ type: "log", level: "info", message: "spot-merge zoom " + nextZoom });
         easeCamera({ center: [lon, lat], zoom: nextZoom, duration: 450 }, "spot-merge");
@@ -1412,8 +1419,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             "circle-color": spotMode ? "#EADBC2" : "#2F5D3A",
             "circle-opacity": spotMode ? 0.35 : 1,
             "circle-radius": 22,
-            "circle-stroke-width": 3,
-            "circle-stroke-color": "#FFFFFF",
+            "circle-stroke-width": spotMode ? 1 : 3,
+            "circle-stroke-color": spotMode ? "#1F1A17" : "#FFFFFF",
             "circle-stroke-opacity": spotMode ? 0.35 : 1
           }
         });
@@ -1443,7 +1450,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             "circle-opacity": ["coalesce", ["get", "opacity"], 1],
             "circle-radius": ["coalesce", ["to-number", ["get", "radius"]], 24],
             "circle-stroke-width": ["coalesce", ["to-number", ["get", "strokeWidth"]], 3],
-            "circle-stroke-color": ["coalesce", ["get", "stroke"], "#FFFFFF"]
+            "circle-stroke-color": ["coalesce", ["get", "stroke"], "#FFFFFF"],
+            "circle-stroke-opacity": ["coalesce", ["get", "opacity"], 1]
           }
         });
         if (iconsOk) {
@@ -1451,7 +1459,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             id: "pin-icon",
             type: "symbol",
             source: "plants",
-            filter: ["all", ["!", ["has", "point_count"]], ["!=", ["get", "numbered"], 1]],
+            filter: spotMode ? ["==", ["get", "numbered"], 1] : ["all", ["!", ["has", "point_count"]], ["!=", ["get", "numbered"], 1]],
             layout: {
               "icon-image": ["get", "icon"],
               "icon-size": 1,
@@ -1910,9 +1918,15 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         pinFocused = true;
         frameNeighbors(pin);
       };
+      window.clearSpotZoom = function () {
+        if (map.setMinZoom) map.setMinZoom(null);
+      };
       window.focusSpots = function (plantId, topPad, bottomPad) {
         selectedSpot = null;
-        if (!plantId) return;
+        if (!plantId) {
+          window.clearSpotZoom();
+          return;
+        }
         showSelected(null);
         pinFocused = false;
         const matches = [];

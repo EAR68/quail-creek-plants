@@ -10,6 +10,7 @@ import {
   isLargeSpotText,
   mapSpotOrder,
   mergeOverlappingSpots,
+  mergedPinOpensList,
   paintSpotModePins,
   spotBannerCopy,
   spotCameraPadding,
@@ -17,6 +18,7 @@ import {
   spotMiles,
   spotPinAccessLabel,
   spotSheetModel,
+  spotsOverlapAtZoom,
   SPOT_PIN_DP,
   SELECTED_SPOT_DP,
 } from "@/data/spotGroups";
@@ -75,6 +77,14 @@ describe("spot map ordering and padding", () => {
     expect(html).toContain("tap to zoom in");
     expect(html).toContain("SPOT_MIN_ZOOM");
     expect(html).toContain("minZoom");
+    expect(html).toContain("clearSpotZoom");
+    expect(html).toContain("setMinZoom(null)");
+    expect(html).toContain('type: "spot-list"');
+    expect(html).toContain('spotMode ? "#1F1A17" : "#FFFFFF"');
+    expect(html).toContain("spotMode ? 1 : 3");
+    expect(readFileSync("src/components/PlantMap.tsx", "utf8")).toContain("clearSpotZoom");
+    expect(readFileSync("src/components/PlantMap.tsx", "utf8")).toContain('message.type === "spot-list"');
+    expect(readFileSync("src/app/(tabs)/map.tsx", "utf8")).toContain("onSpotList");
   });
 
   it("describes the sheet for 1x text and for large text", () => {
@@ -180,7 +190,16 @@ describe("spot map ordering and padding", () => {
       numbered: true,
     });
     expect(otherNumber).toMatchObject({ radius: 30, opacity: 0.5, tappable: true, color: "#A3402A" });
-    expect(otherPlant).toMatchObject({ opacity: 0.35, tappable: false, numbered: false, cluster: true, zIndex: 0 });
+    expect(otherPlant).toMatchObject({
+      opacity: 0.35,
+      tappable: false,
+      numbered: false,
+      cluster: true,
+      zIndex: 0,
+      color: "#EADBC2",
+      stroke: "#1F1A17",
+      strokeWidth: 1,
+    });
     expect(selected).toMatchObject({ cluster: false, zIndex: 2, stroke: "#FFFFFF", strokeWidth: 3 });
   });
 
@@ -221,6 +240,13 @@ describe("spot map ordering and padding", () => {
     expect(three).toHaveLength(1);
     expect(three[0]?.label).toBe("1 + 2 + 3");
     expect(three[0]?.accessLabel).toBe("Red Yucca spots 1, 2, and 3, tap to zoom in");
+    const nearIdentical = [
+      { latitude: 31.893394, longitude: -110.956029 },
+      { latitude: 31.8934, longitude: -110.956029 },
+    ];
+    expect(spotsOverlapAtZoom(nearIdentical[0]!, nearIdentical[1]!, 19)).toBe(true);
+    expect(mergedPinOpensList(19, 19)).toBe(true);
+    expect(mergedPinOpensList(17, 19)).toBe(false);
   });
 });
 
