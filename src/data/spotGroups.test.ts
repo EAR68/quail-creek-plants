@@ -9,6 +9,7 @@ import {
   groupPhotosForPin,
   isLargeSpotText,
   mapSpotOrder,
+  mergeOverlappingSpots,
   paintSpotModePins,
   spotBannerCopy,
   spotCameraPadding,
@@ -69,6 +70,11 @@ describe("spot map ordering and padding", () => {
     const html = readFileSync("src/components/mapHtml.ts", "utf8");
     expect(html).toContain("bottomPad");
     expect(html).toContain("tappable");
+    expect(html).toContain("spot-pins");
+    expect(html).toContain("#EADBC2");
+    expect(html).toContain("tap to zoom in");
+    expect(html).toContain("SPOT_MIN_ZOOM");
+    expect(html).toContain("minZoom");
   });
 
   it("describes the sheet for 1x text and for large text", () => {
@@ -124,6 +130,16 @@ describe("spot map ordering and padding", () => {
     });
     expect(largeSelected.neighbors).toBeNull();
     expect(largeSelected.allSpots).toBe("All 3 spots");
+    const single = spotSheetModel({
+      plantName: "Threadleaf Groundsel",
+      spots: mapSpotOrder([nearClub], { permissionGranted: false, device: null }),
+      selected: 1,
+      listOpen: false,
+      fontScale: 2,
+      photoCounts: { 1: 3 },
+    });
+    expect(single.allSpots).toBeNull();
+    expect(single.listButton).toBeNull();
     expect(SPOT_PIN_DP).toBe(60);
     expect(SELECTED_SPOT_DP).toBe(72);
     expect(theme.colors.terracotta).toBe("#A3402A");
@@ -164,7 +180,47 @@ describe("spot map ordering and padding", () => {
       numbered: true,
     });
     expect(otherNumber).toMatchObject({ radius: 30, opacity: 0.5, tappable: true, color: "#A3402A" });
-    expect(otherPlant).toMatchObject({ opacity: 0.35, tappable: false, numbered: false });
+    expect(otherPlant).toMatchObject({ opacity: 0.35, tappable: false, numbered: false, cluster: true, zIndex: 0 });
+    expect(selected).toMatchObject({ cluster: false, zIndex: 2, stroke: "#FFFFFF", strokeWidth: 3 });
+  });
+
+  it("merges the selected plant's overlapping spots and leaves distant ones separate", () => {
+    const merged = mergeOverlappingSpots({
+      plantName: "Red Yucca",
+      spots: [
+        { number: 1, latitude: 31.893394, longitude: -110.956029 },
+        { number: 2, latitude: 31.8934, longitude: -110.956029 },
+        { number: 4, latitude: 32.4, longitude: -111.4 },
+      ],
+      zoom: 16,
+      clusterPx: 54,
+    });
+    const overlap = merged.find((pin) => pin.numbers.length > 1);
+    const alone = merged.find((pin) => pin.numbers.length === 1);
+    expect(overlap).toMatchObject({
+      label: "1 + 2",
+      accessLabel: "Red Yucca spots 1 and 2, tap to zoom in",
+      color: "#A3402A",
+      stroke: "#FFFFFF",
+      radius: 30,
+      opacity: 1,
+      tappable: true,
+      zoomIn: true,
+    });
+    expect(alone).toMatchObject({ label: "4", zoomIn: false, tappable: true, color: "#A3402A" });
+    const three = mergeOverlappingSpots({
+      plantName: "Red Yucca",
+      spots: [
+        { number: 1, latitude: 31.89, longitude: -110.94 },
+        { number: 2, latitude: 31.89001, longitude: -110.94 },
+        { number: 3, latitude: 31.89002, longitude: -110.94 },
+      ],
+      zoom: 14,
+      clusterPx: 54,
+    });
+    expect(three).toHaveLength(1);
+    expect(three[0]?.label).toBe("1 + 2 + 3");
+    expect(three[0]?.accessLabel).toBe("Red Yucca spots 1, 2, and 3, tap to zoom in");
   });
 });
 

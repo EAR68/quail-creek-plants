@@ -186,7 +186,7 @@ export function spotSheetModel(input: {
       neighbors: large ? null : neighbors,
       previous: large ? null : (previous?.number ?? null),
       next: large ? null : (next?.number ?? null),
-      allSpots: large ? `All ${count} spots` : null,
+      allSpots: large && count > 1 ? `All ${count} spots` : null,
       stacked: large,
     };
   }
@@ -194,7 +194,7 @@ export function spotSheetModel(input: {
   return {
     prompt: large || input.listOpen ? null : "Tap a numbered spot, or pick one:",
     closest: large || input.listOpen || !closest ? null : { number: closest.number, label: rowLabel(closest), go: "Go here" },
-    listButton: input.listOpen ? null : `Show list of all ${count} spots`,
+    listButton: input.listOpen || count < 2 ? null : `Show list of all ${count} spots`,
     rows: input.listOpen ? input.spots.map((spot) => ({ number: spot.number, label: rowLabel(spot), go: "Go here" })) : [],
     summary: null,
     openButton: null,
@@ -337,6 +337,99 @@ export function groupPhotosForList(input: {
   };
 }
 
+const CLUSTER_PX = 54;
+const METERS_PER_PIXEL = 156543.03392;
+
+/** Screen size of one pixel at this latitude and zoom. */
+export function metersPerPixel(latitude: number, zoom: number): number {
+  return (METERS_PER_PIXEL * Math.cos((latitude * Math.PI) / 180)) / 2 ** zoom;
+}
+
+export function spotsOverlapAtZoom(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number },
+  zoom: number,
+  clusterPx = CLUSTER_PX,
+): boolean {
+  const meters = distanceMeters(a, b);
+  const latitude = (a.latitude + b.latitude) / 2;
+  return meters <= metersPerPixel(latitude, zoom) * clusterPx;
+}
+
+export function mergedSpotAccessLabel(plantName: string, numbers: readonly number[]): string {
+  const sorted = [...numbers].sort((left, right) => left - right);
+  if (sorted.length <= 1) return `${plantName} spot ${sorted[0] ?? 1}`;
+  const list =
+    sorted.length === 2
+      ? `${sorted[0]} and ${sorted[1]}`
+      : `${sorted.slice(0, -1).join(", ")}, and ${sorted[sorted.length - 1]}`;
+  return `${plantName} spots ${list}, tap to zoom in`;
+}
+
+export type MergedSpotPin = {
+  numbers: number[];
+  label: string;
+  accessLabel: string;
+  latitude: number;
+  longitude: number;
+  color: string;
+  opacity: number;
+  radius: number;
+  stroke: string;
+  strokeWidth: number;
+  tappable: boolean;
+  zoomIn: boolean;
+};
+
+/** Group this plant's spots that would share a cluster circle at the fitted zoom. */
+export function mergeOverlappingSpots(input: {
+  plantName: string;
+  spots: readonly { number: number; latitude: number; longitude: number }[];
+  zoom: number;
+  clusterPx?: number;
+}): MergedSpotPin[] {
+  const parent = input.spots.map((_, index) => index);
+  const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index]!)));
+  const unite = (left: number, right: number) => {
+    parent[find(left)] = find(right);
+  };
+  for (let left = 0; left < input.spots.length; left += 1) {
+    for (let right = left + 1; right < input.spots.length; right += 1) {
+      const a = input.spots[left]!;
+      const b = input.spots[right]!;
+      if (spotsOverlapAtZoom(a, b, input.zoom, input.clusterPx)) unite(left, right);
+    }
+  }
+  const groups = new Map<number, { number: number; latitude: number; longitude: number }[]>();
+  input.spots.forEach((spot, index) => {
+    const root = find(index);
+    const list = groups.get(root) ?? [];
+    list.push(spot);
+    groups.set(root, list);
+  });
+  return [...groups.values()].map((group) => {
+    const numbers = group.map((spot) => spot.number).sort((left, right) => left - right);
+    const merged = numbers.length > 1;
+    return {
+      numbers,
+      label: numbers.join(" + "),
+      accessLabel: mergedSpotAccessLabel(input.plantName, numbers),
+      latitude: group.reduce((sum, spot) => sum + spot.latitude, 0) / group.length,
+      longitude: group.reduce((sum, spot) => sum + spot.longitude, 0) / group.length,
+      color: theme.colors.terracotta,
+      opacity: 1,
+      radius: SPOT_PIN_DP / 2,
+      stroke: "#FFFFFF",
+      strokeWidth: 3,
+      tappable: true,
+      zoomIn: merged,
+    };
+  });
+}
+
+export const OTHER_CLUSTER_COLOR = theme.colors.sandDeep;
+export const OTHER_CLUSTER_OPACITY = 0.35;
+
 export function paintSpotModePins<T extends { id: string; name: string; number: number; latitude: number; longitude: number }>(
   input: {
     pins: readonly T[];
@@ -353,16 +446,24 @@ export function paintSpotModePins<T extends { id: string; name: string; number: 
   tappable: boolean;
   radius: number;
   accessLabel: string;
+  cluster: boolean;
+  zIndex: number;
+  stroke: string;
+  strokeWidth: number;
 })[] {
   return input.pins.map((pin) => {
     if (pin.id !== input.plantId) {
       return {
         ...pin,
-        opacity: 0.35,
+        opacity: OTHER_CLUSTER_OPACITY,
         color: theme.colors.saguaro,
         numbered: false,
         tappable: false,
+        cluster: true,
+        zIndex: 0,
         radius: 24,
+        stroke: "#FFFFFF",
+        strokeWidth: SPOT_BORDER_DP,
         accessLabel: pin.name,
       };
     }
@@ -378,7 +479,11 @@ export function paintSpotModePins<T extends { id: string; name: string; number: 
       color: theme.colors.terracotta,
       numbered: true,
       tappable: true,
+      cluster: false,
+      zIndex: 2,
       radius: (selected ? SELECTED_SPOT_DP : SPOT_PIN_DP) / 2,
+      stroke: "#FFFFFF",
+      strokeWidth: SPOT_BORDER_DP,
       accessLabel: match ? spotPinAccessLabel(input.plantName, match, input.fromClubhouse) : pin.name,
     };
   });
