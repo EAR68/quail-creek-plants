@@ -33,6 +33,7 @@ describe("catalog adapter", () => {
     expect(datura?.photos[0]).toEqual({
       file: "sacred-datura_2_flower.jpg",
       caption: "Desert Thorn-apple: a close look at the flowers",
+      locationId: "sacred-datura-1",
     });
   });
 

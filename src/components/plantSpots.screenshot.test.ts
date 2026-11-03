@@ -3,13 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolvePlantSpotsScreenshotDir } from "@/components/plantSpotsScreenshotDir";
 
-import {
-  CLUBHOUSE_NOTE,
-  foundInLine,
-  seeAllBanner,
-  SHOW_ALL_PLANTS_LABEL,
-  USE_MY_LOCATION_LABEL,
-} from "@/data/plantSpots";
+import { foundInLine, seeAllBanner, SHOW_ALL_PLANTS_LABEL } from "@/data/plantSpots";
 import { theme } from "@/theme/theme";
 
 type PageShot = {
@@ -39,8 +33,8 @@ function plantHtml(kind: PageShot["kind"], scale: number): string {
     kind === "one"
       ? button("See where")
       : kind === "pin"
-        ? `${button("Back to this spot")}${button("See all 3 spots")}`
-        : `<p class="note">${CLUBHOUSE_NOTE}</p>${button("Nearest spot")}${button("See all 3 spots")}<a class="loc">${USE_MY_LOCATION_LABEL}</a>`;
+        ? `${button("Back to this spot")}${button("See where (3 spots)")}`
+        : button("See where (3 spots)");
   const sticky = scale < 2 || kind !== "nearest";
   const block = `<div class="actions${sticky ? " sticky" : ""}">${actions}</div>`;
   return `<!doctype html><meta charset="utf-8"><style>

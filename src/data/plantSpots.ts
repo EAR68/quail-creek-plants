@@ -15,7 +15,7 @@ export const CLUBHOUSE: LatLon = {
 
 export const CLUBHOUSE_NOTE = "Closest to the clubhouse";
 export const USE_MY_LOCATION_LABEL = "Use my location";
-export const SHOW_ALL_PLANTS_LABEL = "Show all plants";
+export const SHOW_ALL_PLANTS_LABEL = "✕ Show all plants";
 export const OTHER_PIN_OPACITY = 0.35;
 export const SPOT_PIN_COLOR = theme.colors.terracotta;
 
@@ -72,7 +72,7 @@ export function seeAllBanner(count: number, plantName: string): string {
 }
 
 export function seeAllLabel(count: number): string {
-  return `See all ${count} spots`;
+  return `See where (${count} spots)`;
 }
 
 export function visibleSpots<T extends { status?: string }>(spots: readonly T[]): T[] {
@@ -99,17 +99,11 @@ export function plantSpotActions(input: {
 }): SpotAction[] {
   if (input.count <= 0) return [];
   if (input.count === 1) return [{ kind: "where", label: "See where", spot: 1 }];
+  const seeWhere = { kind: "all" as const, label: seeAllLabel(input.count) };
   if (input.openedSpot && input.openedSpot >= 1 && input.openedSpot <= input.count) {
-    return [
-      { kind: "back", label: "Back to this spot", spot: input.openedSpot },
-      { kind: "all", label: seeAllLabel(input.count) },
-    ];
+    return [{ kind: "back", label: "Back to this spot", spot: input.openedSpot }, seeWhere];
   }
-  const nearest = Math.min(Math.max(input.nearestSpot, 1), input.count);
-  return [
-    { kind: "nearest", label: "Nearest spot", spot: nearest },
-    { kind: "all", label: seeAllLabel(input.count) },
-  ];
+  return [seeWhere];
 }
 
 export function nearestIndex(spots: readonly LatLon[], origin: LatLon): number {
@@ -259,9 +253,9 @@ export function plantSpotState(input: {
     openedSpot: input.openedSpot,
     nearestSpot: nearest.spot,
   });
-  const nearestMode = actions.some((action) => action.kind === "nearest");
-  const hasNote = nearestMode && nearest.note != null;
-  const hasLink = nearestMode && nearest.showUseMyLocation;
+  const hasNote = false;
+  const hasLink = false;
+  void nearest;
   const height = spotActionBlockHeight({
     buttonCount: actions.length,
     fontScale: input.fontScale,

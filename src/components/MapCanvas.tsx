@@ -9,7 +9,7 @@ export type MapCanvasHandle = {
   setUserLocation: (latitude: number, longitude: number) => void;
   setSelected: (id: string | null, center?: boolean, spot?: number | null) => void;
   setChrome: (chrome: object) => void;
-  focusSpots: (plantId: string, topPad: number) => void;
+  focusSpots: (plantId: string, topPad: number, bottomPad?: number) => void;
   reload: () => void;
 };
 
@@ -42,10 +42,11 @@ export const MapCanvas = forwardRef<
         `window.setSelected && window.setSelected(${value}, ${center ? "true" : "false"}, ${spotValue}); true;`,
       );
     },
-    focusSpots(plantId: string, topPad: number) {
+    focusSpots(plantId: string, topPad: number, bottomPad = 0) {
       const id = JSON.stringify(plantId);
       const top = Number.isFinite(topPad) ? Math.round(topPad) : 0;
-      webRef.current?.injectJavaScript(`window.focusSpots && window.focusSpots(${id}, ${top}); true;`);
+      const bottom = Number.isFinite(bottomPad) ? Math.round(bottomPad) : 0;
+      webRef.current?.injectJavaScript(`window.focusSpots && window.focusSpots(${id}, ${top}, ${bottom}); true;`);
     },
     setChrome(chrome: object) {
       const value = JSON.stringify(chrome);

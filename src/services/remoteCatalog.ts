@@ -64,6 +64,7 @@ export const PLANT_COLUMNS = [
 ] as const;
 
 export const PHOTO_COLUMNS = ["id", "plant_id", "file", "caption", "sort_order"] as const;
+export const PHOTO_SPOT_COLUMNS = ["id", "location_id"] as const;
 
 export const LOCATION_COLUMNS = [
   "id",
@@ -113,7 +114,7 @@ export function readCatalogEnv(env: Record<string, string | undefined>): Catalog
 
 export function remoteTableUrl(
   origin: string,
-  table: "plants" | "photos" | "plant_locations",
+  table: "plants" | "photos" | "plant_locations" | "photo_spots",
   columns: readonly string[],
 ): string {
   const url = new URL(`/rest/v1/${table}`, origin);
@@ -220,13 +221,14 @@ export async function loadRemoteCatalog(options: {
       if (!options.anonKey) throw new Error("The plant list is unavailable.");
       const headers = stagingAuthHeaders(options.anonKey);
       const origin = options.supabaseUrl!;
-      const [plants, photos, locations] = await Promise.all([
+      const [plants, photos, locations, links] = await Promise.all([
         readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers, signal),
         readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers, signal),
         readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers, signal),
+        readTable(options.fetcher, origin, "photo_spots", PHOTO_SPOT_COLUMNS, headers, signal),
       ]);
       throwIfAborted(signal);
-      const rows = assembleStagingRows(plants, photos, locations);
+      const rows = assembleStagingRows(plants, photos, locations, links);
       if (!rows) throw new Error("The plant list was incomplete.");
       return rows;
     });
@@ -275,7 +277,7 @@ function withAttemptDeadline<T>(timeoutMs: number, run: (signal: AbortSignal) =>
 async function readTable(
   fetcher: Fetcher,
   origin: string,
-  table: "plants" | "photos" | "plant_locations",
+  table: "plants" | "photos" | "plant_locations" | "photo_spots",
   columns: readonly string[],
   headers: Record<string, string>,
   signal: AbortSignal,
@@ -303,7 +305,12 @@ async function readTable(
   return body;
 }
 
-function assembleStagingRows(plants: unknown[], photos: unknown[], locations: unknown[]): unknown[] | null {
+function assembleStagingRows(
+  plants: unknown[],
+  photos: unknown[],
+  locations: unknown[],
+  links: unknown[],
+): unknown[] | null {
   const byId = new Map<string, Record<string, unknown>>();
   for (const row of plants) {
     if (!isRecord(row)) return null;
@@ -320,7 +327,14 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
   }
   if (byId.size === 0) return null;
 
-  const photoRows: { plantId: string; file: string; caption: string; sort: number }[] = [];
+  const linkByPhoto = new Map<string, string>();
+  for (const row of links) {
+    if (!isRecord(row)) return null;
+    const id = text(row.id);
+    const locationId = text(row.location_id);
+    if (id && locationId) linkByPhoto.set(id, locationId);
+  }
+  const photoRows: { plantId: string; file: string; caption: string; sort: number; locationId: string }[] = [];
   for (const row of photos) {
     if (!isRecord(row)) return null;
     const plantId = text(row.plant_id);
@@ -331,15 +345,13 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
       file,
       caption: text(row.caption),
       sort: typeof row.sort_order === "number" ? row.sort_order : 0,
+      locationId: linkByPhoto.get(text(row.id)) ?? "",
     });
   }
   photoRows.sort((a, b) => a.sort - b.sort || a.file.localeCompare(b.file));
-  for (const photo of photoRows) {
-    const plant = byId.get(photo.plantId);
-    (plant?.photos as unknown[]).push({ file: photo.file, caption: photo.caption });
-  }
 
   let approved = 0;
+  const approvedIds = new Set<string>();
   for (const row of locations) {
     if (!isRecord(row)) return null;
     const plantId = text(row.plant_id);
@@ -358,6 +370,11 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
       lon,
       private_yard: row.private_yard === true,
     };
+    const spotId = text(row.id);
+    if (spotId) {
+      spot.id = spotId;
+      approvedIds.add(spotId);
+    }
     const accuracy = text(row.accuracy);
     const recordedOn = text(row.recorded_on);
     const note = text(row.public_note);
@@ -370,6 +387,13 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
     if (pathNameNote) spot.pathName_note = pathNameNote;
     if (row.species_unconfirmed === true) spot.species_unconfirmed = true;
     (plant.locations as unknown[]).push(spot);
+  }
+  for (const photo of photoRows) {
+    const plant = byId.get(photo.plantId);
+    const linked = photo.locationId && approvedIds.has(photo.locationId) ? photo.locationId : "";
+    const item: Record<string, unknown> = { file: photo.file, caption: photo.caption };
+    if (linked) item.location_id = linked;
+    (plant?.photos as unknown[]).push(item);
   }
   if (approved === 0) return null;
   return [...byId.values()];

@@ -20,7 +20,9 @@ import { plantNamedOnCard } from "@/data/factCardOpen";
 import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
-import { parseSpotParam, plantSpotState, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
+import { parseSpotParam, plantSpotState, spotMapParams, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
+import { mapSpotOrder } from "@/data/spotGroups";
+import { SpotPhotoGroups } from "@/components/SpotPhotoGroups";
 import {
   plantChangeAnnouncement,
   plantEdgeHint,
@@ -115,6 +117,11 @@ export default function PlantDetailScreen() {
         windowHeight: window.height,
       })
     : null;
+  const granted = place.permission === "granted";
+  const orderedSpots = plant
+    ? mapSpotOrder(plant.locations, { permissionGranted: granted, device: place.location })
+    : [];
+  const openedSpot = orderedSpots.find((spot) => spot.number === parseSpotParam(spotParam)) ?? null;
   const spotBar =
     plant && spotState && spotState.actions.length > 0 ? (
       <SpotActions
@@ -167,7 +174,14 @@ export default function PlantDetailScreen() {
       <SavedPlantsNote />
       <Stack.Screen options={{ headerShown: false, title: plant?.commonName ?? "Plant" }} />
       {plant ? (
-        <PlantBody plant={plant} found={spotState?.found ?? null} spotBar={spotSticky ? null : spotBar} />
+        <PlantBody
+          plant={plant}
+          found={spotState?.found ?? null}
+          spotBar={spotSticky ? null : spotBar}
+          orderedSpots={orderedSpots}
+          openedSpot={openedSpot}
+          permissionGranted={granted}
+        />
       ) : (
         <Missing />
       )}
@@ -191,10 +205,16 @@ function PlantBody({
   plant,
   found,
   spotBar,
+  orderedSpots,
+  openedSpot,
+  permissionGranted,
 }: {
   plant: PlantView;
   found: string | null;
   spotBar: ReactNode;
+  orderedSpots: ReturnType<typeof mapSpotOrder>;
+  openedSpot: ReturnType<typeof mapSpotOrder>[number] | null;
+  permissionGranted: boolean;
 }) {
   const favorites = useFavorites();
   const month = new Date().getMonth() + 1;
@@ -213,13 +233,43 @@ function PlantBody({
     accessLabel: `${plant.commonName} spot ${index + 1}`,
   }));
 
+  const multi = orderedSpots.length > 1;
+  const photoInput = plant.photos.map((photo) => ({
+    file: photo.file,
+    caption: photo.caption,
+    locationId: photo.locationId,
+    sortOrder: photo.sortOrder,
+    remoteUri: photo.remoteUri,
+  }));
   return (
     <View style={styles.column}>
-      <PhotoGallery photos={plant.photos} plantName={plant.commonName} plantId={plant.id} />
+      {!multi ? <PhotoGallery photos={plant.photos} plantName={plant.commonName} plantId={plant.id} /> : null}
+      {multi && !openedSpot ? (
+        <SpotPhotoGroups
+          mode="list"
+          photos={photoInput}
+          spots={orderedSpots}
+          openedNumber={null}
+          permissionGranted={permissionGranted}
+          onSeeMap={() =>
+            router.push({ pathname: "/map", params: spotMapParams(plant.id, { kind: "all", label: "See where" }) })
+          }
+        />
+      ) : null}
       <AppText kind="title1" accessibilityRole="header">
         {plant.commonName}
       </AppText>
       {found ? <AppText>{found}</AppText> : null}
+      {openedSpot ? <AppText>{`📍 You came from Spot ${openedSpot.number} · along ${openedSpot.place}`}</AppText> : null}
+      {multi && openedSpot ? (
+        <SpotPhotoGroups
+          mode="pin"
+          photos={photoInput}
+          spots={orderedSpots}
+          openedNumber={openedSpot.number}
+          permissionGranted={permissionGranted}
+        />
+      ) : null}
       {spotBar}
       {plantShowsPrivateYard(spots) ? <PrivateYardChip /> : null}
       {scientific || category ? (

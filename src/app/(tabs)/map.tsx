@@ -10,6 +10,7 @@ import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { PlantMap } from "@/components/PlantMap";
+import { SpotSheet } from "@/components/SpotSheet";
 import { PlantRow } from "@/components/PlantRow";
 import { calloutBody } from "@/components/calloutText";
 import { openPlantFromList, pinCardLayer } from "@/components/plantDetails";
@@ -48,12 +49,12 @@ import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotC
 import {
   parseSpotParam,
   seeAllBanner,
-  seeAllPinPaint,
   seeAllTopPadding,
   SHOW_ALL_PLANTS_LABEL,
   spotAccessLabel,
   visibleSpots,
 } from "@/data/plantSpots";
+import { mapSpotOrder, paintSpotModePins, spotBannerCopy, spotCameraPadding, spotSheetModel } from "@/data/spotGroups";
 
 function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
   if (a.length !== b.length) return false;
@@ -101,11 +102,14 @@ export default function MapScreen() {
   ) : undefined;
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
-  const { location, busy, showMe } = useUserLocation();
+  const { location, busy, showMe, permission } = useUserLocation();
   const [selectedId, setSelectedId] = useState<string | null>(seeAll ? null : focusPlant ?? null);
   const [selectedSpot, setSelectedSpot] = useState<number | null>(seeAll ? null : routeSpot);
   const [appliedSpot, setAppliedSpot] = useState<number | null>(seeAll ? null : routeSpot);
   const [spotBannerHeight, setSpotBannerHeight] = useState(0);
+  const [spotPick, setSpotPick] = useState<number | null>(null);
+  const [spotListOpen, setSpotListOpen] = useState(false);
+  const [spotSheetHeight, setSpotSheetHeight] = useState(0);
   const [showList, setShowList] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [focusedPlant, setFocusedPlant] = useState(seeAll ? undefined : focusPlant);
@@ -184,7 +188,7 @@ export default function MapScreen() {
   const measuredSheet = sheetHeight > 0 && sheetHeight <= mapHeight ? Math.min(sheetHeight, cardLimit) : cardLimit;
   const wherePlant = plants.find((plant) => plant.id === selectedId)?.commonName ?? null;
   const whereOffline = offlineWhereState({ mapAvailable, plantName: wherePlant });
-  const sheetCover = selectedId && whereOffline.showPlantCard ? measuredSheet : 0;
+  const sheetCover = seeAll ? spotSheetHeight : selectedId && whereOffline.showPlantCard ? measuredSheet : 0;
   useEffect(() => {
     if (typeof __DEV__ === "undefined" || !__DEV__ || !selectedId) return;
     console.warn("[map]", "card-open " + selectedId);
@@ -374,9 +378,23 @@ export default function MapScreen() {
       );
       return colocatedPins(source);
     }
-    if (seeAll && focusPlant) return seeAllPinPaint(drawn, focusPlant);
+    if (seeAll && focusPlant) {
+      const spotPlant = plants.find((plant) => plant.id === focusPlant);
+      const ordered = mapSpotOrder(spotPlant?.locations ?? [], {
+        permissionGranted: permission === "granted",
+        device: location,
+      });
+      return paintSpotModePins({
+        pins: drawn,
+        plantId: focusPlant,
+        plantName: spotPlant?.commonName ?? "plant",
+        ordered,
+        selected: spotPick,
+        fromClubhouse: permission !== "granted",
+      });
+    }
     return drawn;
-  }, [filtered, fixtureOn, focusPlant, plants, seeAll]);
+  }, [filtered, fixtureOn, focusPlant, location, permission, plants, seeAll, spotPick]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -521,15 +539,19 @@ export default function MapScreen() {
       <PlantMap
         key={mapAttempt}
         pins={pins}
-        userLocation={location}
+        userLocation={seeAll && permission !== "granted" ? null : location}
         chrome={chrome}
         announceList
         focusId={seeAll ? null : focusPlant}
         focusSpot={seeAll ? null : selectedSpot}
         spotSetId={seeAll ? focusPlant ?? null : null}
-        spotSetPaddingTop={seeAll ? seeAllTopPadding(spotBannerHeight) : 0}
+        spotSetPaddingTop={seeAll ? spotCameraPadding(seeAllTopPadding(spotBannerHeight), spotSheetHeight).top : 0}
+        spotSetPaddingBottom={seeAll ? spotCameraPadding(seeAllTopPadding(spotBannerHeight), spotSheetHeight).bottom : 0}
         onSelect={(id, spot) => {
-          if (seeAll) return;
+          if (seeAll) {
+            if (id === focusPlant && spot) setSpotPick(spot);
+            return;
+          }
           setClusterIds([]);
           setSelectedSpot(spot ?? null);
           setSelectedId(id);
@@ -560,21 +582,72 @@ export default function MapScreen() {
           style={[styles.spotBanner, { paddingTop: safeTop + theme.space.sm }]}
         >
           <AppText kind="title3" accessibilityRole="header">
-            {seeAllBanner(
-              visibleSpots(plants.find((plant) => plant.id === focusPlant)?.locations ?? []).length,
-              plants.find((plant) => plant.id === focusPlant)?.commonName ?? "plant",
-            )}
+            {spotPick
+              ? spotBannerCopy(
+                  visibleSpots(plants.find((plant) => plant.id === focusPlant)?.locations ?? []).length,
+                  plants.find((plant) => plant.id === focusPlant)?.commonName ?? "plant",
+                  spotPick,
+                )
+              : seeAllBanner(
+                  visibleSpots(plants.find((plant) => plant.id === focusPlant)?.locations ?? []).length,
+                  plants.find((plant) => plant.id === focusPlant)?.commonName ?? "plant",
+                )}
           </AppText>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={SHOW_ALL_PLANTS_LABEL}
-            onPress={() => router.setParams({ plant: "", spot: "", spots: "" })}
+            onPress={() => {
+              setSpotPick(null);
+              setSpotListOpen(false);
+              router.setParams({ plant: "", spot: "", spots: "" });
+            }}
             style={styles.showAllPlants}
           >
             <AppText kind="button" color={theme.colors.onColor} style={[styles.unbroken, { hyphens: "none" } as unknown as { textAlign: "center" }]}>
               {SHOW_ALL_PLANTS_LABEL}
             </AppText>
           </Pressable>
+        </View>
+      ) : null}
+      {seeAll && focusPlant && mapAvailable ? (
+        <View style={styles.spotSheetWrap}>
+          <SpotSheet
+            model={(() => {
+              const spotPlant = plants.find((plant) => plant.id === focusPlant);
+              const ordered = mapSpotOrder(spotPlant?.locations ?? [], {
+                permissionGranted: permission === "granted",
+                device: location,
+              });
+              const photoCounts: Record<number, number> = {};
+              for (const spot of ordered) {
+                photoCounts[spot.number] = (spotPlant?.photos ?? []).filter((photo) => photo.locationId === spot.id).length;
+              }
+              return spotSheetModel({
+                plantName: spotPlant?.commonName ?? "plant",
+                spots: ordered,
+                selected: spotPick,
+                listOpen: spotListOpen,
+                fontScale,
+                photoCounts,
+                fromClubhouse: permission !== "granted",
+              });
+            })()}
+            onGo={(spot) => {
+              setSpotListOpen(false);
+              setSpotPick(spot);
+            }}
+            onOpen={(spot) => openPlantFromList(focusPlant, [focusPlant], "map", spot)}
+            onList={() => setSpotListOpen(true)}
+            onPick={setSpotPick}
+            onAll={() => {
+              setSpotPick(null);
+              setSpotListOpen(false);
+            }}
+            onLayout={(event) => {
+              const next = Math.ceil(event.nativeEvent.layout.height);
+              setSpotSheetHeight((current) => (current === next ? current : next));
+            }}
+          />
         </View>
       ) : null}
       {mapAvailable ? null : (
@@ -1088,6 +1161,13 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: theme.colors.sand,
+  },
+  spotSheetWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 6,
   },
   spotBanner: {
     position: "absolute",

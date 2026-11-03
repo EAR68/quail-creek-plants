@@ -1,0 +1,360 @@
+import { distanceMeters, type LatLon } from "@/data/distance";
+import { CLUBHOUSE, visibleSpots } from "@/data/plantSpots";
+import { theme } from "@/theme/theme";
+
+export const SPOT_PIN_DP = 60;
+export const SPOT_BORDER_DP = 3;
+export const SPOT_RING_DP = 4;
+export const SELECTED_SPOT_DP = 72;
+export const NUMBERED_SPOT_OPACITY = 0.5;
+
+export type SpotSource = {
+  id?: string;
+  latitude: number;
+  longitude: number;
+  pathName?: string;
+  note?: string;
+  status?: string;
+  privateYard?: boolean;
+};
+
+export type OrderedSpot = {
+  id: string;
+  latitude: number;
+  longitude: number;
+  pathName?: string;
+  note?: string;
+  place: string;
+  number: number;
+  meters: number;
+  curatorIndex: number;
+};
+
+export type SpotPhoto = {
+  file: string;
+  caption: string;
+  sortOrder?: number;
+  locationId?: string | null;
+  remoteUri?: string;
+};
+
+export type PhotoGroup = {
+  spotId: string | null;
+  spotNumber: number | null;
+  title: string;
+  photos: SpotPhoto[];
+  preview: SpotPhoto[];
+  moreLabel: string | null;
+};
+
+const MILE = 1609.344;
+
+export function isLargeSpotText(fontScale: number): boolean {
+  return fontScale >= 1.3;
+}
+
+export function mapSpotOrder(
+  spots: readonly SpotSource[],
+  input: { permissionGranted: boolean; device: LatLon | null },
+): OrderedSpot[] {
+  const visible = visibleSpots(spots);
+  const origin = input.permissionGranted && input.device ? input.device : CLUBHOUSE;
+  const ranked = visible.map((spot, curatorIndex) => ({
+    spot,
+    curatorIndex,
+    meters: distanceMeters(origin, spot),
+  }));
+  ranked.sort((a, b) => a.meters - b.meters || a.curatorIndex - b.curatorIndex);
+  return ranked.map((row, index) => ({
+    id: row.spot.id || `spot-${row.curatorIndex + 1}`,
+    latitude: row.spot.latitude,
+    longitude: row.spot.longitude,
+    ...(row.spot.pathName ? { pathName: row.spot.pathName } : {}),
+    ...(row.spot.note ? { note: row.spot.note } : {}),
+    place: row.spot.pathName || row.spot.note || "this spot",
+    number: index + 1,
+    meters: row.meters,
+    curatorIndex: row.curatorIndex,
+  }));
+}
+
+export function spotMiles(meters: number, words: boolean): string {
+  const tenths = Math.round((meters / MILE) * 10) / 10;
+  return `${tenths.toFixed(1)} ${words ? "miles" : "mi"}`;
+}
+
+export function spotPinAccessLabel(plantName: string, spot: OrderedSpot, fromClubhouse: boolean): string {
+  const distance = fromClubhouse ? `${spotMiles(spot.meters, true)} from the clubhouse` : spotMiles(spot.meters, true);
+  return `${plantName} spot ${spot.number}, near ${spot.place}, ${distance}`;
+}
+
+export function spotCameraPadding(bannerHeight: number, sheetHeight: number): {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+} {
+  return {
+    top: bannerHeight > 0 ? Math.round(bannerHeight) : 0,
+    right: 64,
+    bottom: sheetHeight > 0 ? Math.round(sheetHeight) : 0,
+    left: 16,
+  };
+}
+
+export function spotBannerCopy(count: number, plantName: string, selected: number | null): string {
+  if (selected && selected > 0) return `Spot ${selected} of ${count}`;
+  const word = count === 1 ? "spot" : "spots";
+  return `Showing all ${count} ${plantName} ${word}`;
+}
+
+export function seeWhereLabel(count: number): string {
+  if (count <= 1) return "See where";
+  return `See where (${count} spots)`;
+}
+
+function photoCountPhrase(count: number): string {
+  return count === 1 ? "1 photo" : `${count} photos`;
+}
+
+export function spotSheetModel(input: {
+  plantName: string;
+  spots: readonly OrderedSpot[];
+  selected: number | null;
+  listOpen: boolean;
+  fontScale: number;
+  photoCounts: Readonly<Record<number, number>>;
+  fromClubhouse?: boolean;
+}): {
+  prompt: string | null;
+  closest: { number: number; label: string; go: string } | null;
+  listButton: string | null;
+  rows: { number: number; label: string; go: string }[];
+  summary: string | null;
+  openButton: string | null;
+  neighbors: string | null;
+  previous: number | null;
+  next: number | null;
+  allSpots: string | null;
+  stacked: boolean;
+} {
+  const large = isLargeSpotText(input.fontScale);
+  const count = input.spots.length;
+  const fromClubhouse = input.fromClubhouse === true;
+  const rowLabel = (spot: OrderedSpot) => {
+    const distance = fromClubhouse ? `${spotMiles(spot.meters, false)} from the clubhouse` : spotMiles(spot.meters, false);
+    return `Spot ${spot.number} · near ${spot.place} · ${distance}`;
+  };
+  if (input.selected) {
+    const spot = input.spots.find((item) => item.number === input.selected) ?? input.spots[0];
+    const photos = input.photoCounts[input.selected] ?? 0;
+    const previous = input.spots.find((item) => item.number === input.selected! - 1);
+    const next = input.spots.find((item) => item.number === input.selected! + 1);
+    const neighbors =
+      previous && next
+        ? `‹ Spot ${previous.number} / Spot ${next.number} ›`
+        : previous
+          ? `‹ Spot ${previous.number}`
+          : next
+            ? `Spot ${next.number} ›`
+            : null;
+    return {
+      prompt: null,
+      closest: null,
+      listButton: null,
+      rows: [],
+      summary: spot
+        ? `Spot ${spot.number} · along ${spot.place} · ${spotMiles(spot.meters, false)} · ${photoCountPhrase(photos)}`
+        : null,
+      openButton: `Open ${input.plantName} (Spot ${input.selected} photos)`,
+      neighbors: large ? null : neighbors,
+      previous: large ? null : (previous?.number ?? null),
+      next: large ? null : (next?.number ?? null),
+      allSpots: large ? `All ${count} spots` : null,
+      stacked: large,
+    };
+  }
+  const closest = input.spots[0] ?? null;
+  return {
+    prompt: large || input.listOpen ? null : "Tap a numbered spot, or pick one:",
+    closest: large || input.listOpen || !closest ? null : { number: closest.number, label: rowLabel(closest), go: "Go here" },
+    listButton: input.listOpen ? null : `Show list of all ${count} spots`,
+    rows: input.listOpen ? input.spots.map((spot) => ({ number: spot.number, label: rowLabel(spot), go: "Go here" })) : [],
+    summary: null,
+    openButton: null,
+    neighbors: null,
+    previous: null,
+    next: null,
+    allSpots: null,
+    stacked: large,
+  };
+}
+
+function sortPhotos(photos: readonly SpotPhoto[]): SpotPhoto[] {
+  return photos
+    .map((photo, index) => ({ photo, index, sort: photo.sortOrder ?? index + 1 }))
+    .sort((a, b) => a.sort - b.sort || a.index - b.index)
+    .map((row) => row.photo);
+}
+
+function photosForSpot(photos: readonly SpotPhoto[], spotId: string): SpotPhoto[] {
+  return sortPhotos(photos.filter((photo) => photo.locationId === spotId));
+}
+
+function loosePhotos(photos: readonly SpotPhoto[], spotIds: ReadonlySet<string>): SpotPhoto[] {
+  return sortPhotos(photos.filter((photo) => !photo.locationId || !spotIds.has(photo.locationId)));
+}
+
+function spotGroup(spot: OrderedSpot, photos: readonly SpotPhoto[], showAll: boolean): PhotoGroup {
+  const sorted = photosForSpot(photos, spot.id);
+  const preview = showAll ? sorted : sorted.slice(0, 2);
+  const more = sorted.length - preview.length;
+  return {
+    spotId: spot.id,
+    spotNumber: spot.number,
+    title: `Spot ${spot.number} · ${spot.place} (${photoCountPhrase(sorted.length)})`,
+    photos: sorted,
+    preview,
+    moreLabel: more > 0 ? `+ ${more} more from Spot ${spot.number}` : null,
+  };
+}
+
+function otherGroup(photos: readonly SpotPhoto[]): PhotoGroup | null {
+  if (photos.length === 0) return null;
+  return {
+    spotId: null,
+    spotNumber: null,
+    title: "Other photos",
+    photos: [...photos],
+    preview: photos.slice(0, 2),
+    moreLabel: photos.length > 2 ? `+ ${photos.length - 2} more from Other photos` : null,
+  };
+}
+
+export function groupPhotosForPin(input: {
+  photos: readonly SpotPhoto[];
+  spots: readonly OrderedSpot[];
+  openedNumber: number;
+  expanded: boolean;
+}): {
+  note: string | null;
+  title: string | null;
+  photos: SpotPhoto[];
+  expandLabel: string | null;
+  collapseLabel: string | null;
+  groups: PhotoGroup[];
+} {
+  const opened = input.spots.find((spot) => spot.number === input.openedNumber) ?? null;
+  const ids = new Set(input.spots.map((spot) => spot.id));
+  const mine = opened ? photosForSpot(input.photos, opened.id) : [];
+  const loose = loosePhotos(input.photos, ids);
+  const groups = [
+    ...[...input.spots].sort((a, b) => {
+      if (a.number === input.openedNumber) return -1;
+      if (b.number === input.openedNumber) return 1;
+      return a.number - b.number;
+    }).map((spot) => spotGroup(spot, input.photos, true)),
+  ];
+  const other = otherGroup(loose);
+  if (other) groups.push({ ...other, preview: other.photos });
+  if (mine.length === 0) {
+    return {
+      note: "No photos from this spot yet",
+      title: null,
+      photos: [],
+      expandLabel: null,
+      collapseLabel: null,
+      groups,
+    };
+  }
+  if (!input.expanded) {
+    const more = input.photos.length - mine.length;
+    return {
+      note: null,
+      title: `Photos from Spot ${input.openedNumber} (${mine.length})`,
+      photos: mine,
+      expandLabel: `See photos from all ${input.spots.length} spots (${more} more)`,
+      collapseLabel: null,
+      groups: [],
+    };
+  }
+  return {
+    note: null,
+    title: null,
+    photos: [],
+    expandLabel: null,
+    collapseLabel: `Show only Spot ${input.openedNumber} photos`,
+    groups,
+  };
+}
+
+export function groupPhotosForList(input: {
+  photos: readonly SpotPhoto[];
+  spots: readonly OrderedSpot[];
+  permissionGranted: boolean;
+}): {
+  hero: SpotPhoto | null;
+  groups: PhotoGroup[];
+  mapLabel: string | null;
+} {
+  const single = input.spots.length <= 1;
+  const spotOrder = input.permissionGranted
+    ? [...input.spots].sort((a, b) => a.number - b.number)
+    : [...input.spots].sort((a, b) => a.curatorIndex - b.curatorIndex);
+  const groups = spotOrder.map((spot) => spotGroup(spot, input.photos, single));
+  const other = otherGroup(loosePhotos(input.photos, new Set(input.spots.map((spot) => spot.id))));
+  if (other) groups.push(single ? { ...other, preview: other.photos, moreLabel: null } : other);
+  const sorted = sortPhotos(input.photos);
+  return {
+    hero: sorted[0] ?? null,
+    groups,
+    mapLabel: input.spots.length > 1 ? `See all ${input.spots.length} spots on the map` : null,
+  };
+}
+
+export function paintSpotModePins<T extends { id: string; name: string; number: number; latitude: number; longitude: number }>(
+  input: {
+    pins: readonly T[];
+    plantId: string;
+    plantName: string;
+    ordered: readonly OrderedSpot[];
+    selected: number | null;
+    fromClubhouse: boolean;
+  },
+): (T & {
+  opacity: number;
+  color: string;
+  numbered: boolean;
+  tappable: boolean;
+  radius: number;
+  accessLabel: string;
+})[] {
+  return input.pins.map((pin) => {
+    if (pin.id !== input.plantId) {
+      return {
+        ...pin,
+        opacity: 0.35,
+        color: theme.colors.saguaro,
+        numbered: false,
+        tappable: false,
+        radius: 24,
+        accessLabel: pin.name,
+      };
+    }
+    const match =
+      input.ordered.find(
+        (spot) => Math.abs(spot.latitude - pin.latitude) < 1e-7 && Math.abs(spot.longitude - pin.longitude) < 1e-7,
+      ) ?? input.ordered[0];
+    const selected = Boolean(input.selected && match && match.number === input.selected);
+    return {
+      ...pin,
+      number: match?.number ?? pin.number,
+      opacity: input.selected && !selected ? NUMBERED_SPOT_OPACITY : 1,
+      color: theme.colors.terracotta,
+      numbered: true,
+      tappable: true,
+      radius: (selected ? SELECTED_SPOT_DP : SPOT_PIN_DP) / 2,
+      accessLabel: match ? spotPinAccessLabel(input.plantName, match, input.fromClubhouse) : pin.name,
+    };
+  });
+}

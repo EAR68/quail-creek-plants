@@ -42,7 +42,7 @@ describe("multi-location spots", () => {
       windowHeight: 844,
     });
     expect(state.found).toBe("Found in 3 spots around Quail Creek");
-    expect(state.actions.map((action) => action.label)).toEqual(["Back to this spot", "See all 3 spots"]);
+    expect(state.actions.map((action) => action.label)).toEqual(["Back to this spot", "See where (3 spots)"]);
     expect(state.actions[0]?.spot).toBe(2);
     expect(pinForSpot(pins, "ocotillo", state.actions[0]?.spot ?? null)).toMatchObject(nearDevice);
     expect(pinForSpot(pins, "ocotillo", 2)).not.toMatchObject(far);
@@ -70,7 +70,8 @@ describe("multi-location spots", () => {
       fontScale: 1,
       windowHeight: 844,
     });
-    expect(state.actions[0]).toMatchObject({ kind: "nearest", label: "Nearest spot", spot: 2 });
+    expect(state.actions[0]).toMatchObject({ kind: "all", label: "See where (3 spots)" });
+    expect(spotMapParams("ocotillo", state.actions[0]!)).toEqual({ plant: "ocotillo", spots: "all" });
     expect(state.note).toBeNull();
     expect(state.showUseMyLocation).toBe(false);
   });
@@ -236,7 +237,7 @@ describe("multi-location spots", () => {
       fontScale: 3,
       windowHeight: 400,
     });
-    expect(tall.sticky).toBe(false);
+    expect(tall.sticky).toBe(true);
     const actions = readFileSync("src/components/SpotActions.tsx", "utf8");
     expect(actions).toContain('hyphens: "none"');
     expect(actions).toContain("theme.size.minTap");

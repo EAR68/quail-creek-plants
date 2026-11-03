@@ -34,6 +34,7 @@ export function PlantMap({
   focusSpot = null,
   spotSetId = null,
   spotSetPaddingTop = 0,
+  spotSetPaddingBottom = 0,
   onAvailability,
   onTiles,
   onShowList,
@@ -55,6 +56,7 @@ export function PlantMap({
   /** Fit every pin of this plant and keep the others on the map. */
   spotSetId?: string | null;
   spotSetPaddingTop?: number;
+  spotSetPaddingBottom?: number;
   onAvailability?: (available: boolean, detail?: { network: boolean }) => void;
   onTiles?: (incomplete: boolean) => void;
   onShowList?: () => void;
@@ -246,11 +248,11 @@ export function PlantMap({
   useEffect(() => {
     if (!ready) return;
     if (spotSetId) {
-      mapRef.current?.focusSpots(spotSetId, spotSetPaddingTop);
+      mapRef.current?.focusSpots(spotSetId, spotSetPaddingTop, spotSetPaddingBottom);
       return;
     }
     mapRef.current?.setSelected(selectedId, Boolean(focusId && selectedId === focusId), focusSpot);
-  }, [focusId, focusSpot, ready, selectedId, spotSetId, spotSetPaddingTop]);
+  }, [focusId, focusSpot, ready, selectedId, spotSetId, spotSetPaddingBottom, spotSetPaddingTop]);
 
   useEffect(() => {
     if (failed) onAvailability?.(false, { network: failureNetwork.current });

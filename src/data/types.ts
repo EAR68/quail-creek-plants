@@ -20,6 +20,8 @@ export type LifeHabit = (typeof LIFE_HABITS)[number];
 export type CautionLevel = "danger" | "caution";
 
 export type PlantLocation = {
+  /** Published spot id. Photo links use this. Pending spots never get this far. */
+  id?: string;
   latitude: number;
   longitude: number;
   note?: string;
@@ -37,6 +39,10 @@ export type PlantPhoto = {
   caption: string;
   /** Staging photo in the public plant-photos bucket. Absent on the bundled catalog. */
   remoteUri?: string;
+  /** Spot this photo belongs to. Missing means it is a plant-level photo. */
+  locationId?: string;
+  /** Hero is sort order 1. */
+  sortOrder?: number;
 };
 
 export type LookCloser = {

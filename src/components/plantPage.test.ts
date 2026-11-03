@@ -704,7 +704,7 @@ describe("plant page navigation", () => {
     expect(nameAt).toBeGreaterThanOrEqual(0);
     expect(foundAt).toBe(nameAt + 1);
     expect(lines).toContain("Back to this spot");
-    expect(lines).toContain("See all 3 spots");
+    expect(lines).toContain("See where (3 spots)");
     expect(lines).not.toContain("Nearest spot");
     act(() => {
       button(page, "Back to this spot").props.onPress();
@@ -712,55 +712,30 @@ describe("plant page navigation", () => {
     expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spot: "2" } });
   });
 
-  it("points Nearest spot at the phone when permission is already granted", () => {
+  it("opens every spot from See where when the plant has two or more", () => {
     placeOcotillo();
     route.permission = "granted";
     route.latitude = 31.9001;
     route.longitude = -110.9501;
     const page = renderPage();
     expect(showMe).not.toHaveBeenCalled();
-    expect(visibleText(page)).toContain("Nearest spot");
-    expect(visibleText(page)).not.toContain("Closest to the clubhouse");
+    expect(visibleText(page)).toContain("See where (3 spots)");
+    expect(visibleText(page)).not.toContain("Nearest spot");
     expect(visibleText(page)).not.toContain("Use my location");
     act(() => {
-      button(page, "Nearest spot").props.onPress();
+      button(page, "See where (3 spots)").props.onPress();
     });
-    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spot: "2" } });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spots: "all" } });
   });
 
-  it("uses the clubhouse until Use my location is tapped", () => {
+  it("does not ask for location from the plant page", () => {
     placeOcotillo();
     route.permission = "undetermined";
     route.permissionKnown = true;
-    route.latitude = 31.9001;
-    route.longitude = -110.9501;
     const page = renderPage();
     expect(showMe).not.toHaveBeenCalled();
-    expect(visibleText(page)).toContain("Closest to the clubhouse");
-    expect(visibleText(page)).toContain("Use my location");
-    const link = page.root.findAll(
-      (node) => String(node.type) === "Pressable" && node.props?.accessibilityLabel === "Use my location",
-    );
-    expect(link).toHaveLength(1);
-    expect(link[0]?.props.style.minHeight).toBe(48);
-    act(() => {
-      link[0]?.props.onPress();
-    });
-    expect(showMe).toHaveBeenCalledTimes(1);
-    act(() => {
-      button(page, "Nearest spot").props.onPress();
-    });
-    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spot: "3" } });
-  });
-
-  it("hides Use my location when permission is permanently denied", () => {
-    placeOcotillo();
-    route.permission = "denied";
-    route.canAskAgain = false;
-    const page = renderPage();
-    expect(showMe).not.toHaveBeenCalled();
-    expect(visibleText(page)).toContain("Closest to the clubhouse");
     expect(visibleText(page)).not.toContain("Use my location");
+    expect(visibleText(page)).not.toContain("Closest to the clubhouse");
   });
 
   it("shows one See where button for a single spot", () => {

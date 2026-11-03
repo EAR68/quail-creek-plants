@@ -31,15 +31,18 @@
     "photos": [
       {
         "file": "orange-jubilee_1_shrub.jpg",
-        "caption": "Orange Jubilee (Orange Bells): the whole shrub"
+        "caption": "Orange Jubilee (Orange Bells): the whole shrub",
+        "location_id": "tecoma-orange-jubilee-1"
       },
       {
         "file": "orange-jubilee_2_flowers.jpg",
-        "caption": "Orange Jubilee (Orange Bells): the flowers"
+        "caption": "Orange Jubilee (Orange Bells): the flowers",
+        "location_id": "tecoma-orange-jubilee-1"
       },
       {
         "file": "orange-jubilee_3_foliage.jpg",
-        "caption": "Orange Jubilee (Orange Bells): the leaves"
+        "caption": "Orange Jubilee (Orange Bells): the leaves",
+        "location_id": "tecoma-orange-jubilee-1"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -162,11 +165,13 @@
     "photos": [
       {
         "file": "slipper-plant_1_habit.jpg",
-        "caption": "Slipper Plant (Lady Slipper): the whole plant"
+        "caption": "Slipper Plant (Lady Slipper): the whole plant",
+        "location_id": "slipper-plant-1"
       },
       {
         "file": "slipper-plant_2_bract.jpg",
-        "caption": "Slipper Plant (Lady Slipper): flower bracts at a stem tip"
+        "caption": "Slipper Plant (Lady Slipper): flower bracts at a stem tip",
+        "location_id": "slipper-plant-1"
       }
     ],
     "invasive_notes": "Listed as benign (not invasive) by the UA Campus Arboretum. It spreads only slowly, sending up new stems from its roots.",
@@ -269,15 +274,18 @@
     "photos": [
       {
         "file": "lantana_1_shrub.jpg",
-        "caption": "Lantana: the whole shrub"
+        "caption": "Lantana: the whole shrub",
+        "location_id": "lantana-1"
       },
       {
         "file": "lantana_2_flowers.jpg",
-        "caption": "Lantana: the flowers"
+        "caption": "Lantana: the flowers",
+        "location_id": "lantana-1"
       },
       {
         "file": "lantana_3_leaves.jpg",
-        "caption": "Lantana: the leaves"
+        "caption": "Lantana: the leaves",
+        "location_id": "lantana-1"
       }
     ],
     "invasive_notes": "Lantana is a weedy pest in tropical parts of the world (NC State). A University of Arizona weed expert judged it no threat to dry, unwatered Sonoran Desert, but warned it could become a pest along streams, wetlands, and wetter canyons such as Madera Canyon. Low-seed hybrids such as 'New Gold' are a safer choice (Garden.org, quoting UA's Ed Northam).",
@@ -391,39 +399,48 @@
     "photos": [
       {
         "file": "red-bird-of-paradise_1_flower.jpg",
-        "caption": "Red Bird of Paradise (Pride of Barbados): a close look at the flowers"
+        "caption": "Red Bird of Paradise (Pride of Barbados): a close look at the flowers",
+        "location_id": "red-bird-of-paradise-1"
       },
       {
         "file": "red-bird-of-paradise_2_shrub.jpg",
-        "caption": "Red Bird of Paradise (Pride of Barbados): the whole shrub"
+        "caption": "Red Bird of Paradise (Pride of Barbados): the whole shrub",
+        "location_id": "red-bird-of-paradise-1"
       },
       {
         "file": "red-bird-of-paradise_3_foliage.jpg",
-        "caption": "Red Bird of Paradise (Pride of Barbados): the leaves"
+        "caption": "Red Bird of Paradise (Pride of Barbados): the leaves",
+        "location_id": "red-bird-of-paradise-1"
       },
       {
         "file": "red-bird-of-paradise_4_shrub.jpg",
-        "caption": "Red Bird of Paradise: the whole shrub"
+        "caption": "Red Bird of Paradise: the whole shrub",
+        "location_id": "red-bird-of-paradise-2"
       },
       {
         "file": "red-bird-of-paradise_5_flower.jpg",
-        "caption": "Red Bird of Paradise: the flowers"
+        "caption": "Red Bird of Paradise: the flowers",
+        "location_id": "red-bird-of-paradise-2"
       },
       {
         "file": "red-bird-of-paradise_6_foliage.jpg",
-        "caption": "Red Bird of Paradise: the feathery leaves"
+        "caption": "Red Bird of Paradise: the feathery leaves",
+        "location_id": "red-bird-of-paradise-2"
       },
       {
         "file": "red-bird-of-paradise_7_leaves.jpg",
-        "caption": "Red Bird of Paradise: leaf close-up"
+        "caption": "Red Bird of Paradise: leaf close-up",
+        "location_id": "red-bird-of-paradise-2"
       },
       {
         "file": "red-bird-of-paradise_8_stem.jpg",
-        "caption": "Red Bird of Paradise: stem and leaves"
+        "caption": "Red Bird of Paradise: stem and leaves",
+        "location_id": "red-bird-of-paradise-2"
       },
       {
         "file": "red-bird-of-paradise_9_seedpods.jpg",
-        "caption": "Red Bird of Paradise: seed pods"
+        "caption": "Red Bird of Paradise: seed pods",
+        "location_id": "red-bird-of-paradise-2"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -541,43 +558,53 @@
     "photos": [
       {
         "file": "red-yucca_1_habit.jpg",
-        "caption": "Red Yucca: the whole plant"
+        "caption": "Red Yucca: the whole plant",
+        "location_id": "red-yucca-1"
       },
       {
         "file": "red-yucca_2_rosette.jpg",
-        "caption": "Red Yucca: the clump of leaves"
+        "caption": "Red Yucca: the clump of leaves",
+        "location_id": "red-yucca-1"
       },
       {
         "file": "red-yucca_3_seedpods.jpg",
-        "caption": "Red Yucca: seed pods"
+        "caption": "Red Yucca: seed pods",
+        "location_id": "red-yucca-1"
       },
       {
         "file": "red-yucca_4_flowers.jpg",
-        "caption": "Red Yucca: the flowers"
+        "caption": "Red Yucca: the flowers",
+        "location_id": "red-yucca-1"
       },
       {
         "file": "red-yucca_7_flower-stalk.jpg",
-        "caption": "Red Yucca: the flower stalk"
+        "caption": "Red Yucca: the flower stalk",
+        "location_id": "red-yucca-1"
       },
       {
         "file": "red-yucca_8_habit.jpg",
-        "caption": "Red Yucca: the whole plant"
+        "caption": "Red Yucca: the whole plant",
+        "location_id": "red-yucca-2"
       },
       {
         "file": "red-yucca_9_seedpods.jpg",
-        "caption": "Red Yucca: green and opened seed pods"
+        "caption": "Red Yucca: green and opened seed pods",
+        "location_id": "red-yucca-2"
       },
       {
         "file": "red-yucca_10_leaves.jpg",
-        "caption": "Red Yucca: the leaves with curly threads"
+        "caption": "Red Yucca: the leaves with curly threads",
+        "location_id": "red-yucca-2"
       },
       {
         "file": "red-yucca_11_seed-stalk.jpg",
-        "caption": "Red Yucca: the tall seed stalk"
+        "caption": "Red Yucca: the tall seed stalk",
+        "location_id": "red-yucca-2"
       },
       {
         "file": "red-yucca_12_seeds.jpg",
-        "caption": "Red Yucca: seeds and opened pods"
+        "caption": "Red Yucca: seeds and opened pods",
+        "location_id": "red-yucca-2"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -707,43 +734,53 @@
     "photos": [
       {
         "file": "ocotillo_1_habit.jpg",
-        "caption": "Ocotillo: the whole plant"
+        "caption": "Ocotillo: the whole plant",
+        "location_id": "ocotillo-1"
       },
       {
         "file": "ocotillo_2_leaves.jpg",
-        "caption": "Ocotillo: the leaves"
+        "caption": "Ocotillo: the leaves",
+        "location_id": "ocotillo-1"
       },
       {
         "file": "ocotillo_3_base.jpg",
-        "caption": "Ocotillo: the base of the stems"
+        "caption": "Ocotillo: the base of the stems",
+        "location_id": "ocotillo-1"
       },
       {
         "file": "ocotillo_4_yellow-leaves.jpg",
-        "caption": "Ocotillo: a nearby ocotillo with leaves turning yellow as the soil dries, a normal change (photo Oct 21, 2026)"
+        "caption": "Ocotillo: a nearby ocotillo with leaves turning yellow as the soil dries, a normal change (photo Oct 21, 2026)",
+        "location_id": null
       },
       {
         "file": "ocotillo_5_flowers.jpg",
-        "caption": "Ocotillo: a nearby ocotillo still blooming in October, flower cluster among the leaves (photo Oct 21, 2026)"
+        "caption": "Ocotillo: a nearby ocotillo still blooming in October, flower cluster among the leaves (photo Oct 21, 2026)",
+        "location_id": null
       },
       {
         "file": "ocotillo_6_flowers.jpg",
-        "caption": "Ocotillo: a flowering stem tip on a nearby ocotillo blooming in October (photo Oct 21, 2026)"
+        "caption": "Ocotillo: a flowering stem tip on a nearby ocotillo blooming in October (photo Oct 21, 2026)",
+        "location_id": null
       },
       {
         "file": "ocotillo_7_second-planting.jpg",
-        "caption": "Ocotillo: a second ocotillo planting about 130 m from the first pin (photo Oct 29, 2026)"
+        "caption": "Ocotillo: a second ocotillo planting about 130 m from the first pin (photo Oct 29, 2026)",
+        "location_id": "ocotillo-2"
       },
       {
         "file": "ocotillo_8_second-planting.jpg",
-        "caption": "Ocotillo: the second ocotillo planting up close (photo Oct 29, 2026)"
+        "caption": "Ocotillo: the second ocotillo planting up close (photo Oct 29, 2026)",
+        "location_id": "ocotillo-2"
       },
       {
         "file": "ocotillo_9_leafy.jpg",
-        "caption": "Ocotillo: another ocotillo, fully leafed out (photo Oct 29, 2026)"
+        "caption": "Ocotillo: another ocotillo, fully leafed out (photo Oct 29, 2026)",
+        "location_id": "ocotillo-3"
       },
       {
         "file": "ocotillo_10_yellow-leaves.jpg",
-        "caption": "Ocotillo: a nearby ocotillo with leaves turning yellow (photo Oct 29, 2026)"
+        "caption": "Ocotillo: a nearby ocotillo with leaves turning yellow (photo Oct 29, 2026)",
+        "location_id": null
       }
     ],
     "invasive_notes": "Native and non-invasive (US Forest Service FEIS). Protected by Arizona law as a salvage-restricted native plant: removing or moving one generally needs the landowner's permission and an Arizona Department of Agriculture permit (Ariz. Admin. Code R3-3-1104 and Appendix A).",
@@ -909,15 +946,18 @@
     "photos": [
       {
         "file": "sacred-datura_2_flower.jpg",
-        "caption": "Desert Thorn-apple: a close look at the flowers"
+        "caption": "Desert Thorn-apple: a close look at the flowers",
+        "location_id": "sacred-datura-1"
       },
       {
         "file": "sacred-datura_1_habit.jpg",
-        "caption": "Desert Thorn-apple: the whole plant"
+        "caption": "Desert Thorn-apple: the whole plant",
+        "location_id": "sacred-datura-1"
       },
       {
         "file": "sacred-datura_3_leaf.jpg",
-        "caption": "Desert Thorn-apple: a leaf"
+        "caption": "Desert Thorn-apple: a leaf",
+        "location_id": "sacred-datura-1"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -1060,27 +1100,33 @@
     "photos": [
       {
         "file": "texas-sage_1_shrub.jpg",
-        "caption": "Texas Sage: the whole shrub"
+        "caption": "Texas Sage: the whole shrub",
+        "location_id": "texas-sage-1"
       },
       {
         "file": "texas-sage_2_flower.jpg",
-        "caption": "Texas Sage: a purple flower"
+        "caption": "Texas Sage: a purple flower",
+        "location_id": "texas-sage-1"
       },
       {
         "file": "texas-sage_3_foliage.jpg",
-        "caption": "Texas Sage: silvery leaves and flowers"
+        "caption": "Texas Sage: silvery leaves and flowers",
+        "location_id": "texas-sage-1"
       },
       {
         "file": "texas-sage_4_stems.jpg",
-        "caption": "Texas Sage: the woody stems inside"
+        "caption": "Texas Sage: the woody stems inside",
+        "location_id": "texas-sage-1"
       },
       {
         "file": "texas-sage_5_second-planting.jpg",
-        "caption": "Texas Sage: a separate planting near North Wigeon Lane; its very white, woolly leaves may mean a different Leucophyllum such as L. candidum (photo Oct 29, 2026)"
+        "caption": "Texas Sage: a separate planting near North Wigeon Lane; its very white, woolly leaves may mean a different Leucophyllum such as L. candidum (photo Oct 29, 2026)",
+        "location_id": "texas-sage-2"
       },
       {
         "file": "texas-sage_6_woolly-leaves.jpg",
-        "caption": "Texas Sage: woolly silver leaves and spent flowers on the second planting (photo Oct 29, 2026)"
+        "caption": "Texas Sage: woolly silver leaves and spent flowers on the second planting (photo Oct 29, 2026)",
+        "location_id": "texas-sage-2"
       }
     ],
     "invasive_notes": "No invasiveness concern found in the sources checked.",
@@ -1205,27 +1251,33 @@
     "photos": [
       {
         "file": "palo-verde_1_tree.jpg",
-        "caption": "Palo Verde: the whole tree"
+        "caption": "Palo Verde: the whole tree",
+        "location_id": "palo-verde-1"
       },
       {
         "file": "palo-verde_2_trunk.jpg",
-        "caption": "Palo Verde: the green trunk"
+        "caption": "Palo Verde: the green trunk",
+        "location_id": "palo-verde-1"
       },
       {
         "file": "palo-verde_3_twigs.jpg",
-        "caption": "Palo Verde: twigs and tiny leaves"
+        "caption": "Palo Verde: twigs and tiny leaves",
+        "location_id": "palo-verde-1"
       },
       {
         "file": "palo-verde_4_pods.jpg",
-        "caption": "Palo Verde: pods against the sky"
+        "caption": "Palo Verde: pods against the sky",
+        "location_id": "palo-verde-1"
       },
       {
         "file": "palo-verde_5_pod-seeds.jpg",
-        "caption": "Palo Verde: an opened pod with seeds"
+        "caption": "Palo Verde: an opened pod with seeds",
+        "location_id": "palo-verde-1"
       },
       {
         "file": "palo-verde_6_yellow-leaves.jpg",
-        "caption": "Palo Verde: a nearby palo verde with fall-yellowed leaves, a normal seasonal change (photo Oct 21, 2026)"
+        "caption": "Palo Verde: a nearby palo verde with fall-yellowed leaves, a normal seasonal change (photo Oct 21, 2026)",
+        "location_id": null
       }
     ],
     "invasive_notes": "Both parents are native, so there's no invasiveness concern.",
@@ -1386,15 +1438,18 @@
     "photos": [
       {
         "file": "velvet-mesquite_1_tree.jpg",
-        "caption": "Velvet Mesquite: the whole tree"
+        "caption": "Velvet Mesquite: the whole tree",
+        "location_id": "velvet-mesquite-1"
       },
       {
         "file": "velvet-mesquite_2_trunk.jpg",
-        "caption": "Velvet Mesquite: the dark shaggy trunk"
+        "caption": "Velvet Mesquite: the dark shaggy trunk",
+        "location_id": "velvet-mesquite-1"
       },
       {
         "file": "velvet-mesquite_3_foliage.jpg",
-        "caption": "Velvet Mesquite: the feathery leaves"
+        "caption": "Velvet Mesquite: the feathery leaves",
+        "location_id": "velvet-mesquite-1"
       }
     ],
     "invasive_notes": "Native here. South American mesquites can cross with native mesquites (O'odham Action News). No reliable source found. (on invasiveness of velvet mesquite in our area)",
@@ -1522,23 +1577,28 @@
     "photos": [
       {
         "file": "creosote-bush_1_shrub.jpg",
-        "caption": "Creosote Bush: the whole shrub"
+        "caption": "Creosote Bush: the whole shrub",
+        "location_id": "creosote-bush-1"
       },
       {
         "file": "creosote-bush_2_branches.jpg",
-        "caption": "Creosote Bush: branches and leaves"
+        "caption": "Creosote Bush: branches and leaves",
+        "location_id": "creosote-bush-1"
       },
       {
         "file": "creosote-bush_3_leaves.jpg",
-        "caption": "Creosote Bush: the tiny paired leaves"
+        "caption": "Creosote Bush: the tiny paired leaves",
+        "location_id": "creosote-bush-1"
       },
       {
         "file": "creosote-bush_4_fruit.jpg",
-        "caption": "Creosote Bush: a fuzzy seed ball"
+        "caption": "Creosote Bush: a fuzzy seed ball",
+        "location_id": "creosote-bush-1"
       },
       {
         "file": "creosote-bush_5_base.jpg",
-        "caption": "Creosote Bush: stems rising from the base"
+        "caption": "Creosote Bush: stems rising from the base",
+        "location_id": "creosote-bush-1"
       }
     ],
     "invasive_notes": "Native; no invasiveness concern in its home range.",
@@ -1655,19 +1715,23 @@
     "photos": [
       {
         "file": "beaked-yucca_1_habit.jpg",
-        "caption": "Beaked Yucca: the whole plant"
+        "caption": "Beaked Yucca: the whole plant",
+        "location_id": "beaked-yucca-1"
       },
       {
         "file": "beaked-yucca_2_leaves.jpg",
-        "caption": "Beaked Yucca: the narrow blue-green leaves"
+        "caption": "Beaked Yucca: the narrow blue-green leaves",
+        "location_id": "beaked-yucca-1"
       },
       {
         "file": "beaked-yucca_3_trunk.jpg",
-        "caption": "Beaked Yucca: the trunk"
+        "caption": "Beaked Yucca: the trunk",
+        "location_id": "beaked-yucca-1"
       },
       {
         "file": "beaked-yucca_4_second-plant.jpg",
-        "caption": "Beaked Yucca: a second beaked yucca about 210 m away (photo Oct 29, 2026)"
+        "caption": "Beaked Yucca: a second beaked yucca about 210 m away (photo Oct 29, 2026)",
+        "location_id": "beaked-yucca-2"
       }
     ],
     "invasive_notes": "Not known to be invasive here.",
@@ -1773,15 +1837,18 @@
     "photos": [
       {
         "file": "bottlebrush_3_whole-plant.jpg",
-        "caption": "Bottlebrush: the whole plant, low and spreading over the gravel"
+        "caption": "Bottlebrush: the whole plant, low and spreading over the gravel",
+        "location_id": "bottlebrush-1"
       },
       {
         "file": "bottlebrush_1_habit.jpg",
-        "caption": "Bottlebrush: the whole plant"
+        "caption": "Bottlebrush: the whole plant",
+        "location_id": "bottlebrush-1"
       },
       {
         "file": "bottlebrush_2_leaves.jpg",
-        "caption": "Bottlebrush: the narrow leaves"
+        "caption": "Bottlebrush: the narrow leaves",
+        "location_id": "bottlebrush-1"
       }
     ],
     "invasive_notes": "Not known to be invasive here.",
@@ -1862,19 +1929,23 @@
     "photos": [
       {
         "file": "chain-fruit-cholla_1_habit.jpg",
-        "caption": "Chain-fruit Cholla: the whole plant"
+        "caption": "Chain-fruit Cholla: the whole plant",
+        "location_id": "chain-fruit-cholla-1"
       },
       {
         "file": "chain-fruit-cholla_2_fruit.jpg",
-        "caption": "Chain-fruit Cholla: short chains of fruit"
+        "caption": "Chain-fruit Cholla: short chains of fruit",
+        "location_id": "chain-fruit-cholla-1"
       },
       {
         "file": "chain-fruit-cholla_3_spines.jpg",
-        "caption": "Chain-fruit Cholla: the dense spines"
+        "caption": "Chain-fruit Cholla: the dense spines",
+        "location_id": "chain-fruit-cholla-1"
       },
       {
         "file": "chain-fruit-cholla_4_detail.jpg",
-        "caption": "Chain-fruit Cholla: a branch tip"
+        "caption": "Chain-fruit Cholla: a branch tip",
+        "location_id": "chain-fruit-cholla-1"
       }
     ],
     "invasive_notes": "Native.",
@@ -1985,15 +2056,18 @@
     "photos": [
       {
         "file": "elephant-bush_1_habit.jpg",
-        "caption": "Elephant Bush: the plant in its planter"
+        "caption": "Elephant Bush: the plant in its planter",
+        "location_id": "elephant-bush-1"
       },
       {
         "file": "elephant-bush_2_stems.jpg",
-        "caption": "Elephant Bush: leaves and reddish stems"
+        "caption": "Elephant Bush: leaves and reddish stems",
+        "location_id": "elephant-bush-1"
       },
       {
         "file": "elephant-bush_3_leaves.jpg",
-        "caption": "Elephant Bush: the round fleshy leaves up close"
+        "caption": "Elephant Bush: the round fleshy leaves up close",
+        "location_id": "elephant-bush-1"
       }
     ],
     "invasive_notes": "Not known to be invasive here.",
@@ -2082,11 +2156,13 @@
     "photos": [
       {
         "file": "engelmann-prickly-pear_1_habit.jpg",
-        "caption": "Engelmann's Prickly Pear: the whole plant"
+        "caption": "Engelmann's Prickly Pear: the whole plant",
+        "location_id": "engelmann-prickly-pear-1"
       },
       {
         "file": "engelmann-prickly-pear_2_pads.jpg",
-        "caption": "Engelmann's Prickly Pear: the pads and spines"
+        "caption": "Engelmann's Prickly Pear: the pads and spines",
+        "location_id": "engelmann-prickly-pear-1"
       }
     ],
     "invasive_notes": "Native.",
@@ -2196,19 +2272,23 @@
     "photos": [
       {
         "file": "fishhook-barrel_1_habit.jpg",
-        "caption": "Fishhook Barrel Cactus: the whole plant"
+        "caption": "Fishhook Barrel Cactus: the whole plant",
+        "location_id": "fishhook-barrel-1"
       },
       {
         "file": "fishhook-barrel_2_fruit.jpg",
-        "caption": "Fishhook Barrel Cactus: yellow fruit on top"
+        "caption": "Fishhook Barrel Cactus: yellow fruit on top",
+        "location_id": "fishhook-barrel-1"
       },
       {
         "file": "fishhook-barrel_3_spines.jpg",
-        "caption": "Fishhook Barrel Cactus: the hooked spines"
+        "caption": "Fishhook Barrel Cactus: the hooked spines",
+        "location_id": "fishhook-barrel-1"
       },
       {
         "file": "fishhook-barrel_4_detail.jpg",
-        "caption": "Fishhook Barrel Cactus: the ribs"
+        "caption": "Fishhook Barrel Cactus: the ribs",
+        "location_id": "fishhook-barrel-1"
       }
     ],
     "invasive_notes": "Native. Cactus collecting is regulated in Arizona.",
@@ -2306,15 +2386,18 @@
     "photos": [
       {
         "file": "juniper_1_habit.jpg",
-        "caption": "Juniper: the whole plant"
+        "caption": "Juniper: the whole plant",
+        "location_id": "juniper-1"
       },
       {
         "file": "juniper_2_foliage.jpg",
-        "caption": "Juniper: the scaly foliage"
+        "caption": "Juniper: the scaly foliage",
+        "location_id": "juniper-1"
       },
       {
         "file": "juniper_3_cones.jpg",
-        "caption": "Juniper: berry-like cones"
+        "caption": "Juniper: berry-like cones",
+        "location_id": "juniper-1"
       }
     ],
     "invasive_notes": "Unknown until the species is identified.",
@@ -2396,23 +2479,28 @@
     "photos": [
       {
         "file": "live-oak_1_habit.jpg",
-        "caption": "Live Oak: the whole tree"
+        "caption": "Live Oak: the whole tree",
+        "location_id": "live-oak-1"
       },
       {
         "file": "live-oak_2_leaves.jpg",
-        "caption": "Live Oak: the small leathery leaves"
+        "caption": "Live Oak: the small leathery leaves",
+        "location_id": "live-oak-1"
       },
       {
         "file": "live-oak_3_trunk.jpg",
-        "caption": "Live Oak: the trunk"
+        "caption": "Live Oak: the trunk",
+        "location_id": "live-oak-1"
       },
       {
         "file": "live-oak_4_branch.jpg",
-        "caption": "Live Oak: a branch"
+        "caption": "Live Oak: a branch",
+        "location_id": "live-oak-1"
       },
       {
         "file": "live-oak_5_nest.jpg",
-        "caption": "Live Oak: a bird nest and acorns in the branches"
+        "caption": "Live Oak: a bird nest and acorns in the branches",
+        "location_id": "live-oak-1"
       }
     ],
     "invasive_notes": "Not known to be invasive here.",
@@ -2510,15 +2598,18 @@
     "photos": [
       {
         "file": "mediterranean-fan-palm_1_habit.jpg",
-        "caption": "Mediterranean Fan Palm: the whole plant"
+        "caption": "Mediterranean Fan Palm: the whole plant",
+        "location_id": "mediterranean-fan-palm-1"
       },
       {
         "file": "mediterranean-fan-palm_2_leaves.jpg",
-        "caption": "Mediterranean Fan Palm: the fan leaves"
+        "caption": "Mediterranean Fan Palm: the fan leaves",
+        "location_id": "mediterranean-fan-palm-1"
       },
       {
         "file": "mediterranean-fan-palm_3_trunk.jpg",
-        "caption": "Mediterranean Fan Palm: the trunks"
+        "caption": "Mediterranean Fan Palm: the trunks",
+        "location_id": "mediterranean-fan-palm-1"
       }
     ],
     "invasive_notes": "Not known to be invasive here.",
@@ -2600,27 +2691,33 @@
     "photos": [
       {
         "file": "mexican-bird-of-paradise_1_habit.jpg",
-        "caption": "Mexican Bird of Paradise: the whole tree"
+        "caption": "Mexican Bird of Paradise: the whole tree",
+        "location_id": "mexican-bird-of-paradise-1"
       },
       {
         "file": "mexican-bird-of-paradise_2_flowers.jpg",
-        "caption": "Mexican Bird of Paradise: yellow flower cluster"
+        "caption": "Mexican Bird of Paradise: yellow flower cluster",
+        "location_id": "mexican-bird-of-paradise-1"
       },
       {
         "file": "mexican-bird-of-paradise_3_flower.jpg",
-        "caption": "Mexican Bird of Paradise: a flower up close"
+        "caption": "Mexican Bird of Paradise: a flower up close",
+        "location_id": "mexican-bird-of-paradise-1"
       },
       {
         "file": "mexican-bird-of-paradise_4_trunk.jpg",
-        "caption": "Mexican Bird of Paradise: the trunk"
+        "caption": "Mexican Bird of Paradise: the trunk",
+        "location_id": "mexican-bird-of-paradise-1"
       },
       {
         "file": "mexican-bird-of-paradise_5_leaves.jpg",
-        "caption": "Mexican Bird of Paradise: the fern-like leaves"
+        "caption": "Mexican Bird of Paradise: the fern-like leaves",
+        "location_id": "mexican-bird-of-paradise-1"
       },
       {
         "file": "mexican-bird-of-paradise_6_branch.jpg",
-        "caption": "Mexican Bird of Paradise: a branch"
+        "caption": "Mexican Bird of Paradise: a branch",
+        "location_id": "mexican-bird-of-paradise-1"
       }
     ],
     "invasive_notes": "It reseeds and occasionally escapes cultivation (UA Extension; UA Desert Legume Program).",
@@ -2715,15 +2812,18 @@
     "photos": [
       {
         "file": "mexican-fan-palm_1_habit.jpg",
-        "caption": "Mexican Fan Palm: the whole tree"
+        "caption": "Mexican Fan Palm: the whole tree",
+        "location_id": "mexican-fan-palm-1"
       },
       {
         "file": "mexican-fan-palm_2_crown.jpg",
-        "caption": "Mexican Fan Palm: the crown of fan leaves"
+        "caption": "Mexican Fan Palm: the crown of fan leaves",
+        "location_id": "mexican-fan-palm-1"
       },
       {
         "file": "mexican-fan-palm_3_trunk.jpg",
-        "caption": "Mexican Fan Palm: the trunk"
+        "caption": "Mexican Fan Palm: the trunk",
+        "location_id": "mexican-fan-palm-1"
       }
     ],
     "invasive_notes": "Has naturalized in parts of California, Florida, Texas and elsewhere (NC State Extension).",
@@ -2798,19 +2898,23 @@
     "photos": [
       {
         "file": "mulga_1_habit.jpg",
-        "caption": "Mulga: the whole tree"
+        "caption": "Mulga: the whole tree",
+        "location_id": "mulga-1"
       },
       {
         "file": "mulga_2_foliage.jpg",
-        "caption": "Mulga: the narrow silver-gray foliage"
+        "caption": "Mulga: the narrow silver-gray foliage",
+        "location_id": "mulga-1"
       },
       {
         "file": "mulga_3_phyllodes.jpg",
-        "caption": "Mulga: the needle-like phyllodes up close"
+        "caption": "Mulga: the needle-like phyllodes up close",
+        "location_id": "mulga-1"
       },
       {
         "file": "mulga_4_trunk.jpg",
-        "caption": "Mulga: the trunk and dark bark"
+        "caption": "Mulga: the trunk and dark bark",
+        "location_id": "mulga-1"
       }
     ],
     "invasive_notes": "Not known to be invasive here.",
@@ -2902,19 +3006,23 @@
     "photos": [
       {
         "file": "olive_1_habit.jpg",
-        "caption": "Olive: the whole tree"
+        "caption": "Olive: the whole tree",
+        "location_id": "olive-1"
       },
       {
         "file": "olive_2_fruit.jpg",
-        "caption": "Olive: olives on a branch"
+        "caption": "Olive: olives on a branch",
+        "location_id": "olive-1"
       },
       {
         "file": "olive_3_leaves.jpg",
-        "caption": "Olive: the narrow silvery leaves"
+        "caption": "Olive: the narrow silvery leaves",
+        "location_id": "olive-1"
       },
       {
         "file": "olive_4_trunk.jpg",
-        "caption": "Olive: the gnarled trunk"
+        "caption": "Olive: the gnarled trunk",
+        "location_id": "olive-1"
       }
     ],
     "invasive_notes": "Reported as invasive in Australia, New Zealand, Hawaii and southern California, where it can form dense stands (NC State Extension).",
@@ -3002,11 +3110,13 @@
     "photos": [
       {
         "file": "parrys-agave_1_habit.jpg",
-        "caption": "Parry's Agave: the whole plant"
+        "caption": "Parry's Agave: the whole plant",
+        "location_id": "parrys-agave-1"
       },
       {
         "file": "parrys-agave_2_leaves.jpg",
-        "caption": "Parry's Agave: the toothed blue-gray leaves"
+        "caption": "Parry's Agave: the toothed blue-gray leaves",
+        "location_id": "parrys-agave-1"
       }
     ],
     "invasive_notes": "Native to Arizona.",
@@ -3101,15 +3211,18 @@
     "photos": [
       {
         "file": "pencil-cholla_1_habit.jpg",
-        "caption": "Pencil Cholla: the whole plant"
+        "caption": "Pencil Cholla: the whole plant",
+        "location_id": "pencil-cholla-1"
       },
       {
         "file": "pencil-cholla_2_fruit.jpg",
-        "caption": "Pencil Cholla: green fruits on the stems"
+        "caption": "Pencil Cholla: green fruits on the stems",
+        "location_id": "pencil-cholla-1"
       },
       {
         "file": "pencil-cholla_3_stems.jpg",
-        "caption": "Pencil Cholla: the thin stems and spines"
+        "caption": "Pencil Cholla: the thin stems and spines",
+        "location_id": "pencil-cholla-1"
       }
     ],
     "invasive_notes": "Native.",
@@ -3200,11 +3313,13 @@
     "photos": [
       {
         "file": "resin-spurge_1_habit.jpg",
-        "caption": "Resin Spurge: the whole plant"
+        "caption": "Resin Spurge: the whole plant",
+        "location_id": "resin-spurge-1"
       },
       {
         "file": "resin-spurge_2_stems.jpg",
-        "caption": "Resin Spurge: the four-sided stems"
+        "caption": "Resin Spurge: the four-sided stems",
+        "location_id": "resin-spurge-1"
       }
     ],
     "invasive_notes": "Not known to be invasive here.",
@@ -3289,15 +3404,18 @@
     "photos": [
       {
         "file": "saguaro_1_habit.jpg",
-        "caption": "Saguaro: the whole plant"
+        "caption": "Saguaro: the whole plant",
+        "location_id": "saguaro-1"
       },
       {
         "file": "saguaro_2_holes.jpg",
-        "caption": "Saguaro: woodpecker nest holes in the stem"
+        "caption": "Saguaro: woodpecker nest holes in the stem",
+        "location_id": "saguaro-1"
       },
       {
         "file": "saguaro_3_detail.jpg",
-        "caption": "Saguaro: the ribs and spines"
+        "caption": "Saguaro: the ribs and spines",
+        "location_id": "saguaro-1"
       }
     ],
     "invasive_notes": "Native. Protected by Arizona law (Desert Museum). Its main threat is invasive buffelgrass, which brings fire (Desert Museum).",

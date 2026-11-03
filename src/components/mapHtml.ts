@@ -34,6 +34,12 @@ export type MapPinInput = {
   opacity?: number;
   /** Draw the spot number instead of the plant icon. */
   numbered?: boolean;
+  /** False for plants that are only context during spot mode. */
+  tappable?: boolean;
+  /** Circle radius in pixels. Spot markers use 30, and a selected spot uses 36. */
+  radius?: number;
+  strokeWidth?: number;
+  stroke?: string;
   accessLabel?: string;
 };
 
@@ -885,7 +891,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             number: pin.number || 1,
             color: pin.color || "#2F5D3A",
             opacity: pin.opacity == null ? 1 : pin.opacity,
-            "numbered": pin.numbered ? 1 : 0
+            "numbered": pin.numbered ? 1 : 0,
+            tappable: pin.tappable === false ? 0 : 1,
+            radius: pin.radius || 24,
+            strokeWidth: pin.strokeWidth || 3,
+            stroke: pin.stroke || "#FFFFFF"
           }
         };
       }
@@ -1297,9 +1307,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           paint: {
             "circle-color": ["coalesce", ["get", "color"], "#2F5D3A"],
             "circle-opacity": ["coalesce", ["get", "opacity"], 1],
-            "circle-radius": 24,
-            "circle-stroke-width": 3,
-            "circle-stroke-color": "#FFFFFF"
+            "circle-radius": ["coalesce", ["to-number", ["get", "radius"]], 24],
+            "circle-stroke-width": ["coalesce", ["to-number", ["get", "strokeWidth"]], 3],
+            "circle-stroke-color": ["coalesce", ["get", "stroke"], "#FFFFFF"]
           }
         });
         if (iconsOk) {
@@ -1646,9 +1656,15 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           layers: ["pin-body", "pin-icon", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label"]
         });
         const ids = [];
+        let spot = null;
         pins.forEach(function (feature) {
-          const id = feature.properties && feature.properties.id;
-          if (id && ids.indexOf(id) < 0) ids.push(id);
+          const props = feature.properties || {};
+          if (props.tappable === 0) return;
+          const id = props.id;
+          if (id && ids.indexOf(id) < 0) {
+            ids.push(id);
+            if (spot == null) spot = props.number;
+          }
         });
         if (!ids.length) return;
         lastTap = now;
@@ -1657,7 +1673,6 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           post({ type: "cluster", ids: ids });
         } else {
           rememberCamera();
-          const spot = pins[0] && pins[0].properties ? pins[0].properties.number : null;
           post({ type: "log", level: "info", message: "pin-tap " + ids[0] });
           post({ type: "select", id: ids[0], spot: spot || null });
         }
@@ -1703,7 +1718,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         pinFocused = true;
         frameNeighbors(pin);
       };
-      window.focusSpots = function (plantId, topPad) {
+      window.focusSpots = function (plantId, topPad, bottomPad) {
         selectedSpot = null;
         if (!plantId) return;
         showSelected(null);
@@ -1718,7 +1733,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           bounds.extend([pin.longitude, pin.latitude]);
         });
         const top = Math.max(0, Math.round(Number(topPad) || 0));
-        const pad = { top: top, right: 64, bottom: 48, left: 16 };
+        const bottom = Math.max(0, Math.round(Number(bottomPad) || 0));
+        const pad = { top: top, right: 64, bottom: bottom, left: 16 };
         applyPadding(pad);
         noteCamera("spot-set", { maxZoom: 17 });
         map.fitBounds(bounds, { padding: pad, duration: 0, maxZoom: 17, linear: true });

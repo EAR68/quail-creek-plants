@@ -144,13 +144,19 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function fetchRoutes(
-  routes: Record<"plants" | "photos" | "locations", Response | Error>,
+  routes: Record<"plants" | "photos" | "locations", Response | Error> & { spots?: Response | Error },
   seen: { url: string; headers: Record<string, string> }[] = [],
 ) {
   return vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
     seen.push({ url, headers: init?.headers ?? {} });
-    const key = url.includes("/plant_locations") ? "locations" : url.includes("/photos") ? "photos" : "plants";
-    const route = routes[key];
+    const key = url.includes("/photo_spots")
+      ? "spots"
+      : url.includes("/plant_locations")
+        ? "locations"
+        : url.includes("/photos")
+          ? "photos"
+          : "plants";
+    const route = key === "spots" ? (routes.spots ?? jsonResponse([])) : routes[key];
     if (route instanceof Error) throw route;
     return route;
   });
@@ -435,7 +441,7 @@ describe("staging catalog", () => {
     expect(cache.writes[0]).not.toContain("created_at");
     expect(cache.writes[0]).not.toContain("private_note");
     expect(cache.writes[0]).not.toContain("owner_ok_by");
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(4);
     for (const request of seen) {
       expect(request.headers).toEqual({
         apikey: publishableKey,
