@@ -64,7 +64,7 @@ export const PLANT_COLUMNS = [
 ] as const;
 
 export const PHOTO_COLUMNS = ["id", "plant_id", "file", "caption", "sort_order"] as const;
-export const PHOTO_SPOT_COLUMNS = ["id", "location_id"] as const;
+export const PHOTO_SPOT_COLUMNS = ["photo_id", "location_id"] as const;
 
 export const LOCATION_COLUMNS = [
   "id",
@@ -330,7 +330,7 @@ function assembleStagingRows(
   const linkByPhoto = new Map<string, string>();
   for (const row of links) {
     if (!isRecord(row)) return null;
-    const id = text(row.id);
+    const id = text(row.photo_id);
     const locationId = text(row.location_id);
     if (id && locationId) linkByPhoto.set(id, locationId);
   }
@@ -403,12 +403,33 @@ function recordsFromCache(text: string | null, bundled: unknown[]): { records: u
   if (text) {
     try {
       const parsed: unknown = JSON.parse(text);
-      if (hasPins(parsed)) return { records: parsed, origin: "cache" };
+      if (hasPins(parsed) && cacheIsAtLeastAsNew(parsed, bundled)) return { records: parsed, origin: "cache" };
     } catch {
       // A broken cache is ignored. The next good fetch can replace it.
     }
   }
   return { records: bundled, origin: "bundle" };
+}
+
+/** A stored list is usable only when it is at least as new as the copy shipped in the app. */
+function cacheIsAtLeastAsNew(cached: unknown[], bundled: unknown[]): boolean {
+  if (bundled.length === 0) return true;
+  const cache = catalogFreshness(cached);
+  const bundle = catalogFreshness(bundled);
+  if (cache.stamp && bundle.stamp) return cache.stamp >= bundle.stamp;
+  return cache.plants >= bundle.plants && cache.photos >= bundle.photos;
+}
+
+function catalogFreshness(records: unknown[]): { plants: number; photos: number; stamp: string | null } {
+  let photos = 0;
+  let stamp: string | null = null;
+  for (const plant of records) {
+    if (!isRecord(plant)) continue;
+    if (Array.isArray(plant.photos)) photos += plant.photos.length;
+    const generated = text(plant.generated_at) || text(plant.generatedAt);
+    if (generated && (stamp == null || generated > stamp)) stamp = generated;
+  }
+  return { plants: records.length, photos, stamp };
 }
 
 function hasPins(value: unknown): value is unknown[] {

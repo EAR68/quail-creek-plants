@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { adaptPlant } from "@/data/adaptPlant";
+import { adaptCatalog, adaptPlant } from "@/data/adaptPlant";
 import { CLUBHOUSE } from "@/data/plantSpots";
 import {
   groupPhotosForList,
@@ -236,6 +236,17 @@ describe("photos grouped by spot", () => {
 });
 
 describe("catalog spot links", () => {
+  it("names a spot without a road Spot N and keeps the survey note for details", () => {
+    const plants = adaptCatalog(JSON.parse(readFileSync("catalog/plants.json", "utf8")) as unknown[]);
+    const yucca = plants.find((plant) => plant.id === "red-yucca");
+    const ordered = mapSpotOrder(yucca?.locations ?? [], { permissionGranted: false, device: null });
+    const spot = ordered.find((item) => item.id === "red-yucca-3");
+    expect(spot?.pathName).toBeUndefined();
+    expect(spot?.note).toContain("2026-11-02");
+    expect(spot?.place).toBe(`Spot ${spot?.number}`);
+    expect(spot?.place).not.toContain("Quail Creek");
+  });
+
   it("maps location id onto the photo and the spot", () => {
     const plant = adaptPlant({
       id: "ocotillo",

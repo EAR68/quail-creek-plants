@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ear68.quailcreekwonder",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Quail Creek Wonder uses your location to show the plants closest to you.",
         "NSMotionUsageDescription": "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 32,
+      "versionCode": 33,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
@@ -33,7 +33,8 @@
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.ACCESS_WIFI_STATE"
+        "android.permission.ACCESS_WIFI_STATE",
+        "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#23402C",

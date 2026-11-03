@@ -71,7 +71,7 @@ export function mapSpotOrder(
     longitude: row.spot.longitude,
     ...(row.spot.pathName ? { pathName: row.spot.pathName } : {}),
     ...(row.spot.note ? { note: row.spot.note } : {}),
-    place: row.spot.pathName || row.spot.note || "this spot",
+    place: row.spot.pathName?.trim() ? row.spot.pathName : `Spot ${index + 1}`,
     number: index + 1,
     meters: row.meters,
     curatorIndex: row.curatorIndex,

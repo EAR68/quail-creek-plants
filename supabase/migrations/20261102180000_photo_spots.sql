@@ -11,7 +11,7 @@ grant select (id, plant_id, file, caption, sort_order) on table public.photos to
 
 create or replace view public.photo_spots
 with (security_invoker = false) as
-select photos.id, photos.location_id
+select photos.id as photo_id, photos.plant_id, photos.location_id
 from public.photos
 join public.plant_locations
   on plant_locations.id = photos.location_id

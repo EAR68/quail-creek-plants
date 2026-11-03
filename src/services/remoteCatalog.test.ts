@@ -11,6 +11,7 @@ import { planStagingRetry } from "@/services/catalogRetry";
 import {
   LOCATION_COLUMNS,
   PHOTO_COLUMNS,
+  PHOTO_SPOT_COLUMNS,
   PLANT_COLUMNS,
   SAVED_PLANTS_NOTE,
   loadRemoteCatalog,
@@ -409,6 +410,93 @@ describe("staging catalog", () => {
     expect(plantPhotoPublicUrl(projectUrl, "ocotillo", "ocotillo_1_habit.jpg")).toBe(
       `${projectUrl}/storage/v1/object/public/plant-photos/ocotillo/ocotillo_1_habit.jpg`,
     );
+  });
+
+  it("selects only the documented public columns, and maps photo_id onto the photo", async () => {
+    const publicSchema = {
+      photos: ["id", "plant_id", "file", "caption", "sort_order"],
+      photo_spots: ["photo_id", "plant_id", "location_id"],
+    } as const;
+    expect([...PHOTO_COLUMNS]).toEqual([...publicSchema.photos]);
+    expect([...PHOTO_SPOT_COLUMNS]).toEqual(["photo_id", "location_id"]);
+    for (const column of PHOTO_SPOT_COLUMNS) {
+      expect(publicSchema.photo_spots).toContain(column);
+    }
+    const source = readFileSync("src/services/remoteCatalog.ts", "utf8");
+    expect(source).not.toMatch(/select=\*/);
+    expect(source).not.toContain('"*"' );
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const photoId = "11111111-1111-1111-1111-111111111111";
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: fetchRoutes(
+        {
+          plants: jsonResponse(remoteRows().plants),
+          photos: jsonResponse(remoteRows().photos),
+          locations: jsonResponse(remoteRows().locations),
+          spots: jsonResponse([{ photo_id: photoId, plant_id: "ocotillo", location_id: "ocotillo-1" }]),
+        },
+        seen,
+      ),
+      cache: memoryCache(),
+      bundled,
+    });
+    const selects = seen.map((request) => new URL(request.url).searchParams.get("select"));
+    expect(selects).toContain(publicSchema.photos.join(","));
+    expect(selects).toContain("photo_id,location_id");
+    expect(selects.every((select) => select && select !== "*" && !select.includes("*"))).toBe(true);
+    expect(result.origin).toBe("remote");
+    expect(adaptCatalog(result.records)[0]?.photos[0]).toMatchObject({
+      file: "ocotillo_1_habit.jpg",
+      locationId: "ocotillo-1",
+    });
+  });
+
+  it("uses the bundled catalog when a vc31 cache is older than the bundle", async () => {
+    const bundledPlants = Array.from({ length: 42 }, (_, index) => ({
+      id: `plant-${index}`,
+      common_name: `Plant ${index}`,
+      photos: [{ file: `plant-${index}.jpg`, caption: "A photo" }],
+      locations: [{ id: `plant-${index}-1`, lat: 31.89, lon: -110.94 }],
+    }));
+    const vc31 = Array.from({ length: 28 }, (_, index) => ({
+      id: `old-${index}`,
+      common_name: `Old ${index}`,
+      photos: [{ file: `old-${index}.jpg`, caption: "Cached" }],
+      locations: [{ id: `old-${index}-1`, lat: 31.89, lon: -110.94 }],
+    }));
+    const failed = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async () => {
+        throw new Error("network down");
+      },
+      cache: memoryCache(JSON.stringify(vc31)),
+      bundled: bundledPlants,
+    });
+    expect(failed.origin).toBe("bundle");
+    expect(failed.savedNote).toBe(true);
+    expect(failed.records).toHaveLength(42);
+    expect(adaptCatalog(failed.records)[0]?.id).toBe("plant-0");
+
+    const newer = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async () => {
+        throw new Error("network down");
+      },
+      cache: memoryCache(JSON.stringify(bundledPlants)),
+      bundled: vc31,
+    });
+    expect(newer.origin).toBe("cache");
+    expect(newer.records).toHaveLength(42);
   });
 
   it("fetches a valid catalog and keeps the yard chip", async () => {

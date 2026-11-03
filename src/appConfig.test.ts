@@ -25,6 +25,7 @@ const BLOCKED = [
   "android.permission.READ_EXTERNAL_STORAGE",
   "android.permission.WRITE_EXTERNAL_STORAGE",
   "android.permission.ACCESS_WIFI_STATE",
+  "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE",
 ] as const;
 
 const USED = [
@@ -166,8 +167,8 @@ describe("app config", () => {
     expect(app.expo.owner).toBe("ear168");
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(32);
-    expect(app.expo.ios?.buildNumber).toBe("7");
+    expect(app.expo.android?.versionCode).toBe(33);
+    expect(app.expo.ios?.buildNumber).toBe("8");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -204,8 +205,8 @@ describe("app config", () => {
   it("asks iOS only for location while the app is in use", async () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(32);
-    expect(app.expo.ios?.buildNumber).toBe("7");
+    expect(app.expo.android?.versionCode).toBe(33);
+    expect(app.expo.ios?.buildNumber).toBe("8");
     const motion =
       "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.";
     expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
@@ -229,12 +230,12 @@ describe("app config", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("7");
+    expect(ios?.buildNumber).toBe("8");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
       "Quail Creek Wonder uses your location to show the plants closest to you.",
     );
-    expect(app.expo.android?.versionCode).toBe(32);
+    expect(app.expo.android?.versionCode).toBe(33);
   });
 
   it("locks the phone build to portrait", () => {
@@ -250,10 +251,30 @@ describe("app config", () => {
     const android = app.expo.android;
     expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(32);
+    expect(android?.versionCode).toBe(33);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);
+  });
+
+  it("blocks the Play install referrer permission added by expo-application", () => {
+    const referrer = "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE";
+    const blocked = readApp().expo.android?.blockedPermissions ?? [];
+    expect(blocked).toContain(referrer);
+    const { addBlockedPermissions } = require(
+      join(process.cwd(), "node_modules/@expo/config-plugins/build/android/Permissions.js"),
+    ) as {
+      addBlockedPermissions: (
+        manifest: { manifest: { "uses-permission": { $: Record<string, string> }[] } },
+        permissions: string[],
+      ) => { manifest: { "uses-permission": { $: Record<string, string> }[] } };
+    };
+    const merged = addBlockedPermissions(
+      { manifest: { "uses-permission": [{ $: { "android:name": referrer } }] } },
+      blocked,
+    );
+    const entry = merged.manifest["uses-permission"].find((item) => item.$["android:name"] === referrer);
+    expect(entry?.$["tools:node"]).toBe("remove");
   });
 
   it("VC6-01 pins armeabi-v7a and arm64-v8a for prebuild", async () => {
