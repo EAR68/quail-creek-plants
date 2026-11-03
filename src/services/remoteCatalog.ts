@@ -65,6 +65,8 @@ export const PLANT_COLUMNS = [
 
 export const PHOTO_COLUMNS = ["id", "plant_id", "file", "caption", "sort_order"] as const;
 export const PHOTO_SPOT_COLUMNS = ["photo_id", "location_id"] as const;
+/** Bump when a stored catalog would hide data the bundled copy now carries. */
+export const CATALOG_CACHE_FORMAT = 2;
 
 export const LOCATION_COLUMNS = [
   "id",
@@ -119,7 +121,8 @@ export function remoteTableUrl(
 ): string {
   const url = new URL(`/rest/v1/${table}`, origin);
   url.searchParams.set("select", columns.join(","));
-  url.searchParams.set("order", table === "photos" ? "sort_order.asc" : "id.asc");
+  const orderColumn = table === "photos" ? "sort_order" : table === "photo_spots" ? "photo_id" : "id";
+  url.searchParams.set("order", `${orderColumn}.asc`);
   if (table === "plant_locations") url.searchParams.set("status", "eq.approved");
   return url.toString();
 }
@@ -232,7 +235,7 @@ export async function loadRemoteCatalog(options: {
       if (!rows) throw new Error("The plant list was incomplete.");
       return rows;
     });
-    await options.cache.write(JSON.stringify(assembled));
+    await options.cache.write(JSON.stringify({ format: CATALOG_CACHE_FORMAT, records: assembled }));
     console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
     return { records: assembled, origin: "remote", savedNote: false, failure: null };
   } catch (error) {
@@ -403,12 +406,34 @@ function recordsFromCache(text: string | null, bundled: unknown[]): { records: u
   if (text) {
     try {
       const parsed: unknown = JSON.parse(text);
-      if (hasPins(parsed) && cacheIsAtLeastAsNew(parsed, bundled)) return { records: parsed, origin: "cache" };
+      const stored = storedCatalog(parsed);
+      if (
+        stored &&
+        stored.format >= CATALOG_CACHE_FORMAT &&
+        hasPins(stored.records) &&
+        cacheIsAtLeastAsNew(stored.records, bundled) &&
+        !(catalogHasSpotLinks(bundled) && !catalogHasSpotLinks(stored.records))
+      ) {
+        return { records: stored.records, origin: "cache" };
+      }
     } catch {
       // A broken cache is ignored. The next good fetch can replace it.
     }
   }
   return { records: bundled, origin: "bundle" };
+}
+
+function storedCatalog(parsed: unknown): { format: number; records: unknown[] } | null {
+  if (Array.isArray(parsed)) return { format: 0, records: parsed };
+  if (!isRecord(parsed) || !Array.isArray(parsed.records)) return null;
+  return { format: typeof parsed.format === "number" ? parsed.format : 0, records: parsed.records };
+}
+
+function catalogHasSpotLinks(records: unknown[]): boolean {
+  return records.some((plant) => {
+    if (!isRecord(plant) || !Array.isArray(plant.photos)) return false;
+    return plant.photos.some((photo) => isRecord(photo) && text(photo.location_id).length > 0);
+  });
 }
 
 /** A stored list is usable only when it is at least as new as the copy shipped in the app. */

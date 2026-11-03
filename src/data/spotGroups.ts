@@ -205,6 +205,13 @@ function loosePhotos(photos: readonly SpotPhoto[], spotIds: ReadonlySet<string>)
   return sortPhotos(photos.filter((photo) => !photo.locationId || !spotIds.has(photo.locationId)));
 }
 
+function spotGroupTitle(spot: OrderedSpot, count: number): string {
+  const photos = photoCountPhrase(count);
+  const fallback = `Spot ${spot.number}`;
+  if (!spot.place.trim() || spot.place.trim() === fallback) return `${fallback} (${photos})`;
+  return `${fallback} · ${spot.place} (${photos})`;
+}
+
 function spotGroup(spot: OrderedSpot, photos: readonly SpotPhoto[], showAll: boolean): PhotoGroup {
   const sorted = photosForSpot(photos, spot.id);
   const preview = showAll ? sorted : sorted.slice(0, 2);
@@ -212,7 +219,7 @@ function spotGroup(spot: OrderedSpot, photos: readonly SpotPhoto[], showAll: boo
   return {
     spotId: spot.id,
     spotNumber: spot.number,
-    title: `Spot ${spot.number} · ${spot.place} (${photoCountPhrase(sorted.length)})`,
+    title: spotGroupTitle(spot, sorted.length),
     photos: sorted,
     preview,
     moreLabel: more > 0 ? `+ ${more} more from Spot ${spot.number}` : null,
