@@ -24,7 +24,8 @@ describe("splash icon", () => {
     expect(splash?.[1].image).toBe("./assets/images/splash-icon.png");
     expect(splash?.[1].android?.imageWidth).toBe(288);
     expect(splash?.[1].android?.backgroundColor).toBe("#F7EFE2");
-    expect(splash?.[1].ios?.imageWidth).toBe(160);
+    expect(splash?.[1].ios?.imageWidth).toBe(234);
+    expect(Math.round((234 * 192) / 288)).toBe(156);
     expect(splash?.[1].ios?.resizeMode).toBe("contain");
     expect(splash?.[1].ios?.backgroundColor).toBe("#F7EFE2");
     expect(app.expo.icon).toBe("./assets/images/icon.png");

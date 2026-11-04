@@ -22,12 +22,13 @@ import {
   type LocationPhase,
 } from "@/data/locationStrip";
 import { readDeviceFix } from "@/services/deviceLocation";
+import { spotFixTakenAt } from "@/data/spotGroups";
 
 export type UserLocation = HomeListFix;
 
 export function useOptionalLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
-  const [locationAgeMs, setLocationAgeMs] = useState<number | null>(null);
+  const [locationFixedAt, setLocationFixedAt] = useState<number | null>(null);
   const [phase, setPhase] = useState<LocationPhase>("idle");
   const [homeFocused, setHomeFocused] = useState(false);
   const [permission, setPermission] = useState<"granted" | "denied" | "undetermined">("undetermined");
@@ -50,7 +51,7 @@ export function useOptionalLocation() {
     (fix: UserLocation | null, nextPhase: LocationPhase, detail: string, ageMs?: number | null) => {
       if (!mountedRef.current) return;
       setLocation(fix);
-      setLocationAgeMs(fix == null ? null : typeof ageMs === "number" ? ageMs : 0);
+      setLocationFixedAt(fix == null ? null : spotFixTakenAt(Date.now(), ageMs));
       phaseRef.current = nextPhase;
       setPhase(nextPhase);
       logPhase(nextPhase, detail);
@@ -216,7 +217,7 @@ export function useOptionalLocation() {
 
   return {
     location,
-    locationAgeMs,
+    locationFixedAt,
     message: null as string | null,
     busy: phase === "asking",
     phase,

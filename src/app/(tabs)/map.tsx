@@ -59,6 +59,7 @@ import {
   freshSpotOrigin,
   lockSpotOrder,
   mapSpotOrder,
+  spotFixAgeMs,
   paintSpotModePins,
   spotBannerCopy,
   spotCameraPadding,
@@ -114,7 +115,7 @@ export default function MapScreen() {
   ) : undefined;
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
-  const { location, locationAgeMs, busy, showMe, permission, permissionKnown, phase } = useUserLocation();
+  const { location, locationFixedAt, busy, showMe, permission, permissionKnown, phase } = useUserLocation();
   const [selectedId, setSelectedId] = useState<string | null>(seeAll ? null : focusPlant ?? null);
   const [selectedSpot, setSelectedSpot] = useState<number | null>(seeAll ? null : routeSpot);
   const [appliedSpot, setAppliedSpot] = useState<number | null>(seeAll ? null : routeSpot);
@@ -365,15 +366,16 @@ export default function MapScreen() {
     const key = `${focusPlant}:${locations.map((spot) => spot.id ?? `${spot.latitude},${spot.longitude}`).join("|")}`;
     const ready = spotOrderReady({ permissionKnown, phase, fix: location });
     if (!ready) return { order: mapSpotOrder(locations, { device: null, fixAgeMs: null }), fromClubhouse: true };
-    const origin = freshSpotOrigin(location, locationAgeMs);
+    const fixAgeMs = spotFixAgeMs(locationFixedAt, Date.now());
+    const origin = freshSpotOrigin(location, fixAgeMs);
     const next = {
-      order: mapSpotOrder(locations, { device: location, fixAgeMs: locationAgeMs }),
+      order: mapSpotOrder(locations, { device: location, fixAgeMs }),
       fromClubhouse: origin == null,
     };
     const locked = lockSpotOrder(spotLock.current, key, next);
     spotLock.current = locked;
     return locked.value;
-  }, [focusPlant, location, locationAgeMs, permissionKnown, phase, plants, seeAll]);
+  }, [focusPlant, location, locationFixedAt, permissionKnown, phase, plants, seeAll]);
   const pins = useMemo<MapPinInput[]>(() => {
     const drawn = filtered.flatMap((plant) =>
       visibleSpots(plant.locations).map((spot, index) => ({

@@ -17,9 +17,12 @@ import {
   cameFromLabel,
   spotMiles,
   spotPinAccessLabel,
+  spotFixAgeMs,
+  spotFixTakenAt,
   spotSelection,
   spotSheetModel,
   SPOT_FIX_MAX_AGE_MS,
+  freshSpotOrigin,
   lockSpotOrder,
   spotsOverlapAtZoom,
   SPOT_PIN_DP,
@@ -131,9 +134,44 @@ describe("spot map ordering and padding", () => {
     expect(lockSpotOrder(locked, "ocotillo", moved).value.map((spot) => spot.id)).toEqual(["a", "b", "c"]);
     expect(spotSelection(2)).toEqual({ listOpen: false, spot: 2, announcement: "Spot 2 selected, zoomed in." });
     const clubLabel = spotPinAccessLabel("Ocotillo", ordered[0]!, true);
-    expect(clubLabel).toContain("Ocotillo spot 1, near Far Road,");
-    expect(clubLabel).toContain("miles from the clubhouse");
+    expect(clubLabel).toBe("Ocotillo spot 1, near Far Road");
+    const card = spotSheetModel({
+      plantName: "Ocotillo",
+      spots: ordered,
+      selected: 1,
+      listOpen: false,
+      fontScale: 1,
+      photoCounts: {},
+      fromClubhouse: true,
+    });
+    expect(card.summary).toBe("Spot 1");
+    const listed = spotSheetModel({
+      plantName: "Ocotillo",
+      spots: ordered,
+      selected: null,
+      listOpen: true,
+      fontScale: 1,
+      photoCounts: {},
+      fromClubhouse: true,
+    });
+    expect(listed.rows[0]?.label).toBe("Spot 1 · near Far Road");
     expect(ordered.every((spot) => spot.id !== "pending")).toBe(true);
+  });
+
+  it("ages the fix from when it was taken, using the clock at screen open", () => {
+    const arrived = 1_700_000_000_000;
+    const taken = spotFixTakenAt(arrived, 0);
+    expect(taken).toBe(arrived);
+    expect(freshSpotOrigin(device, spotFixAgeMs(taken, arrived + 4 * 60 * 1000))).toEqual(device);
+    expect(freshSpotOrigin(device, spotFixAgeMs(taken, arrived + SPOT_FIX_MAX_AGE_MS))).toBeNull();
+    const alreadyOld = spotFixTakenAt(arrived, 4 * 60 * 1000);
+    const openedLater = arrived + 2 * 60 * 1000;
+    expect(spotFixAgeMs(alreadyOld, openedLater)).toBe(6 * 60 * 1000);
+    expect(mapSpotOrder(spots, { device, fixAgeMs: spotFixAgeMs(alreadyOld, openedLater) }).map((spot) => spot.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
   });
 
   it("never returns a pending spot", () => {

@@ -56,6 +56,19 @@ export function isLargeSpotText(fontScale: number): boolean {
 /** A fix newer than this may number spots nearest-first. Five minutes. */
 export const SPOT_FIX_MAX_AGE_MS = 5 * 60 * 1000;
 
+/** When the GPS sample was taken. `ageAtArrivalMs` is how old it already was when the phone received it. */
+export function spotFixTakenAt(receivedAt: number, ageAtArrivalMs: number | null | undefined): number | null {
+  if (!Number.isFinite(receivedAt)) return null;
+  const age = ageAtArrivalMs == null || !Number.isFinite(ageAtArrivalMs) ? 0 : Math.max(0, ageAtArrivalMs);
+  return receivedAt - age;
+}
+
+/** Age of a stored fix at `now`. A fake clock can be passed in tests. */
+export function spotFixAgeMs(takenAt: number | null | undefined, now: number): number | null {
+  if (takenAt == null || !Number.isFinite(takenAt) || !Number.isFinite(now)) return null;
+  return Math.max(0, now - takenAt);
+}
+
 /** The user's position when the fix is still fresh. Otherwise numbering stays in stored order. */
 export function freshSpotOrigin(fix: LatLon | null | undefined, ageMs: number | null | undefined): LatLon | null {
   if (!fix || ageMs == null || !Number.isFinite(ageMs) || ageMs < 0 || ageMs >= SPOT_FIX_MAX_AGE_MS) return null;
@@ -126,11 +139,10 @@ export function cameFromLabel(spot: OrderedSpot): string {
 }
 
 export function spotPinAccessLabel(plantName: string, spot: OrderedSpot, fromClubhouse: boolean): string {
-  const distance = fromClubhouse ? `${spotMiles(spot.meters, true)} from the clubhouse` : spotMiles(spot.meters, true);
   const road = roadName(spot);
-  return road
-    ? `${plantName} spot ${spot.number}, near ${road}, ${distance}`
-    : `${plantName} spot ${spot.number}, ${distance}`;
+  const place = road ? `, near ${road}` : "";
+  if (fromClubhouse) return `${plantName} spot ${spot.number}${place}`;
+  return `${plantName} spot ${spot.number}${place}, ${spotMiles(spot.meters, true)}`;
 }
 
 export function spotCameraPadding(bannerHeight: number, sheetHeight: number): {
@@ -190,8 +202,9 @@ export function spotSheetModel(input: {
   const count = input.spots.length;
   const fromClubhouse = input.fromClubhouse === true;
   const rowLabel = (spot: OrderedSpot) => {
-    const distance = fromClubhouse ? `${spotMiles(spot.meters, false)} from the clubhouse` : spotMiles(spot.meters, false);
     const road = roadName(spot);
+    if (fromClubhouse) return road ? `Spot ${spot.number} · near ${road}` : `Spot ${spot.number}`;
+    const distance = spotMiles(spot.meters, false);
     return road ? `Spot ${spot.number} · near ${road} · ${distance}` : `Spot ${spot.number} · ${distance}`;
   };
   if (input.selected) {
@@ -201,7 +214,11 @@ export function spotSheetModel(input: {
       closest: null,
       listButton: null,
       rows: [],
-      summary: spot ? `Spot ${spot.number} · ${spotMiles(spot.meters, false)} away` : null,
+      summary: spot
+        ? fromClubhouse
+          ? `Spot ${spot.number}`
+          : `Spot ${spot.number} · ${spotMiles(spot.meters, false)} away`
+        : null,
       openButton: "See photos",
       neighbors: null,
       previous: null,

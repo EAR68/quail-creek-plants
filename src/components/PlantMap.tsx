@@ -127,7 +127,8 @@ export function PlantMap({
     spotPaddingTop: spotSetPaddingTop,
     spotPaddingBottom: spotSetPaddingBottom,
   };
-  const loseProcess = useCallback(() => {
+  const loseProcess = useCallback((reason: "process-gone" | "heartbeat-missed" | "webgl-lost" = "process-gone") => {
+    console.warn(`QC.Map reload ${reason}`);
     recovering.current = true;
     waitingBeat.current = null;
     if (resumeTimer.current) clearTimeout(resumeTimer.current);
@@ -342,7 +343,7 @@ export function PlantMap({
       resumeTimer.current = setTimeout(() => {
         if (!resumeCheckTimedOut(waitingBeat.current, Date.now()).reload) return;
         waitingBeat.current = null;
-        loseProcess();
+        loseProcess("heartbeat-missed");
       }, MAP_HEARTBEAT_TIMEOUT_MS);
     });
     return () => {
@@ -381,6 +382,7 @@ export function PlantMap({
         });
       }
       if (message.type === "heartbeat") {
+        console.warn("QC.Map heartbeat");
         const answered = heartbeatArrived();
         waitingBeat.current = answered.waitingSince;
         if (resumeTimer.current) clearTimeout(resumeTimer.current);
@@ -392,7 +394,7 @@ export function PlantMap({
         if (Number.isFinite(lng) && Number.isFinite(lat)) viewPoint.current = { longitude: lng, latitude: lat };
         if (Number.isFinite(zoom)) viewZoom.current = zoom;
       }
-      if (message.type === "webgl-lost") loseProcess();
+      if (message.type === "webgl-lost") loseProcess("webgl-lost");
       if (message.type === "tiles-incomplete") {
         const plan = planTileRetry(tileRetries.current);
         tileRetries.current = plan.next;

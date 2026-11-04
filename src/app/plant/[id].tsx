@@ -21,7 +21,7 @@ import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
 import { parseSpotParam, plantSpotState, spotMapParams, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
-import { cameFromLabel, lockSpotOrder, mapSpotOrder, spotOrderReady, spotPinAccessLabel, type OrderedSpot } from "@/data/spotGroups";
+import { cameFromLabel, lockSpotOrder, mapSpotOrder, spotFixAgeMs, spotOrderReady, spotPinAccessLabel, type OrderedSpot } from "@/data/spotGroups";
 import { SpotPhotoGroups } from "@/components/SpotPhotoGroups";
 import {
   plantChangeAnnouncement,
@@ -128,7 +128,10 @@ export default function PlantDetailScreen() {
           fix: place.location,
         });
         if (!ready) return mapSpotOrder(plant.locations, { device: null, fixAgeMs: null });
-        const order = mapSpotOrder(plant.locations, { device: place.location, fixAgeMs: place.locationAgeMs });
+        const order = mapSpotOrder(plant.locations, {
+          device: place.location,
+          fixAgeMs: spotFixAgeMs(place.locationFixedAt, Date.now()),
+        });
         const locked = lockSpotOrder(spotLock.current, key, order);
         spotLock.current = locked;
         return locked.value;
