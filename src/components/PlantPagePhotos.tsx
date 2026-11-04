@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, View, type TextStyle } from "react-native";
 
 import { PlantImage } from "@/components/PlantImage";
 import { AppText } from "@/components/ui";
-import { bestPlantPhoto, photosBySpotLine, spotPlaceHeading, spotPreviewTiles } from "@/data/plantPage";
+import { readFontScale } from "@/components/fontScale";
+import { bestPlantPhoto, plantSpotPhotoGroups, spotPinDiameter } from "@/data/plantPage";
 import type { OrderedSpot, SpotPhoto } from "@/data/spotGroups";
 import { theme } from "@/theme/theme";
 
@@ -16,35 +17,41 @@ export function PlantPagePhotos({
   photos: readonly SpotPhoto[];
   spots: readonly OrderedSpot[];
 }) {
-  const hero = bestPlantPhoto(photos);
-  const line = photosBySpotLine(spots.length, photos.length);
+  const model = plantSpotPhotoGroups(spots, photos);
+  const pageHero = bestPlantPhoto(photos);
+  const pin = spotPinDiameter(readFontScale());
   const [open, setOpen] = useState<Record<number, boolean>>({});
   return (
     <View style={styles.block}>
-      {hero ? (
-        <PlantImage file={hero.file} remoteUri={hero.remoteUri} label={hero.caption} />
+      {pageHero ? (
+        <PlantImage file={pageHero.file} remoteUri={pageHero.remoteUri} label={pageHero.caption} />
       ) : null}
       <View style={styles.rule} accessibilityElementsHidden importantForAccessibility="no" />
       <AppText kind="title3" accessibilityRole="header" style={noHyphen}>
         Photos by spot
       </AppText>
-      <AppText accessibilityLabel={line.accessibilityLabel} style={noHyphen}>
-        {line.text}
+      <AppText accessibilityLabel={model.line.accessibilityLabel} style={noHyphen}>
+        {model.line.text}
       </AppText>
-      {spots.map((spot) => {
-        const mine = photos.filter((photo) => photo.locationId === spot.id);
-        const tiles = spotPreviewTiles(mine, hero?.file ?? null);
-        const shown = open[spot.number] ? mine.filter((photo) => photo.file !== hero?.file) : tiles.thumbs;
+      {model.groups.map((group) => {
+        const shown = open[group.number] ? group.photos : group.thumbs;
         return (
-          <View key={spot.id} style={styles.group}>
+          <View key={group.id} style={styles.group}>
             <View style={styles.heading}>
-              <View accessibilityLabel={`Spot ${spot.number}`} style={styles.pin}>
-                <AppText kind="caption" color={theme.colors.onColor} style={styles.pinText}>
-                  {String(spot.number)}
+              <View
+                accessibilityLabel={`Spot ${group.number}`}
+                style={[styles.pin, { width: pin, height: pin, borderRadius: pin / 2 }]}
+              >
+                <AppText
+                  allowFontScaling={false}
+                  color={theme.colors.onColor}
+                  style={[styles.pinText, { fontSize: Math.max(14, Math.round(pin * 0.4)) }]}
+                >
+                  {String(group.number)}
                 </AppText>
               </View>
               <AppText kind="title3" accessibilityRole="header" style={[styles.headingText, noHyphen]}>
-                {spotPlaceHeading(spot)}
+                {group.heading}
               </AppText>
             </View>
             <View style={styles.tiles}>
@@ -53,15 +60,26 @@ export function PlantPagePhotos({
                   <PlantImage file={photo.file} remoteUri={photo.remoteUri} label={photo.caption} height={96} width={96} />
                 </View>
               ))}
-              {!open[spot.number] && tiles.moreLabel ? (
+              {group.seePhoto ? (
+                <View accessibilityRole="image" accessibilityLabel="See photo" style={styles.thumb}>
+                  <PlantImage
+                    file={group.seePhoto.file}
+                    remoteUri={group.seePhoto.remoteUri}
+                    label="See photo"
+                    height={96}
+                    width={96}
+                  />
+                </View>
+              ) : null}
+              {!open[group.number] && group.moreLabel ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={tiles.moreLabel}
-                  onPress={() => setOpen((current) => ({ ...current, [spot.number]: true }))}
+                  accessibilityLabel={group.moreLabel}
+                  onPress={() => setOpen((current) => ({ ...current, [group.number]: true }))}
                   style={styles.more}
                 >
                   <AppText kind="button" color={theme.colors.saguaro} style={noHyphen}>
-                    {tiles.moreLabel}
+                    {group.moreLabel}
                   </AppText>
                 </Pressable>
               ) : null}
@@ -86,7 +104,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: theme.space.sm,
     minHeight: theme.size.minTap,
   },
@@ -95,9 +113,8 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.bold,
   },
   pin: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    minWidth: 32,
+    minHeight: 32,
     backgroundColor: theme.colors.terracotta,
     borderWidth: 3,
     borderColor: theme.colors.white,

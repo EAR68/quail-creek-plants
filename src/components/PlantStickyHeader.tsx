@@ -1,8 +1,9 @@
-import { Pressable, StyleSheet, View, type TextStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, View, type TextStyle } from "react-native";
 import { router } from "expo-router";
 
 import { AppText } from "@/components/ui";
-import { plantHeaderChrome } from "@/data/plantPage";
+import { readFontScale } from "@/components/fontScale";
+import { plantHeaderChrome, scaledNameSize } from "@/data/plantPage";
 import { theme } from "@/theme/theme";
 
 const noHyphen = { hyphens: "none" } as unknown as TextStyle;
@@ -17,13 +18,14 @@ export function PlantStickyHeader({
   scrolled: boolean;
 }) {
   const chrome = plantHeaderChrome(scrolled);
+  const fontScale = Platform.OS === "web" ? readFontScale() : 1;
   return (
     <View style={scrolled ? styles.raised : null}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back"
         onPress={() => router.back()}
-        style={styles.back}
+        style={[styles.back, { backgroundColor: theme.colors.sandDeep }]}
       >
         <AppText kind="button" color={theme.colors.ink} style={noHyphen}>
           ‹ Back
@@ -32,7 +34,9 @@ export function PlantStickyHeader({
       <AppText
         kind="title3"
         accessibilityRole="header"
-        style={[styles.name, noHyphen, { fontSize: theme.fontSize.title3 * chrome.nameScale }]}
+        allowFontScaling
+        maxFontSizeMultiplier={2}
+        style={[styles.name, noHyphen, { fontSize: scaledNameSize(theme.fontSize.title3, chrome.nameScale, fontScale) }]}
         textBreakStrategy="simple"
         android_hyphenationFrequency="none"
       >
@@ -42,7 +46,9 @@ export function PlantStickyHeader({
         <AppText
           kind="caption"
           color={theme.colors.inkMuted}
-          style={[styles.scientific, noHyphen, { fontSize: theme.fontSize.caption * chrome.nameScale }]}
+          allowFontScaling
+          maxFontSizeMultiplier={2}
+          style={[styles.scientific, noHyphen, { fontSize: scaledNameSize(theme.fontSize.caption, chrome.nameScale, fontScale) }]}
           textBreakStrategy="simple"
           android_hyphenationFrequency="none"
         >
@@ -61,7 +67,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: theme.space.md,
     borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: "#EADBC2",
   },
   name: {
     fontWeight: theme.fontWeight.bold,
