@@ -118,6 +118,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       if (tilesBroken) return;
       tilesBroken = true;
       post({ type: "tiles-incomplete" });
+      if (tileErrors <= 2 && window.retryTiles) window.retryTiles();
     }
     function noteTileGapReady() {
       if (!tilesBroken) return;
@@ -199,7 +200,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           zoom: 15,
           maxZoom: 19,
           attributionControl: true,
-          fadeDuration: 0
+          fadeDuration: 0,
+          maxTileCacheSize: 64
         };
         if (buffer) {
           options.preserveDrawingBuffer = true;
@@ -218,7 +220,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
               zoom: 15,
               maxZoom: 19,
               attributionControl: true,
-              fadeDuration: 0
+              fadeDuration: 0,
+              maxTileCacheSize: 64
             });
           } catch (again) {
             fail(again && again.message ? again.message : again, true);
@@ -230,6 +233,41 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
       }
       post({ type: "milestone", name: "map-constructed" });
+      map.on("webglcontextlost", function () {
+        post({ type: "webgl-lost" });
+      });
+      function retryTiles() {
+        const style = map.getStyle && map.getStyle();
+        const sources = style && style.sources ? style.sources : {};
+        Object.keys(sources).forEach(function (id) {
+          const source = map.getSource(id);
+          if (source && source.reload) {
+            try { source.reload(); } catch (err) { report(err && err.message ? err.message : err); }
+          }
+        });
+        if (map.triggerRepaint) map.triggerRepaint();
+      }
+      window.retryTiles = retryTiles;
+      function mapHeartbeat() {
+        let alive = false;
+        try {
+          alive = !!(map && map.getCenter && map.getCanvas && map.getCanvas());
+        } catch (err) {
+          alive = false;
+        }
+        post({ type: "heartbeat", alive: alive });
+      }
+      window.mapHeartbeat = mapHeartbeat;
+      setInterval(mapHeartbeat, 5000);
+      window.restoreView = function (lng, lat, zoom) {
+        if (!map.jumpTo || !Number.isFinite(lng) || !Number.isFinite(lat)) return;
+        map.jumpTo({ center: [lng, lat], zoom: zoom });
+      };
+      map.on("moveend", function () {
+        if (!map.getCenter) return;
+        const center = map.getCenter();
+        post({ type: "view", lng: center.lng, lat: center.lat, zoom: map.getZoom() });
+      });
       function rewriteNumericFilters() {
         if (window.__numericFiltersApplied) return;
         try {
@@ -1921,6 +1959,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       window.clearSpotZoom = function () {
         if (map.setMinZoom) map.setMinZoom(null);
       };
+      function focusOneSpot(lon, lat, reduceMotion) {
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+        const duration = reduceMotion ? 0 : 400;
+        mergedAtZoom = null;
+        easeCamera({ center: [lon, lat], zoom: 18, duration: duration }, "spot-one");
+      }
+      window.focusOneSpot = focusOneSpot;
       window.focusSpots = function (plantId, topPad, bottomPad) {
         selectedSpot = null;
         if (!plantId) {

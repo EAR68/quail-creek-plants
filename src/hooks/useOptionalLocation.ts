@@ -27,6 +27,7 @@ export type UserLocation = HomeListFix;
 
 export function useOptionalLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
+  const [locationAgeMs, setLocationAgeMs] = useState<number | null>(null);
   const [phase, setPhase] = useState<LocationPhase>("idle");
   const [homeFocused, setHomeFocused] = useState(false);
   const [permission, setPermission] = useState<"granted" | "denied" | "undetermined">("undetermined");
@@ -46,9 +47,10 @@ export function useOptionalLocation() {
     warnLocationPhase(next, detail);
   }, []);
   const commit = useCallback(
-    (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
+    (fix: UserLocation | null, nextPhase: LocationPhase, detail: string, ageMs?: number | null) => {
       if (!mountedRef.current) return;
       setLocation(fix);
+      setLocationAgeMs(fix == null ? null : typeof ageMs === "number" ? ageMs : 0);
       phaseRef.current = nextPhase;
       setPhase(nextPhase);
       logPhase(nextPhase, detail);
@@ -74,9 +76,9 @@ export function useOptionalLocation() {
 
   useEffect(() => {
     const gate = { current: true };
-    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
+    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string, ageMs?: number | null) => {
       if (!gate.current) return;
-      commit(fix, nextPhase, detail);
+      commit(fix, nextPhase, detail, ageMs);
     };
     Location.getForegroundPermissionsAsync()
       .then(async (current) => {
@@ -175,8 +177,8 @@ export function useOptionalLocation() {
     phaseRef.current = "asking";
     setPhase("asking");
     logPhase("asking", "button");
-    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
-      commit(fix, nextPhase, detail);
+    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string, ageMs?: number | null) => {
+      commit(fix, nextPhase, detail, ageMs);
     };
     try {
       const current = await Location.getForegroundPermissionsAsync();
@@ -214,6 +216,7 @@ export function useOptionalLocation() {
 
   return {
     location,
+    locationAgeMs,
     message: null as string | null,
     busy: phase === "asking",
     phase,
@@ -236,12 +239,12 @@ function deliverFix(
   point: UserLocation,
   ageMs: number | null,
   detail: string,
-  publish: (fix: UserLocation | null, phase: LocationPhase, detail: string) => void,
+  publish: (fix: UserLocation | null, phase: LocationPhase, detail: string, ageMs?: number | null) => void,
   dispatch: (event: HomeListEvent) => void,
 ) {
   dispatch({ type: "cached", fix: point, ageMs });
   dispatch({ type: "fix", fix: point });
-  publish(point, "on", detail);
+  publish(point, "on", detail, ageMs);
 }
 
 async function readKnownThenCurrent(

@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ear68.quailcreekwonder",
-      "buildNumber": "13",
+      "buildNumber": "14",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Quail Creek Wonder uses your location to show the plants closest to you.",
         "NSMotionUsageDescription": "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 38,
+      "versionCode": 39,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
@@ -52,9 +52,18 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F6F0E4",
+          "backgroundColor": "#F7EFE2",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 180
+          "resizeMode": "contain",
+          "android": {
+            "backgroundColor": "#F7EFE2",
+            "imageWidth": 288
+          },
+          "ios": {
+            "backgroundColor": "#F7EFE2",
+            "imageWidth": 160,
+            "resizeMode": "contain"
+          }
         }
       ],
       [

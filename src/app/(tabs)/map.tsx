@@ -55,7 +55,18 @@ import {
   spotAccessLabel,
   visibleSpots,
 } from "@/data/plantSpots";
-import { mapSpotOrder, paintSpotModePins, spotBannerCopy, spotCameraPadding, spotSheetModel } from "@/data/spotGroups";
+import {
+  freshSpotOrigin,
+  lockSpotOrder,
+  mapSpotOrder,
+  paintSpotModePins,
+  spotBannerCopy,
+  spotCameraPadding,
+  spotOrderReady,
+  spotSelection,
+  spotSheetModel,
+  type OrderedSpot,
+} from "@/data/spotGroups";
 
 function sameControlBoxes(a: MapControlBox[], b: MapControlBox[]): boolean {
   if (a.length !== b.length) return false;
@@ -103,7 +114,7 @@ export default function MapScreen() {
   ) : undefined;
   const { filters, active } = usePlantFilters();
   const favorites = useFavorites();
-  const { location, busy, showMe, permission } = useUserLocation();
+  const { location, locationAgeMs, busy, showMe, permission, permissionKnown, phase } = useUserLocation();
   const [selectedId, setSelectedId] = useState<string | null>(seeAll ? null : focusPlant ?? null);
   const [selectedSpot, setSelectedSpot] = useState<number | null>(seeAll ? null : routeSpot);
   const [appliedSpot, setAppliedSpot] = useState<number | null>(seeAll ? null : routeSpot);
@@ -150,6 +161,7 @@ export default function MapScreen() {
   const [scrollOffset, setScrollOffset] = useState(0);
   const cardScrolls = scrollViewport > 0 && scrollContent > scrollViewport;
   const cardScrollRef = useRef<ScrollView>(null);
+  const spotLock = useRef<{ key: string; value: { order: OrderedSpot[]; fromClubhouse: boolean } } | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [browseHidden, setBrowseHidden] = useState(Boolean(focusPlant));
   const [browseOpacity] = useState(() => new Animated.Value(focusPlant ? 0 : 1));
@@ -347,6 +359,21 @@ export default function MapScreen() {
 
   const rows = useMemo(() => sortByDistance(filtered, location), [filtered, location]);
   const order = useMemo(() => rows.map(({ plant }) => plant.id), [rows]);
+  const seeAllSpots = useMemo(() => {
+    if (!seeAll || !focusPlant) return { order: [] as OrderedSpot[], fromClubhouse: true };
+    const locations = plants.find((plant) => plant.id === focusPlant)?.locations ?? [];
+    const key = `${focusPlant}:${locations.map((spot) => spot.id ?? `${spot.latitude},${spot.longitude}`).join("|")}`;
+    const ready = spotOrderReady({ permissionKnown, phase, fix: location });
+    if (!ready) return { order: mapSpotOrder(locations, { device: null, fixAgeMs: null }), fromClubhouse: true };
+    const origin = freshSpotOrigin(location, locationAgeMs);
+    const next = {
+      order: mapSpotOrder(locations, { device: location, fixAgeMs: locationAgeMs }),
+      fromClubhouse: origin == null,
+    };
+    const locked = lockSpotOrder(spotLock.current, key, next);
+    spotLock.current = locked;
+    return locked.value;
+  }, [focusPlant, location, locationAgeMs, permissionKnown, phase, plants, seeAll]);
   const pins = useMemo<MapPinInput[]>(() => {
     const drawn = filtered.flatMap((plant) =>
       visibleSpots(plant.locations).map((spot, index) => ({
@@ -381,21 +408,17 @@ export default function MapScreen() {
     }
     if (seeAll && focusPlant) {
       const spotPlant = plants.find((plant) => plant.id === focusPlant);
-      const ordered = mapSpotOrder(spotPlant?.locations ?? [], {
-        permissionGranted: permission === "granted",
-        device: location,
-      });
       return paintSpotModePins({
         pins: drawn,
         plantId: focusPlant,
         plantName: spotPlant?.commonName ?? "plant",
-        ordered,
+        ordered: seeAllSpots.order,
         selected: spotPick,
-        fromClubhouse: permission !== "granted",
+        fromClubhouse: seeAllSpots.fromClubhouse,
       });
     }
     return drawn;
-  }, [filtered, fixtureOn, focusPlant, location, permission, plants, seeAll, spotPick]);
+  }, [filtered, fixtureOn, focusPlant, plants, seeAll, seeAllSpots, spotPick]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -548,9 +571,23 @@ export default function MapScreen() {
         spotSetId={seeAll ? focusPlant ?? null : null}
         spotSetPaddingTop={seeAll ? spotCameraPadding(seeAllTopPadding(spotBannerHeight), spotSheetHeight).top : 0}
         spotSetPaddingBottom={seeAll ? spotCameraPadding(seeAllTopPadding(spotBannerHeight), spotSheetHeight).bottom : 0}
+        spotFocus={
+          seeAll && spotPick
+            ? (() => {
+                const spot = seeAllSpots.order.find((item) => item.number === spotPick);
+                return spot ? { longitude: spot.longitude, latitude: spot.latitude } : null;
+              })()
+            : null
+        }
+        reduceMotion={reduceMotion}
         onSelect={(id, spot) => {
           if (seeAll) {
-            if (id === focusPlant && spot) setSpotPick(spot);
+            if (id === focusPlant && spot) {
+              const next = spotSelection(spot);
+              setSpotListOpen(next.listOpen);
+              setSpotPick(next.spot);
+              AccessibilityInfo.announceForAccessibility(next.announcement);
+            }
             return;
           }
           setClusterIds([]);
@@ -619,10 +656,7 @@ export default function MapScreen() {
           <SpotSheet
             model={(() => {
               const spotPlant = plants.find((plant) => plant.id === focusPlant);
-              const ordered = mapSpotOrder(spotPlant?.locations ?? [], {
-                permissionGranted: permission === "granted",
-                device: location,
-              });
+              const ordered = seeAllSpots.order;
               const photoCounts: Record<number, number> = {};
               for (const spot of ordered) {
                 photoCounts[spot.number] = (spotPlant?.photos ?? []).filter((photo) => photo.locationId === spot.id).length;
@@ -634,12 +668,14 @@ export default function MapScreen() {
                 listOpen: spotListOpen,
                 fontScale,
                 photoCounts,
-                fromClubhouse: permission !== "granted",
+                fromClubhouse: seeAllSpots.fromClubhouse,
               });
             })()}
             onGo={(spot) => {
-              setSpotListOpen(false);
-              setSpotPick(spot);
+              const next = spotSelection(spot);
+              setSpotListOpen(next.listOpen);
+              setSpotPick(next.spot);
+              AccessibilityInfo.announceForAccessibility(next.announcement);
             }}
             onOpen={(spot) => openPlantFromList(focusPlant, [focusPlant], "map", spot)}
             onList={() => setSpotListOpen(true)}

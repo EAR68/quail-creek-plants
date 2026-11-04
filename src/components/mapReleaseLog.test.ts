@@ -25,6 +25,10 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles, absoluteFillObject: {}, hairlineWidth: 1 },
   Text: ({ children, ...props }: { children?: ReactNode }) => createElement("Text", props, children),
   View: ({ children, ...props }: { children?: ReactNode }) => createElement("View", props, children),
+  AppState: {
+    addEventListener: () => ({ remove() {} }),
+    currentState: "active",
+  },
 }));
 
 vi.mock("expo-network", () => ({

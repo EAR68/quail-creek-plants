@@ -53,18 +53,48 @@ export function isLargeSpotText(fontScale: number): boolean {
   return fontScale >= 1.3;
 }
 
+/** A fix newer than this may number spots nearest-first. Five minutes. */
+export const SPOT_FIX_MAX_AGE_MS = 5 * 60 * 1000;
+
+/** The user's position when the fix is still fresh. Otherwise numbering stays in stored order. */
+export function freshSpotOrigin(fix: LatLon | null | undefined, ageMs: number | null | undefined): LatLon | null {
+  if (!fix || ageMs == null || !Number.isFinite(ageMs) || ageMs < 0 || ageMs >= SPOT_FIX_MAX_AGE_MS) return null;
+  return fix;
+}
+
+/** Wait until we know whether a fresh fix exists, then lock. A later move does not reopen it. */
+export function spotOrderReady(input: { permissionKnown: boolean; phase: string; fix: LatLon | null }): boolean {
+  if (!input.permissionKnown) return false;
+  if (input.fix) return true;
+  return input.phase !== "idle" && input.phase !== "asking";
+}
+
+/** The first order for a screen stays put while the phone moves. */
+export function lockSpotOrder<T>(locked: { key: string; value: T } | null, key: string, value: T): { key: string; value: T } {
+  if (locked && locked.key === key) return locked;
+  return { key, value };
+}
+
+export function spotZoomAnnouncement(spot: number): string {
+  return `Spot ${spot} selected, zoomed in.`;
+}
+
+export function spotSelection(spot: number): { listOpen: false; spot: number; announcement: string } {
+  return { listOpen: false, spot, announcement: spotZoomAnnouncement(spot) };
+}
+
 export function mapSpotOrder(
   spots: readonly SpotSource[],
-  input: { permissionGranted: boolean; device: LatLon | null },
+  input: { device?: LatLon | null; fixAgeMs?: number | null; permissionGranted?: boolean },
 ): OrderedSpot[] {
   const visible = visibleSpots(spots);
-  const origin = input.permissionGranted && input.device ? input.device : CLUBHOUSE;
+  const origin = freshSpotOrigin(input.device ?? null, input.fixAgeMs ?? null);
   const ranked = visible.map((spot, curatorIndex) => ({
     spot,
     curatorIndex,
-    meters: distanceMeters(origin, spot),
+    meters: distanceMeters(origin ?? CLUBHOUSE, spot),
   }));
-  ranked.sort((a, b) => a.meters - b.meters || a.curatorIndex - b.curatorIndex);
+  if (origin) ranked.sort((a, b) => a.meters - b.meters || a.curatorIndex - b.curatorIndex);
   return ranked.map((row, index) => ({
     id: row.spot.id || `spot-${row.curatorIndex + 1}`,
     latitude: row.spot.latitude,
@@ -151,6 +181,9 @@ export function spotSheetModel(input: {
   previous: number | null;
   next: number | null;
   allSpots: string | null;
+  showAllSpots: string | null;
+  announcement: string | null;
+  selectedNumber: number | null;
   stacked: boolean;
 } {
   const large = isLargeSpotText(input.fontScale);
@@ -163,30 +196,20 @@ export function spotSheetModel(input: {
   };
   if (input.selected) {
     const spot = input.spots.find((item) => item.number === input.selected) ?? input.spots[0];
-    const photos = input.photoCounts[input.selected] ?? 0;
-    const previous = input.spots.find((item) => item.number === input.selected! - 1);
-    const next = input.spots.find((item) => item.number === input.selected! + 1);
-    const neighbors =
-      previous && next
-        ? `‹ Spot ${previous.number} / Spot ${next.number} ›`
-        : previous
-          ? `‹ Spot ${previous.number}`
-          : next
-            ? `Spot ${next.number} ›`
-            : null;
     return {
       prompt: null,
       closest: null,
       listButton: null,
       rows: [],
-      summary: spot
-        ? `Spot ${spot.number} · ${roadName(spot) ? `along ${roadName(spot)} · ` : ""}${spotMiles(spot.meters, false)} · ${photoCountPhrase(photos)}`
-        : null,
-      openButton: `Open ${input.plantName} (Spot ${input.selected} photos)`,
-      neighbors: large ? null : neighbors,
-      previous: large ? null : (previous?.number ?? null),
-      next: large ? null : (next?.number ?? null),
-      allSpots: large && count > 1 ? `All ${count} spots` : null,
+      summary: spot ? `Spot ${spot.number} · ${spotMiles(spot.meters, false)} away` : null,
+      openButton: "See photos",
+      neighbors: null,
+      previous: null,
+      next: null,
+      allSpots: null,
+      showAllSpots: count > 1 ? "Show all spots" : null,
+      announcement: spotZoomAnnouncement(input.selected),
+      selectedNumber: spot?.number ?? input.selected,
       stacked: large,
     };
   }
@@ -202,6 +225,9 @@ export function spotSheetModel(input: {
     previous: null,
     next: null,
     allSpots: null,
+    showAllSpots: null,
+    announcement: null,
+    selectedNumber: null,
     stacked: large,
   };
 }

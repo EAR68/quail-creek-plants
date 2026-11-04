@@ -10,7 +10,11 @@ export type MapCanvasHandle = {
   setSelected: (id: string | null, center?: boolean, spot?: number | null) => void;
   setChrome: (chrome: object) => void;
   focusSpots: (plantId: string, topPad: number, bottomPad?: number) => void;
+  focusOneSpot: (longitude: number, latitude: number, reduceMotion: boolean) => void;
   clearSpotZoom: () => void;
+  restoreView: (longitude: number, latitude: number, zoom: number) => void;
+  retryTiles: () => void;
+  ping: () => void;
   reload: () => void;
 };
 
@@ -26,8 +30,9 @@ export const MapCanvas = forwardRef<
     label?: string;
     onMessage: (data: string) => void;
     onError: (detail: { code?: number; description?: string; url?: string }) => void;
+    onProcessGone?: (platform: "android" | "ios") => void;
   }
->(function MapCanvas({ html, label = "Map of plants", onMessage, onError }, ref) {
+>(function MapCanvas({ html, label = "Map of plants", onMessage, onError, onProcessGone }, ref) {
   const webRef = useRef<MapWebView>(null);
 
   useImperativeHandle(ref, () => ({
@@ -49,8 +54,25 @@ export const MapCanvas = forwardRef<
       const bottom = Number.isFinite(bottomPad) ? Math.round(bottomPad) : 0;
       webRef.current?.injectJavaScript(`window.focusSpots && window.focusSpots(${id}, ${top}, ${bottom}); true;`);
     },
+    focusOneSpot(longitude: number, latitude: number, reduceMotion: boolean) {
+      const lon = Number(longitude);
+      const lat = Number(latitude);
+      const calm = reduceMotion ? "true" : "false";
+      webRef.current?.injectJavaScript(`window.focusOneSpot && window.focusOneSpot(${lon}, ${lat}, ${calm}); true;`);
+    },
     clearSpotZoom() {
       webRef.current?.injectJavaScript("window.clearSpotZoom && window.clearSpotZoom(); true;");
+    },
+    restoreView(longitude: number, latitude: number, zoom: number) {
+      webRef.current?.injectJavaScript(
+        `window.restoreView && window.restoreView(${Number(longitude)}, ${Number(latitude)}, ${Number(zoom)}); true;`,
+      );
+    },
+    retryTiles() {
+      webRef.current?.injectJavaScript("window.retryTiles && window.retryTiles(); true;");
+    },
+    ping() {
+      webRef.current?.injectJavaScript("window.mapHeartbeat && window.mapHeartbeat(); true;");
     },
     setChrome(chrome: object) {
       const value = JSON.stringify(chrome);
@@ -86,6 +108,8 @@ export const MapCanvas = forwardRef<
       console.warn(webViewErrorLine("http", detail));
       onError(detail);
     },
+    onRenderProcessGone: () => onProcessGone?.("android"),
+    onContentProcessDidTerminate: () => onProcessGone?.("ios"),
     javaScriptEnabled: true,
     domStorageEnabled: true,
     setSupportMultipleWindows: false,

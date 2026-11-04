@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Network from "expo-network";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 
 import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
 import { mapFailureCopy } from "@/components/mapFallback";
@@ -20,6 +20,15 @@ import {
 import { MAP_LOAD_TIMEOUT_MS, decideMapFailure, initialMapLoad, mapLogLine, reduceMapMessage, type MapBridgeMessage } from "@/components/mapStatus";
 import type { MapChromePayload } from "@/components/safeInset";
 import { colors } from "@/theme/colors";
+import {
+  MAP_HEARTBEAT_TIMEOUT_MS,
+  beginResumeCheck,
+  heartbeatArrived,
+  planTileRetry,
+  recoveryCommands,
+  resumeCheckTimedOut,
+  type MapSnapshot,
+} from "@/components/mapHealth";
 
 type LatLon = { latitude: number; longitude: number };
 
@@ -42,6 +51,8 @@ export function PlantMap({
   fallbackMode = "inline",
   onCluster,
   onSpotList,
+  spotFocus = null,
+  reduceMotion = false,
   chrome = null,
   announceList = false,
 }: {
@@ -50,6 +61,9 @@ export function PlantMap({
   onSelect?: (id: string, spot?: number) => void;
   onCluster?: (ids: string[]) => void;
   onSpotList?: () => void;
+  /** Zoom this one spot. Other spots of the plant stay on the map. */
+  spotFocus?: { longitude: number; latitude: number } | null;
+  reduceMotion?: boolean;
   height?: number;
   fill?: boolean;
   selectedId?: string | null;
@@ -84,6 +98,42 @@ export function PlantMap({
   const failedRef = useRef(false);
   const failureNetwork = useRef(false);
   const htmlRef = useRef(html);
+  const [boot, setBoot] = useState(0);
+  const recovering = useRef(false);
+  const waitingBeat = useRef<number | null>(null);
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tileRetries = useRef(0);
+  const viewPoint = useRef<{ longitude: number; latitude: number } | null>(null);
+  const viewZoom = useRef<number | null>(null);
+  const snapshot = useRef<MapSnapshot>({
+    center: null,
+    zoom: null,
+    selectedId: null,
+    selectedSpot: null,
+    spotPlantId: null,
+    spotFocus: null,
+    reduceMotion: false,
+    spotPaddingTop: 0,
+    spotPaddingBottom: 0,
+  });
+  snapshot.current = {
+    center: viewPoint.current,
+    zoom: viewZoom.current,
+    selectedId,
+    selectedSpot: focusSpot,
+    spotPlantId: spotSetId,
+    spotFocus,
+    reduceMotion,
+    spotPaddingTop: spotSetPaddingTop,
+    spotPaddingBottom: spotSetPaddingBottom,
+  };
+  const loseProcess = useCallback(() => {
+    recovering.current = true;
+    waitingBeat.current = null;
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    setBoot((value) => value + 1);
+    setStatus({ token: htmlRef.current, ...initialMapLoad() });
+  }, []);
   if (status.token !== html) {
     setStatus({ token: html, ...initialMapLoad() });
     if (attempt !== 0) setAttempt(0);
@@ -247,15 +297,59 @@ export function PlantMap({
     mapRef.current?.setChrome(chrome);
   }, [chrome, ready]);
 
+  function applyRecovery(command: { name: string; args: unknown[] }) {
+    const map = mapRef.current;
+    if (!map) return;
+    if (command.name === "focusOneSpot") {
+      const [lon, lat, calm] = command.args as [number, number, boolean];
+      map.focusOneSpot(lon, lat, calm);
+    } else if (command.name === "focusSpots") {
+      const [id, top, bottom] = command.args as [string, number, number];
+      map.focusSpots(id, top, bottom);
+    } else if (command.name === "restoreView") {
+      const [lon, lat, zoom] = command.args as [number, number, number];
+      map.restoreView(lon, lat, zoom);
+    } else if (command.name === "setSelected") {
+      const [id, center, spot] = command.args as [string | null, boolean, number | null];
+      map.setSelected(id, center, spot);
+    }
+  }
   useEffect(() => {
     if (!ready) return;
+    if (recovering.current) {
+      recovering.current = false;
+      for (const command of recoveryCommands(snapshot.current)) applyRecovery(command);
+      return;
+    }
+    if (spotSetId && spotFocus) {
+      mapRef.current?.focusOneSpot(spotFocus.longitude, spotFocus.latitude, reduceMotion);
+      return;
+    }
     if (spotSetId) {
       mapRef.current?.focusSpots(spotSetId, spotSetPaddingTop, spotSetPaddingBottom);
       return;
     }
     mapRef.current?.clearSpotZoom();
     mapRef.current?.setSelected(selectedId, Boolean(focusId && selectedId === focusId), focusSpot);
-  }, [focusId, focusSpot, ready, selectedId, spotSetId, spotSetPaddingBottom, spotSetPaddingTop]);
+  }, [focusId, focusSpot, ready, reduceMotion, selectedId, spotFocus, spotSetId, spotSetPaddingBottom, spotSetPaddingTop]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next !== "active" || !statusRef.current.loaded) return;
+      const started = beginResumeCheck(Date.now());
+      waitingBeat.current = started.waitingSince;
+      mapRef.current?.ping();
+      if (resumeTimer.current) clearTimeout(resumeTimer.current);
+      resumeTimer.current = setTimeout(() => {
+        if (!resumeCheckTimedOut(waitingBeat.current, Date.now()).reload) return;
+        waitingBeat.current = null;
+        loseProcess();
+      }, MAP_HEARTBEAT_TIMEOUT_MS);
+    });
+    return () => {
+      subscription.remove();
+      if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    };
+  }, [loseProcess]);
 
   useEffect(() => {
     if (failed) onAvailability?.(false, { network: failureNetwork.current });
@@ -286,11 +380,28 @@ export function PlantMap({
           return next;
         });
       }
+      if (message.type === "heartbeat") {
+        const answered = heartbeatArrived();
+        waitingBeat.current = answered.waitingSince;
+        if (resumeTimer.current) clearTimeout(resumeTimer.current);
+      }
+      if (message.type === "view") {
+        const lng = Number((message as { lng?: number }).lng);
+        const lat = Number((message as { lat?: number }).lat);
+        const zoom = Number((message as { zoom?: number }).zoom);
+        if (Number.isFinite(lng) && Number.isFinite(lat)) viewPoint.current = { longitude: lng, latitude: lat };
+        if (Number.isFinite(zoom)) viewZoom.current = zoom;
+      }
+      if (message.type === "webgl-lost") loseProcess();
       if (message.type === "tiles-incomplete") {
+        const plan = planTileRetry(tileRetries.current);
+        tileRetries.current = plan.next;
+        if (plan.retry) mapRef.current?.retryTiles();
         setTilesIncomplete(true);
         onTiles?.(true);
       }
       if (message.type === "tiles-ready") {
+        tileRetries.current = 0;
         setTilesIncomplete(false);
         onTiles?.(false);
       }
@@ -322,10 +433,12 @@ export function PlantMap({
 
   const canvas = (
     <MapCanvas
+      key={boot}
       ref={mapRef}
       html={html}
       label={label}
       onMessage={onMessage}
+      onProcessGone={() => loseProcess()}
       onError={(detail) => {
         void gateFailure("message", {
           type: "error",

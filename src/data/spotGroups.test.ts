@@ -17,7 +17,10 @@ import {
   cameFromLabel,
   spotMiles,
   spotPinAccessLabel,
+  spotSelection,
   spotSheetModel,
+  SPOT_FIX_MAX_AGE_MS,
+  lockSpotOrder,
   spotsOverlapAtZoom,
   SPOT_PIN_DP,
   SELECTED_SPOT_DP,
@@ -58,6 +61,32 @@ function tapMergedPin(zoom: number): { posted: { type?: string }[]; cameras: { z
   return { posted, cameras, maxZoom };
 }
 
+function runFocusOneSpot(lon: number, lat: number, reduceMotion: boolean): { zoom?: number; duration?: number; center?: number[]; reason?: string }[] {
+  const html = buildMapHtml([
+    {
+      id: "red-yucca",
+      name: "Red Yucca",
+      number: 1,
+      latitude: lat,
+      longitude: lon,
+      color: "#A3402A",
+      numbered: true,
+    },
+  ]);
+  const source = extractFunction(html, "focusOneSpot");
+  const calls: { zoom?: number; duration?: number; center?: number[]; reason?: string }[] = [];
+  const run = new Function(
+    "easeCamera",
+    `let mergedAtZoom = null;
+     ${source}
+     focusOneSpot(${lon}, ${lat}, ${reduceMotion ? "true" : "false"});`,
+  );
+  run((options: { zoom?: number; duration?: number; center?: number[] }, reason: string) => {
+    calls.push({ zoom: options.zoom, duration: options.duration, center: options.center, reason });
+  });
+  return calls;
+}
+
 function extractFunction(source: string, name: string): string {
   const marker = `function ${name}(`;
   const start = source.indexOf(marker);
@@ -82,21 +111,27 @@ const nearClub = { id: "c", latitude: 31.8927, longitude: -110.9417, pathName: "
 const spots = [far, nearDevice, nearClub];
 
 describe("spot map ordering and padding", () => {
-  it("numbers spots nearest the phone when permission is already granted", () => {
-    const ordered = mapSpotOrder(spots, { permissionGranted: true, device });
+  it("numbers spots nearest the phone when the fix is under five minutes old", () => {
+    const ordered = mapSpotOrder(spots, { device, fixAgeMs: 0 });
     expect(ordered.map((spot) => spot.id)).toEqual(["b", "c", "a"]);
     expect(ordered.map((spot) => spot.number)).toEqual([1, 2, 3]);
+    expect(mapSpotOrder(spots, { device, fixAgeMs: SPOT_FIX_MAX_AGE_MS - 1 }).map((spot) => spot.id)).toEqual(["b", "c", "a"]);
     const granted = spotPinAccessLabel("Ocotillo", ordered[0]!, false);
     expect(granted.startsWith("Ocotillo spot 1, near Via Del Oro,")).toBe(true);
     expect(granted).not.toContain("from the clubhouse");
   });
 
-  it("numbers spots from the clubhouse and does not ask for permission", () => {
-    const ordered = mapSpotOrder(spots, { permissionGranted: false, device });
-    expect(ordered.map((spot) => spot.id)).toEqual(["c", "b", "a"]);
-    expect(ordered[0]?.meters).toBeLessThan(distanceToClub(nearDevice));
+  it("keeps stored order when the fix is missing or five minutes old, and does not renumber later", () => {
+    const ordered = mapSpotOrder(spots, { device, fixAgeMs: SPOT_FIX_MAX_AGE_MS });
+    expect(ordered.map((spot) => spot.id)).toEqual(["a", "b", "c"]);
+    expect(mapSpotOrder(spots, { device: null, fixAgeMs: null }).map((spot) => spot.id)).toEqual(["a", "b", "c"]);
+    expect(ordered[0]?.meters).toBeGreaterThan(0);
+    const locked = lockSpotOrder(null, "ocotillo", ordered);
+    const moved = mapSpotOrder(spots, { device, fixAgeMs: 0 });
+    expect(lockSpotOrder(locked, "ocotillo", moved).value.map((spot) => spot.id)).toEqual(["a", "b", "c"]);
+    expect(spotSelection(2)).toEqual({ listOpen: false, spot: 2, announcement: "Spot 2 selected, zoomed in." });
     const clubLabel = spotPinAccessLabel("Ocotillo", ordered[0]!, true);
-    expect(clubLabel).toContain("Ocotillo spot 1, near Clubhouse patio,");
+    expect(clubLabel).toContain("Ocotillo spot 1, near Far Road,");
     expect(clubLabel).toContain("miles from the clubhouse");
     expect(ordered.every((spot) => spot.id !== "pending")).toBe(true);
   });
@@ -139,7 +174,7 @@ describe("spot map ordering and padding", () => {
   });
 
   it("describes the sheet for 1x text and for large text", () => {
-    const ordered = mapSpotOrder(spots, { permissionGranted: true, device });
+    const ordered = mapSpotOrder(spots, { device, fixAgeMs: 0 });
     const counts = { 1: 3, 2: 0, 3: 4 };
     expect(isLargeSpotText(1)).toBe(false);
     expect(isLargeSpotText(1.3)).toBe(true);
@@ -165,9 +200,13 @@ describe("spot map ordering and padding", () => {
       fontScale: 1,
       photoCounts: counts,
     });
-    expect(picked.summary).toMatch(/^Spot 2 · along Clubhouse patio · .+ · 0 photos$/);
-    expect(picked.openButton).toBe("Open Ocotillo (Spot 2 photos)");
-    expect(picked.neighbors).toBe("‹ Spot 1 / Spot 3 ›");
+    const spot2 = ordered.find((spot) => spot.number === 2)!;
+    expect(picked.summary).toBe(`Spot 2 · ${spotMiles(spot2.meters, false)} away`);
+    expect(picked.openButton).toBe("See photos");
+    expect(picked.showAllSpots).toBe("Show all spots");
+    expect(picked.announcement).toBe("Spot 2 selected, zoomed in.");
+    expect(picked.selectedNumber).toBe(2);
+    expect(picked.neighbors).toBeNull();
     expect(spotBannerCopy(3, "Ocotillo", 2)).toBe("Spot 2 of 3");
 
     const large = spotSheetModel({
@@ -190,7 +229,8 @@ describe("spot map ordering and padding", () => {
       photoCounts: counts,
     });
     expect(largeSelected.neighbors).toBeNull();
-    expect(largeSelected.allSpots).toBe("All 3 spots");
+    expect(largeSelected.showAllSpots).toBe("Show all spots");
+    expect(theme.size.button).toBe(56);
     const single = spotSheetModel({
       plantName: "Threadleaf Groundsel",
       spots: mapSpotOrder([nearClub], { permissionGranted: false, device: null }),
@@ -200,6 +240,7 @@ describe("spot map ordering and padding", () => {
       photoCounts: { 1: 3 },
     });
     expect(single.allSpots).toBeNull();
+    expect(single.showAllSpots).toBeNull();
     expect(single.listButton).toBeNull();
     expect(SPOT_PIN_DP).toBe(60);
     expect(SELECTED_SPOT_DP).toBe(72);
@@ -302,6 +343,11 @@ describe("spot map ordering and padding", () => {
     const below = tapMergedPin(17);
     expect(below.posted.some((message) => message.type === "spot-list")).toBe(false);
     expect(below.cameras[0]?.zoom).toBe(Math.min(below.maxZoom, 19));
+    const moved = runFocusOneSpot(-110.956029, 31.893394, false);
+    expect(moved[0]).toMatchObject({ zoom: 18, duration: 400, center: [-110.956029, 31.893394], reason: "spot-one" });
+    const jumped = runFocusOneSpot(-110.956029, 31.893394, true);
+    expect(jumped[0]?.duration).toBe(0);
+    expect(jumped[0]?.zoom).toBe(18);
   });
 });
 
@@ -417,7 +463,8 @@ describe("catalog spot links", () => {
       fontScale: 1,
       photoCounts: { [spot!.number]: 2 },
     });
-    expect(selected.summary).toBe(`Spot ${spot!.number} · ${miles} · 2 photos`);
+    expect(selected.summary).toBe(`Spot ${spot!.number} · ${miles} away`);
+    expect(selected.openButton).toBe("See photos");
     expect(selected.summary).not.toContain("along");
     const list = spotSheetModel({
       plantName: "Red Yucca",

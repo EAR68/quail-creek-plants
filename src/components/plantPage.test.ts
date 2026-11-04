@@ -765,7 +765,7 @@ describe("plant page navigation", () => {
     const pins = (map?.props.pins ?? []) as { number: number; latitude: number }[];
     expect(pins.find((pin) => pin.latitude === 31.8927)?.number).toBe(ordered.find((spot) => spot.id === "near")?.number);
     expect(pins.find((pin) => pin.latitude === 32.5)?.number).toBe(ordered.find((spot) => spot.id === "far")?.number);
-    expect(pins.find((pin) => pin.latitude === 31.8927)?.number).not.toBe(2);
+    expect(pins.find((pin) => pin.latitude === 31.8927)?.number).toBe(2);
   });
 
   it("shows one See where button for a single spot", () => {

@@ -75,7 +75,7 @@ export function SpotSheet({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={model.openButton}
-          onPress={() => onOpen(selected)}
+          onPress={() => onOpen(model.selectedNumber ?? selected)}
           style={styles.button}
         >
           <AppText kind="button" color={theme.colors.onColor} style={unbroken}>
@@ -96,6 +96,13 @@ export function SpotSheet({
             </Pressable>
           ) : null}
         </View>
+      ) : null}
+      {model.showAllSpots ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={model.showAllSpots} onPress={onAll} style={styles.button}>
+          <AppText kind="button" color={theme.colors.onColor} style={unbroken}>
+            {model.showAllSpots}
+          </AppText>
+        </Pressable>
       ) : null}
       {model.allSpots ? (
         <Pressable accessibilityRole="button" accessibilityLabel={model.allSpots} onPress={onAll} style={styles.button}>

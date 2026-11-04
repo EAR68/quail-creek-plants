@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { AccessibilityInfo, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,7 +21,7 @@ import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
 import { parseSpotParam, plantSpotState, spotMapParams, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
-import { cameFromLabel, mapSpotOrder, spotPinAccessLabel } from "@/data/spotGroups";
+import { cameFromLabel, lockSpotOrder, mapSpotOrder, spotOrderReady, spotPinAccessLabel, type OrderedSpot } from "@/data/spotGroups";
 import { SpotPhotoGroups } from "@/components/SpotPhotoGroups";
 import {
   plantChangeAnnouncement,
@@ -58,6 +58,7 @@ export default function PlantDetailScreen() {
   const spotParam = Array.isArray(params.spot) ? params.spot[0] : params.spot;
   const catalog = useCatalog();
   const place = useUserLocation();
+  const spotLock = useRef<{ key: string; value: OrderedSpot[] } | null>(null);
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [trail] = useState<PlantSession | null>(() => plantSessionForEntry(trailToken));
@@ -119,7 +120,19 @@ export default function PlantDetailScreen() {
     : null;
   const granted = place.permission === "granted";
   const orderedSpots = plant
-    ? mapSpotOrder(plant.locations, { permissionGranted: granted, device: place.location })
+    ? (() => {
+        const key = `${plant.id}:${plant.locations.map((spot) => spot.id ?? `${spot.latitude},${spot.longitude}`).join("|")}`;
+        const ready = spotOrderReady({
+          permissionKnown: place.permissionKnown,
+          phase: place.phase,
+          fix: place.location,
+        });
+        if (!ready) return mapSpotOrder(plant.locations, { device: null, fixAgeMs: null });
+        const order = mapSpotOrder(plant.locations, { device: place.location, fixAgeMs: place.locationAgeMs });
+        const locked = lockSpotOrder(spotLock.current, key, order);
+        spotLock.current = locked;
+        return locked.value;
+      })()
     : [];
   const openedSpot = orderedSpots.find((spot) => spot.number === parseSpotParam(spotParam)) ?? null;
   const spotBar =

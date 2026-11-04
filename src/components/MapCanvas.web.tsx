@@ -13,7 +13,11 @@ type Frame = {
     setSelected?: (id: string | null, center?: boolean, spot?: number | null) => void;
     setChrome?: (chrome: object) => void;
     focusSpots?: (plantId: string, topPad: number, bottomPad?: number) => void;
+    focusOneSpot?: (longitude: number, latitude: number, reduceMotion: boolean) => void;
     clearSpotZoom?: () => void;
+    restoreView?: (longitude: number, latitude: number, zoom: number) => void;
+    retryTiles?: () => void;
+    mapHeartbeat?: () => void;
   } | null;
 };
 
@@ -22,7 +26,11 @@ export type MapCanvasHandle = {
   setSelected: (id: string | null, center?: boolean, spot?: number | null) => void;
   setChrome: (chrome: object) => void;
   focusSpots: (plantId: string, topPad: number, bottomPad?: number) => void;
+  focusOneSpot: (longitude: number, latitude: number, reduceMotion: boolean) => void;
   clearSpotZoom: () => void;
+  restoreView: (longitude: number, latitude: number, zoom: number) => void;
+  retryTiles: () => void;
+  ping: () => void;
   reload: () => void;
 };
 
@@ -54,8 +62,20 @@ export const MapCanvas = forwardRef<
     focusSpots(plantId: string, topPad: number, bottomPad = 0) {
       frameRef.current?.contentWindow?.focusSpots?.(plantId, topPad, bottomPad);
     },
+    focusOneSpot(longitude: number, latitude: number, reduceMotion: boolean) {
+      frameRef.current?.contentWindow?.focusOneSpot?.(longitude, latitude, reduceMotion);
+    },
     clearSpotZoom() {
       frameRef.current?.contentWindow?.clearSpotZoom?.();
+    },
+    restoreView(longitude: number, latitude: number, zoom: number) {
+      frameRef.current?.contentWindow?.restoreView?.(longitude, latitude, zoom);
+    },
+    retryTiles() {
+      frameRef.current?.contentWindow?.retryTiles?.();
+    },
+    ping() {
+      frameRef.current?.contentWindow?.mapHeartbeat?.();
     },
     setChrome(chrome: object) {
       frameRef.current?.contentWindow?.setChrome?.(chrome);
