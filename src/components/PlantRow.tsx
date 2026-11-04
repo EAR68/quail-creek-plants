@@ -6,6 +6,8 @@ import { PlantImage } from "@/components/PlantImage";
 import { AppText, FavoriteButton } from "@/components/ui";
 import { STACKED_TITLE_INSET, type ListCardTier } from "@/components/largeType";
 import { distanceLabel } from "@/data/distance";
+import { listSpotLine } from "@/data/listSpotLine";
+import { loggedSpotCount } from "@/data/plantSpots";
 import { shortScientificName } from "@/data/text";
 import type { PlantView } from "@/data/types";
 import { useFavorites } from "@/state/AppState";
@@ -48,7 +50,8 @@ export function PlantRow({
   const photo = plant.photos[0];
   const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
   const distance = typeof meters === "number" ? distanceLabel(meters) : undefined;
-  const label = [plant.commonName, scientific, distance, "View"].filter(Boolean).join(", ");
+  const spotLine = listSpotLine(distance, loggedSpotCount(plant.locations));
+  const label = [plant.commonName, scientific, spotLine.accessibilityLabel, "View"].filter(Boolean).join(", ");
   const stacked = tier === "B";
   const [heroWidth, setHeroWidth] = useState(0);
   const thumb = (
@@ -104,9 +107,9 @@ export function PlantRow({
             {scientific}
           </AppText>
         ) : null}
-        {distance ? (
+        {spotLine.text ? (
           <AppText kind="caption" color={theme.colors.sky} {...unbroken}>
-            📍 {distance}
+            📍 {spotLine.text}
           </AppText>
         ) : null}
         <AppText kind="caption" color={theme.colors.saguaro} {...unbroken} style={styles.view}>

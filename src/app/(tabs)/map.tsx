@@ -48,6 +48,7 @@ import { privateYardCardChip, yardNameClearance } from "@/components/privateYard
 import { plantShowsPrivateYard, privateYardPinName } from "@/data/yardExactSpotCopy";
 import {
   parseSpotParam,
+  loggedSpotCount,
   seeAllBanner,
   seeAllTopPadding,
   SHOW_ALL_PLANTS_LABEL,
@@ -588,12 +589,12 @@ export default function MapScreen() {
           <AppText kind="title3" accessibilityRole="header">
             {spotPick
               ? spotBannerCopy(
-                  visibleSpots(plants.find((plant) => plant.id === focusPlant)?.locations ?? []).length,
+                  loggedSpotCount(plants.find((plant) => plant.id === focusPlant)?.locations),
                   plants.find((plant) => plant.id === focusPlant)?.commonName ?? "plant",
                   spotPick,
                 )
               : seeAllBanner(
-                  visibleSpots(plants.find((plant) => plant.id === focusPlant)?.locations ?? []).length,
+                  loggedSpotCount(plants.find((plant) => plant.id === focusPlant)?.locations),
                   plants.find((plant) => plant.id === focusPlant)?.commonName ?? "plant",
                 )}
           </AppText>

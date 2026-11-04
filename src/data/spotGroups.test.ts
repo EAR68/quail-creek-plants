@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { buildMapHtml } from "@/components/mapHtml";
 import { adaptCatalog, adaptPlant } from "@/data/adaptPlant";
 import { CLUBHOUSE } from "@/data/plantSpots";
 import {
@@ -10,7 +11,6 @@ import {
   isLargeSpotText,
   mapSpotOrder,
   mergeOverlappingSpots,
-  mergedPinOpensList,
   paintSpotModePins,
   spotBannerCopy,
   spotCameraPadding,
@@ -23,6 +23,57 @@ import {
   SELECTED_SPOT_DP,
 } from "@/data/spotGroups";
 import { theme } from "@/theme/theme";
+
+/** Runs the map page's own zoomMergedAt, not a copy of its threshold. */
+function tapMergedPin(zoom: number): { posted: { type?: string }[]; cameras: { zoom?: number }[]; maxZoom: number } {
+  const html = buildMapHtml([
+    {
+      id: "red-yucca",
+      name: "Red Yucca",
+      number: 1,
+      latitude: 31.893394,
+      longitude: -110.956029,
+      color: "#A3402A",
+      numbered: true,
+    },
+  ]);
+  const source = extractFunction(html, "zoomMergedAt");
+  const maxZoom = Number(html.match(/const MAX_ZOOM = (\d+)/)?.[1]);
+  const posted: { type?: string }[] = [];
+  const cameras: { zoom?: number }[] = [];
+  const run = new Function(
+    "map",
+    "post",
+    "easeCamera",
+    `const MAX_ZOOM = ${maxZoom};
+     let mergedAtZoom = null;
+     ${source}
+     zoomMergedAt(-110.956029, 31.893394);`,
+  );
+  run(
+    { getZoom: () => zoom, getMaxZoom: () => maxZoom },
+    (message: { type?: string }) => posted.push(message),
+    (camera: { zoom?: number }) => cameras.push(camera),
+  );
+  return { posted, cameras, maxZoom };
+}
+
+function extractFunction(source: string, name: string): string {
+  const marker = `function ${name}(`;
+  const start = source.indexOf(marker);
+  if (start < 0) throw new Error(`missing ${name}`);
+  const open = source.indexOf("{", start);
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+  }
+  throw new Error(`unclosed ${name}`);
+}
 
 const device = { latitude: 31.9001, longitude: -110.9501 };
 const far = { id: "a", latitude: 32.5, longitude: -110.94, pathName: "Far Road", status: "approved" };
@@ -245,8 +296,12 @@ describe("spot map ordering and padding", () => {
       { latitude: 31.8934, longitude: -110.956029 },
     ];
     expect(spotsOverlapAtZoom(nearIdentical[0]!, nearIdentical[1]!, 19)).toBe(true);
-    expect(mergedPinOpensList(19, 19)).toBe(true);
-    expect(mergedPinOpensList(17, 19)).toBe(false);
+    const atCeiling = tapMergedPin(19);
+    expect(atCeiling.posted.some((message) => message.type === "spot-list")).toBe(true);
+    expect(atCeiling.cameras).toEqual([]);
+    const below = tapMergedPin(17);
+    expect(below.posted.some((message) => message.type === "spot-list")).toBe(false);
+    expect(below.cameras[0]?.zoom).toBe(Math.min(below.maxZoom, 19));
   });
 });
 

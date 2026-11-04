@@ -432,11 +432,6 @@ export const OTHER_CLUSTER_OPACITY = 0.35;
 export const OTHER_PIN_STROKE = theme.colors.ink;
 export const OTHER_PIN_STROKE_DP = 1;
 
-/** A merged pin already at the zoom ceiling opens the spot list. */
-export function mergedPinOpensList(zoom: number, maxZoom: number): boolean {
-  return zoom >= maxZoom - 0.05;
-}
-
 export function paintSpotModePins<T extends { id: string; name: string; number: number; latitude: number; longitude: number }>(
   input: {
     pins: readonly T[];

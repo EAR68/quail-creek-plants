@@ -75,6 +75,11 @@ export function seeAllLabel(count: number): string {
   return `See where (${count} spots)`;
 }
 
+/** Approved spots, the same count as the map banner "Showing all N spots". */
+export function loggedSpotCount(spots: readonly { status?: string }[] | undefined): number {
+  return visibleSpots(spots ?? []).length;
+}
+
 export function visibleSpots<T extends { status?: string }>(spots: readonly T[]): T[] {
   return spots
     .filter((spot) => isPublicSpotStatus(spot.status))
