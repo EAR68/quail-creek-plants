@@ -382,7 +382,7 @@ export function PlantMap({
         });
       }
       if (message.type === "heartbeat") {
-        console.warn("QC.Map heartbeat");
+        if (__DEV__) console.warn("QC.Map heartbeat");
         const answered = heartbeatArrived();
         waitingBeat.current = answered.waitingSince;
         if (resumeTimer.current) clearTimeout(resumeTimer.current);

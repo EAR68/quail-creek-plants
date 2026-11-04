@@ -33,6 +33,7 @@ const { gestures, plants, route, setParams, scrolls, showMe, push } = vi.hoisted
       permissionKnown: true,
       latitude: null as number | null,
       longitude: null as number | null,
+      fixedAt: null as number | null,
     },
     setParams: vi.fn(),
     scrolls: [] as { kind: string; x: number; animated?: boolean }[],
@@ -204,6 +205,7 @@ vi.mock("@/state/AppState", () => ({
     permission: route.permission,
     canAskAgain: route.canAskAgain,
     permissionKnown: route.permissionKnown,
+    locationFixedAt: route.fixedAt,
     showMe,
     hide() {},
   }),
@@ -290,6 +292,7 @@ describe("plant page navigation", () => {
     route.permissionKnown = true;
     route.latitude = null;
     route.longitude = null;
+    route.fixedAt = null;
     showMe.mockClear();
     push.mockClear();
     plants.ocotillo = plant("ocotillo", "Ocotillo");
@@ -766,6 +769,31 @@ describe("plant page navigation", () => {
     expect(pins.find((pin) => pin.latitude === 31.8927)?.number).toBe(ordered.find((spot) => spot.id === "near")?.number);
     expect(pins.find((pin) => pin.latitude === 32.5)?.number).toBe(ordered.find((spot) => spot.id === "far")?.number);
     expect(pins.find((pin) => pin.latitude === 31.8927)?.number).toBe(2);
+  });
+
+  it("does not speak a clubhouse distance when location is allowed but the fix is stale", () => {
+    const locations = [
+      { id: "far", latitude: 32.5, longitude: -110.94, pathName: "Far Road" },
+      { id: "near", latitude: 31.8927, longitude: -110.9417 },
+    ];
+    plants["red-yucca"] = {
+      ...plant("red-yucca", "Red Yucca"),
+      locations,
+    };
+    route.id = "red-yucca";
+    route.permission = "granted";
+    route.permissionKnown = true;
+    route.latitude = 31.9001;
+    route.longitude = -110.9501;
+    route.fixedAt = Date.now() - 10 * 60 * 1000;
+    const page = renderPage();
+    act(() => {
+      button(page, "Show Where to find it").props.onPress();
+    });
+    const map = page.root.findAll((node) => String(node.type) === "PlantMap")[0];
+    const pins = (map?.props.pins ?? []) as { latitude: number; accessLabel?: string }[];
+    expect(pins.find((pin) => pin.latitude === 31.8927)?.accessLabel).toBe("Red Yucca spot 2");
+    expect(pins.find((pin) => pin.latitude === 32.5)?.accessLabel).toBe("Red Yucca spot 1, near Far Road");
   });
 
   it("shows one See where button for a single spot", () => {

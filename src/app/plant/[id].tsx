@@ -21,7 +21,7 @@ import { categoryChipLabel } from "@/data/filters";
 import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
 import { parseSpotParam, plantSpotState, spotMapParams, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
-import { cameFromLabel, lockSpotOrder, mapSpotOrder, spotFixAgeMs, spotOrderReady, spotPinAccessLabel, type OrderedSpot } from "@/data/spotGroups";
+import { cameFromLabel, freshSpotOrigin, lockSpotOrder, mapSpotOrder, spotFixAgeMs, spotOrderReady, spotPinAccessLabel, type OrderedSpot } from "@/data/spotGroups";
 import { SpotPhotoGroups } from "@/components/SpotPhotoGroups";
 import {
   plantChangeAnnouncement,
@@ -107,6 +107,9 @@ export default function PlantDetailScreen() {
     if (event.nativeEvent.actionName === "increment") finish("next");
   }
 
+  const granted = place.permission === "granted";
+  const fixAgeMs = spotFixAgeMs(place.locationFixedAt, Date.now());
+  const noFreshFix = freshSpotOrigin(place.location, fixAgeMs) == null;
   const spotState = plant
     ? plantSpotState({
         spots: plant.locations,
@@ -114,11 +117,11 @@ export default function PlantDetailScreen() {
         permission: spotPermissionKind({ status: place.permission, canAskAgain: place.canAskAgain }),
         known: place.permissionKnown,
         device: place.location,
+        fixAgeMs,
         fontScale: readFontScale(),
         windowHeight: window.height,
       })
     : null;
-  const granted = place.permission === "granted";
   const orderedSpots = plant
     ? (() => {
         const key = `${plant.id}:${plant.locations.map((spot) => spot.id ?? `${spot.latitude},${spot.longitude}`).join("|")}`;
@@ -130,7 +133,7 @@ export default function PlantDetailScreen() {
         if (!ready) return mapSpotOrder(plant.locations, { device: null, fixAgeMs: null });
         const order = mapSpotOrder(plant.locations, {
           device: place.location,
-          fixAgeMs: spotFixAgeMs(place.locationFixedAt, Date.now()),
+          fixAgeMs,
         });
         const locked = lockSpotOrder(spotLock.current, key, order);
         spotLock.current = locked;
@@ -197,6 +200,7 @@ export default function PlantDetailScreen() {
           orderedSpots={orderedSpots}
           openedSpot={openedSpot}
           permissionGranted={granted}
+          noFreshFix={noFreshFix}
         />
       ) : (
         <Missing />
@@ -224,6 +228,7 @@ function PlantBody({
   orderedSpots,
   openedSpot,
   permissionGranted,
+  noFreshFix,
 }: {
   plant: PlantView;
   found: string | null;
@@ -231,6 +236,7 @@ function PlantBody({
   orderedSpots: ReturnType<typeof mapSpotOrder>;
   openedSpot: ReturnType<typeof mapSpotOrder>[number] | null;
   permissionGranted: boolean;
+  noFreshFix: boolean;
 }) {
   const favorites = useFavorites();
   const month = new Date().getMonth() + 1;
@@ -250,7 +256,7 @@ function PlantBody({
       longitude: spot.longitude,
       color: theme.colors.saguaro,
       glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
-      accessLabel: spotPinAccessLabel(plant.commonName, spot, !permissionGranted),
+      accessLabel: spotPinAccessLabel(plant.commonName, spot, noFreshFix),
     };
   });
 

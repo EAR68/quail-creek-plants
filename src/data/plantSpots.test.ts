@@ -54,7 +54,7 @@ describe("multi-location spots", () => {
   });
 
   it("uses the phone only when location is already granted", () => {
-    const granted = nearestSpotPlan({ spots, permission: "granted", known: true, device });
+    const granted = nearestSpotPlan({ spots, permission: "granted", known: true, device, fixAgeMs: 0 });
     expect(granted.origin).toBe("device");
     expect(granted.spot).toBe(2);
     expect(granted.note).toBeNull();
@@ -78,10 +78,9 @@ describe("multi-location spots", () => {
 
   it("falls back to the clubhouse when permission is still undecided, and asks only if the link is tapped", () => {
     const undecided = nearestSpotPlan({ spots, permission: "undetermined", known: true, device });
-    expect(undecided.origin).toBe("clubhouse");
-    expect(undecided.spot).toBe(3);
-    expect(undecided.spot).not.toBe(1);
-    expect(undecided.note).toBe("Closest to the clubhouse");
+    expect(undecided.origin).toBe("stored");
+    expect(undecided.spot).toBe(1);
+    expect(undecided.note).toBeNull();
     expect(undecided.showUseMyLocation).toBe(true);
     expect(undecided.requestOnMount).toBe(false);
     expect(locationRequestAllowed("mount")).toBe(false);
@@ -108,9 +107,18 @@ describe("multi-location spots", () => {
       known: true,
       device,
     });
-    expect(denied.origin).toBe("clubhouse");
-    expect(denied.spot).toBe(3);
-    expect(denied.note).toBe("Closest to the clubhouse");
+    expect(denied.origin).toBe("stored");
+    expect(denied.spot).toBe(1);
+    expect(denied.note).toBeNull();
+    const stale = nearestSpotPlan({
+      spots,
+      permission: "granted",
+      known: true,
+      device,
+      fixAgeMs: 5 * 60 * 1000,
+    });
+    expect(stale.origin).toBe("stored");
+    expect(stale.spot).toBe(1);
     expect(denied.showUseMyLocation).toBe(false);
     expect(denied.requestOnMount).toBe(false);
     expect(CLUBHOUSE.latitude).toBeCloseTo(31.892692, 5);

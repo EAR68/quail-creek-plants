@@ -129,23 +129,37 @@ export function nearestSpotPlan(input: {
   permission: SpotPermission;
   known: boolean;
   device: LatLon | null;
+  /** Age of the GPS sample at screen open. Missing or five minutes and older is not a fresh fix. */
+  fixAgeMs?: number | null;
   clubhouse?: LatLon;
 }): {
   spot: number;
-  origin: "device" | "clubhouse";
+  origin: "device" | "stored";
   note: string | null;
   showUseMyLocation: boolean;
   requestOnMount: false;
 } {
-  const clubhouse = input.clubhouse ?? CLUBHOUSE;
-  const useDevice = input.permission === "granted" && input.device != null;
-  const origin = useDevice && input.device ? input.device : clubhouse;
-  const index = input.spots.length > 0 ? nearestIndex(input.spots, origin) : 0;
+  const fresh =
+    input.permission === "granted" &&
+    input.device != null &&
+    typeof input.fixAgeMs === "number" &&
+    input.fixAgeMs >= 0 &&
+    input.fixAgeMs < 5 * 60 * 1000;
+  if (!fresh || !input.device) {
+    return {
+      spot: 1,
+      origin: "stored",
+      note: null,
+      showUseMyLocation: input.known && input.permission === "undetermined",
+      requestOnMount: false,
+    };
+  }
+  const index = input.spots.length > 0 ? nearestIndex(input.spots, input.device) : 0;
   return {
     spot: index + 1,
-    origin: useDevice ? "device" : "clubhouse",
-    note: useDevice ? null : CLUBHOUSE_NOTE,
-    showUseMyLocation: input.known && input.permission === "undetermined",
+    origin: "device",
+    note: null,
+    showUseMyLocation: false,
     requestOnMount: false,
   };
 }
@@ -235,6 +249,7 @@ export function plantSpotState(input: {
   permission: SpotPermission;
   known: boolean;
   device: LatLon | null;
+  fixAgeMs?: number | null;
   fontScale: number;
   windowHeight: number;
 }): {
@@ -252,6 +267,7 @@ export function plantSpotState(input: {
     permission: input.permission,
     known: input.known,
     device: input.device,
+    fixAgeMs: input.fixAgeMs,
   });
   const actions = plantSpotActions({
     count: spots.length,
