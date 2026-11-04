@@ -167,8 +167,8 @@ describe("app config", () => {
     expect(app.expo.owner).toBe("ear168");
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(42);
-    expect(app.expo.ios?.buildNumber).toBe("17");
+    expect(app.expo.android?.versionCode).toBe(43);
+    expect(app.expo.ios?.buildNumber).toBe("18");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -205,8 +205,8 @@ describe("app config", () => {
   it("asks iOS only for location while the app is in use", async () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(42);
-    expect(app.expo.ios?.buildNumber).toBe("17");
+    expect(app.expo.android?.versionCode).toBe(43);
+    expect(app.expo.ios?.buildNumber).toBe("18");
     const motion =
       "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.";
     expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
@@ -230,12 +230,12 @@ describe("app config", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("17");
+    expect(ios?.buildNumber).toBe("18");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
       "Quail Creek Wonder uses your location to show the plants closest to you.",
     );
-    expect(app.expo.android?.versionCode).toBe(42);
+    expect(app.expo.android?.versionCode).toBe(43);
   });
 
   it("locks the phone build to portrait", () => {
@@ -251,7 +251,7 @@ describe("app config", () => {
     const android = app.expo.android;
     expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(42);
+    expect(android?.versionCode).toBe(43);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);

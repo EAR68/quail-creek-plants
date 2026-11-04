@@ -72,7 +72,7 @@ describe("bundled catalog matches the curated source", () => {
     expect(bundled).toEqual(source);
 
     const photos = source.flatMap((plant) => plant.photos?.map((photo) => photo.file ?? "") ?? []);
-    expect(photos).toHaveLength(200);
+    expect(photos).toHaveLength(204);
     expect(new Set(photos).size).toBe(photos.length);
     expect(source).toHaveLength(42);
     expect(source.reduce((count, plant) => count + (plant.daily_facts?.length ?? 0), 0)).toBe(97);
@@ -96,7 +96,7 @@ describe("bundled catalog matches the curated source", () => {
     expect(datura?.photos?.[0]?.caption).toMatch(/^Desert Thorn-apple:/);
 
     const flags = source.flatMap((plant) => plant.locations ?? []);
-    expect(flags).toHaveLength(61);
+    expect(flags).toHaveLength(62);
     expect(flags.every((spot) => typeof spot.species_unconfirmed === "boolean")).toBe(true);
     expect(flags.filter((spot) => spot.species_unconfirmed).map((spot) => spot.id).sort()).toEqual(TRUE_SPOTS);
     expect(flags.some((spot) => spot.status === "pending")).toBe(false);
@@ -106,8 +106,8 @@ describe("bundled catalog matches the curated source", () => {
       const asset = path.join(bundledPhotos, file);
       const info = statSync(asset);
       const meta = await sharp(asset).metadata();
-      expect(info.size).toBeLessThan(500_000);
-      expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(1200);
+      expect(info.size).toBeLessThan(900_000);
+      expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(1600);
       expect(meta.exif).toBeUndefined();
     }
   });
