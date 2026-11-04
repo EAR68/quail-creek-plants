@@ -14,7 +14,9 @@ import { PlantMap } from "@/components/PlantMap";
 import { PlantSwipeFooter } from "@/components/PlantSwipeFooter";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { Screen } from "@/components/Screen";
-import { AppText, BackBar, FavoriteButton } from "@/components/ui";
+import { AppText, FavoriteButton } from "@/components/ui";
+import { PlantStickyHeader } from "@/components/PlantStickyHeader";
+import { PlantPagePhotos } from "@/components/PlantPagePhotos";
 import type { MapPinInput } from "@/components/mapHtml";
 import { plantNamedOnCard } from "@/data/factCardOpen";
 import { categoryChipLabel } from "@/data/filters";
@@ -22,7 +24,6 @@ import { lookCloserForMonth } from "@/data/lookCloser";
 import { plantFooterIsSticky, plantFooterMetrics } from "@/data/plantFooter";
 import { parseSpotParam, plantSpotState, spotMapParams, spotPermissionKind, visibleSpots } from "@/data/plantSpots";
 import { cameFromLabel, freshSpotOrigin, lockSpotOrder, mapSpotOrder, spotFixAgeMs, spotOrderReady, spotPinAccessLabel, type OrderedSpot } from "@/data/spotGroups";
-import { SpotPhotoGroups } from "@/components/SpotPhotoGroups";
 import {
   plantChangeAnnouncement,
   plantEdgeHint,
@@ -59,6 +60,7 @@ export default function PlantDetailScreen() {
   const catalog = useCatalog();
   const place = useUserLocation();
   const spotLock = useRef<{ key: string; value: OrderedSpot[] } | null>(null);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [trail] = useState<PlantSession | null>(() => plantSessionForEntry(trailToken));
@@ -107,7 +109,6 @@ export default function PlantDetailScreen() {
     if (event.nativeEvent.actionName === "increment") finish("next");
   }
 
-  const granted = place.permission === "granted";
   const fixAgeMs = spotFixAgeMs(place.locationFixedAt, Date.now());
   const noFreshFix = freshSpotOrigin(place.location, fixAgeMs) == null;
   const spotState = plant
@@ -177,7 +178,21 @@ export default function PlantDetailScreen() {
 
   return (
     <Screen
-      header={<View style={styles.headerBar}><BackBar /></View>}
+      header={
+        plant ? (
+          <PlantStickyHeader
+            commonName={plant.commonName}
+            scientificName={plant.scientificName ? shortScientificName(plant.scientificName) : undefined}
+            scrolled={headerScrolled}
+          />
+        ) : (
+          <PlantStickyHeader commonName="Plant" scrolled={headerScrolled} />
+        )
+      }
+      onScroll={(offsetY) => {
+        const next = offsetY > 8;
+        setHeaderScrolled((current) => (current === next ? current : next));
+      }}
       footer={
         spotSticky || sticky ? (
           <View style={styles.footerStack}>
@@ -199,7 +214,6 @@ export default function PlantDetailScreen() {
           spotBar={spotSticky ? null : spotBar}
           orderedSpots={orderedSpots}
           openedSpot={openedSpot}
-          permissionGranted={granted}
           noFreshFix={noFreshFix}
         />
       ) : (
@@ -227,7 +241,6 @@ function PlantBody({
   spotBar,
   orderedSpots,
   openedSpot,
-  permissionGranted,
   noFreshFix,
 }: {
   plant: PlantView;
@@ -235,15 +248,14 @@ function PlantBody({
   spotBar: ReactNode;
   orderedSpots: ReturnType<typeof mapSpotOrder>;
   openedSpot: ReturnType<typeof mapSpotOrder>[number] | null;
-  permissionGranted: boolean;
   noFreshFix: boolean;
 }) {
   const favorites = useFavorites();
   const month = new Date().getMonth() + 1;
   const prompts = lookCloserForMonth(plant.lookCloser, month);
   const category = plant.category;
-  const scientific = plant.scientificName ? shortScientificName(plant.scientificName) : undefined;
   const spots = visibleSpots(plant.locations);
+  const [photosOpen, setPhotosOpen] = useState(false);
   const pins: MapPinInput[] = orderedSpots.map((spot) => {
     const source = spots.find(
       (item) => Math.abs(item.latitude - spot.latitude) < 1e-6 && Math.abs(item.longitude - spot.longitude) < 1e-6,
@@ -260,7 +272,6 @@ function PlantBody({
     };
   });
 
-  const multi = orderedSpots.length > 1;
   const photoInput = plant.photos.map((photo) => ({
     file: photo.file,
     caption: photo.caption,
@@ -270,40 +281,30 @@ function PlantBody({
   }));
   return (
     <View style={styles.column}>
-      {!multi ? <PhotoGallery photos={plant.photos} plantName={plant.commonName} plantId={plant.id} /> : null}
-      {multi && !openedSpot ? (
-        <SpotPhotoGroups
-          mode="list"
-          photos={photoInput}
-          spots={orderedSpots}
-          openedNumber={null}
-          permissionGranted={permissionGranted}
-          plantName={plant.commonName}
-          onSeeMap={() =>
-            router.push({ pathname: "/map", params: spotMapParams(plant.id, { kind: "all", label: "See where" }) })
-          }
-        />
+      <PlantPagePhotos photos={photoInput} spots={orderedSpots} />
+      {plant.photos.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View photos of ${plant.commonName}`}
+          onPress={() => setPhotosOpen(true)}
+          style={styles.source}
+        >
+          <AppText kind="button" color={theme.colors.saguaro} style={styles.sourceText}>
+            View photos
+          </AppText>
+        </Pressable>
       ) : null}
-      <AppText kind="title1" accessibilityRole="header">
-        {plant.commonName}
-      </AppText>
+      {photosOpen ? <PhotoGallery photos={plant.photos} plantName={plant.commonName} plantId={plant.id} /> : null}
       {found ? <AppText>{found}</AppText> : null}
       {openedSpot ? <AppText>{`📍 ${cameFromLabel(openedSpot)}`}</AppText> : null}
-      {multi && openedSpot ? (
-        <SpotPhotoGroups
-          mode="pin"
-          photos={photoInput}
-          spots={orderedSpots}
-          openedNumber={openedSpot.number}
-          permissionGranted={permissionGranted}
-          plantName={plant.commonName}
-        />
-      ) : null}
       {spotBar}
+      <AppText kind="title3" accessibilityRole="header">
+        About
+      </AppText>
       {plantShowsPrivateYard(spots) ? <PrivateYardChip /> : null}
-      {scientific || category ? (
-        <AppText kind="body" color={theme.colors.inkMuted} style={styles.italic}>
-          {[scientific, category ? categoryChipLabel(category) : undefined].filter(Boolean).join(" · ")}
+      {category ? (
+        <AppText kind="body" color={theme.colors.inkMuted}>
+          {categoryChipLabel(category)}
         </AppText>
       ) : null}
       {plant.summary ? <AppText kind="bodyLarge">{plant.summary}</AppText> : null}

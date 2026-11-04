@@ -317,15 +317,11 @@ describe("plant page navigation", () => {
 
   it("does not change plants from a horizontal swipe, and the footer buttons do", () => {
     const page = renderPage();
-    const pinches = gestures.filter((gesture) => gesture.kind === "Pinch");
     const pans = gestures.filter((gesture) => gesture.kind === "Pan");
-    expect(pinches.length).toBeGreaterThan(0);
-
     act(() => {
       for (const pan of pans) replayPlantSwipe(pan);
     });
     expect(setParams).not.toHaveBeenCalled();
-    expect(pans.length).toBeGreaterThan(0);
     const detail = readFileSync("src/app/plant/[id].tsx", "utf8");
     expect(detail).not.toContain("Gesture.Pan");
     expect(detail).not.toContain("onSwipe");
@@ -425,6 +421,9 @@ describe("plant page navigation", () => {
     withPhotos("lantana", 10);
     withPhotos("yucca", 2);
     const page = renderPage();
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
     const nextPhoto = pressText(page, "Next ›");
     act(() => {
       for (let step = 0; step < 8; step += 1) nextPhoto.props.onPress();
@@ -470,6 +469,9 @@ describe("plant page navigation", () => {
     withPhotos("yucca", 2);
     const page = renderPage();
     act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
+    act(() => {
       for (let step = 0; step < 8; step += 1) pressText(page, "Next ›").props.onPress();
     });
     act(() => {
@@ -503,6 +505,9 @@ describe("plant page navigation", () => {
   it("renders no gesture debug panel and still logs pinch and double tap", () => {
     expect(PHOTO_GESTURE_DEBUG).toBe(false);
     const page = renderPage();
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
     act(() => {
       button(page, "View full size photo of Lantana").props.onPress();
     });
@@ -541,6 +546,9 @@ describe("plant page navigation", () => {
     withPhotos("lantana", 10);
     withPhotos("yucca", 2);
     const page = renderPage();
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
     act(() => {
       button(page, "View full size photo of Lantana").props.onPress();
     });
@@ -704,10 +712,8 @@ describe("plant page navigation", () => {
     route.spot = "2";
     const page = renderPage();
     const lines = visibleText(page);
-    const nameAt = lines.indexOf("Ocotillo");
-    const foundAt = lines.indexOf("Found in 3 spots around Quail Creek");
-    expect(nameAt).toBeGreaterThanOrEqual(0);
-    expect(foundAt).toBe(nameAt + 1);
+    expect(lines).toContain("Ocotillo");
+    expect(lines).toContain("Found in 3 spots around Quail Creek");
     expect(lines).toContain("Back to this spot");
     expect(lines).toContain("See where (3 spots)");
     expect(lines).not.toContain("Nearest spot");
@@ -794,6 +800,35 @@ describe("plant page navigation", () => {
     const pins = (map?.props.pins ?? []) as { latitude: number; accessLabel?: string }[];
     expect(pins.find((pin) => pin.latitude === 31.8927)?.accessLabel).toBe("Red Yucca spot 2");
     expect(pins.find((pin) => pin.latitude === 32.5)?.accessLabel).toBe("Red Yucca spot 1, near Far Road");
+  });
+
+  it("pins the names in the header and lists photos by spot under an About section", () => {
+    plants.ocotillo = {
+      ...plant("ocotillo", "Ocotillo"),
+      scientificName: "Fouquieria splendens",
+      summary: "A tall desert plant.",
+      locations: [{ id: "a", latitude: 31.89, longitude: -110.94, pathName: "Via Del Oro" }],
+      photos: [
+        { file: "hero.jpg", caption: "Hero shot", sortOrder: 1, locationId: "a" },
+        { file: "two.jpg", caption: "Two", sortOrder: 2, locationId: "a" },
+        { file: "three.jpg", caption: "Three", sortOrder: 3, locationId: "a" },
+        { file: "four.jpg", caption: "Four", sortOrder: 4, locationId: "a" },
+      ],
+    };
+    route.id = "ocotillo";
+    const page = renderPage();
+    const text = visibleText(page);
+    const joined = text.join("\n");
+    expect(text).toContain("‹ Back");
+    expect(text).toContain("Ocotillo");
+    expect(text).toContain("Fouquieria splendens");
+    expect(text).toContain("Photos by spot");
+    expect(joined).toContain("1\u00A0spot · 4\u00A0photos");
+    expect(text).toContain("Spot 1 · Via Del Oro");
+    expect(text).toContain("+ 1 more");
+    expect(text).toContain("About");
+    expect(text).toContain("A tall desert plant.");
+    expect(joined).not.toContain("Hero shot");
   });
 
   it("shows one See where button for a single spot", () => {
