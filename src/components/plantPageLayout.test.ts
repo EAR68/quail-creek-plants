@@ -94,6 +94,7 @@ describe("plant page layout at a large font", () => {
     expect(halfBox.borderColor).toBe(theme.colors.white);
     expect(halfBox.borderWidth).toBe(3);
     expect(flatten(pinAtHalf?.parent?.props.style).alignItems).toBe("flex-start");
+    expect(flatten(pinAtHalf?.parent?.props.style).minHeight).toBeUndefined();
 
     const large = renderPhotos(2);
     const pin = large.root.findAll((node) => node.props?.accessibilityLabel === "Spot 1")[0];

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { bundledCatalog } from "@/services/catalogSource";
+import { mapSpotOrder } from "@/data/spotGroups";
 import {
   bestPlantPhoto,
   NAME_FONT_SCALE_CAP,
@@ -12,6 +14,19 @@ import {
   spotPlaceHeading,
   spotPreviewTiles,
 } from "@/data/plantPage";
+
+function moreCount(label: string | null): number {
+  if (!label) return 0;
+  const match = /^\+ (\d+) more$/.exec(label);
+  if (!match) throw new Error(`unexpected more label ${label}`);
+  return Number(match[1]);
+}
+
+function countLinePhotos(label: string): number {
+  const match = /(\d+) photos?$/.exec(label);
+  if (!match) throw new Error(`unexpected count line ${label}`);
+  return Number(match[1]);
+}
 
 describe("plant page layout", () => {
   it("shrinks the sticky header only after the page scrolls", () => {
@@ -69,5 +84,47 @@ describe("plant page layout", () => {
       more: 1,
       moreLabel: "+ 1 more",
     });
+  });
+
+  it("reaches every photo named on the count line, for every bundled plant", () => {
+    const plants = bundledCatalog.listPlants();
+    expect(plants.length).toBeGreaterThan(0);
+    for (const plant of plants) {
+      const spots = mapSpotOrder(plant.locations, { permissionGranted: false, device: null });
+      const spotIds = new Set(spots.map((spot) => spot.id));
+      const model = plantSpotPhotoGroups(spots, plant.photos);
+      const hero = bestPlantPhoto(plant.photos);
+      const seen = new Set<string>();
+      if (hero) seen.add(hero.file);
+      let thumbs = 0;
+      let more = 0;
+      for (const group of model.groups) {
+        for (const photo of group.thumbs) {
+          expect(seen.has(photo.file), `${plant.id} shows ${photo.file} twice`).toBe(false);
+          seen.add(photo.file);
+          thumbs += 1;
+        }
+        const hidden = group.photos.filter((photo) => !group.thumbs.some((thumb) => thumb.file === photo.file));
+        const n = moreCount(group.moreLabel);
+        expect(hidden, `${plant.id} ${group.heading}`).toHaveLength(n);
+        for (const photo of hidden) {
+          expect(seen.has(photo.file), `${plant.id} hides ${photo.file} that is already shown`).toBe(false);
+          seen.add(photo.file);
+        }
+        more += n;
+        if (group.seePhoto) {
+          expect(group.seePhoto.file).toBe(hero?.file);
+          expect(group.thumbs.some((photo) => photo.file === group.seePhoto?.file)).toBe(false);
+        }
+      }
+      const counted = countLinePhotos(model.line.accessibilityLabel);
+      expect(counted, plant.id).toBe(plant.photos.length);
+      expect((hero ? 1 : 0) + thumbs + more, plant.id).toBe(counted);
+      for (const photo of plant.photos) {
+        const noSpot = !photo.locationId || !spotIds.has(photo.locationId);
+        expect(seen.has(photo.file), `${plant.id} leaves ${photo.file}${noSpot ? " (no spot)" : ""} out`).toBe(true);
+      }
+      expect(seen.size, plant.id).toBe(counted);
+    }
   });
 });

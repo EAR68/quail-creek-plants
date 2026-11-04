@@ -47,9 +47,10 @@ export function bestPlantPhoto<T extends { file: string; sortOrder?: number }>(p
 
 export type PlantSpotGroup<T> = {
   id: string;
-  number: number;
+  /** Null for photos that are not tied to a numbered spot. */
+  number: number | null;
   heading: string;
-  /** Every photo of this spot except the page hero. */
+  /** Every photo in this group except the page hero. */
   photos: T[];
   thumbs: T[];
   moreLabel: string | null;
@@ -66,21 +67,36 @@ export function plantSpotPhotoGroups<T extends { file: string; locationId?: stri
   photos: readonly T[],
 ): { line: { text: string; accessibilityLabel: string }; groups: PlantSpotGroup<T>[] } {
   const hero = bestPlantPhoto(photos);
-  const groups = spots.map((spot) => {
+  const heroFile = hero?.file ?? null;
+  const spotIds = new Set(spots.map((spot) => spot.id));
+  const groups: PlantSpotGroup<T>[] = spots.map((spot) => {
     const mine = photos.filter((photo) => photo.locationId === spot.id);
-    const tiles = spotPreviewTiles(mine, hero?.file ?? null);
+    const tiles = spotPreviewTiles(mine, heroFile);
     const onlyHero = mine.length > 0 && tiles.thumbs.length === 0 && tiles.more === 0;
     return {
       id: spot.id,
       number: spot.number,
       heading: spotPlaceHeading(spot),
-      photos: mine.filter((photo) => photo.file !== hero?.file),
+      photos: mine.filter((photo) => photo.file !== heroFile),
       thumbs: tiles.thumbs,
       moreLabel: tiles.moreLabel,
-      seePhoto: onlyHero ? (mine.find((photo) => photo.file === hero?.file) ?? mine[0] ?? null) : null,
+      seePhoto: onlyHero ? (mine.find((photo) => photo.file === heroFile) ?? mine[0] ?? null) : null,
     };
   });
-  return { line: photosBySpotLine(groups.length, photos.length), groups };
+  const loose = photos.filter((photo) => !photo.locationId || !spotIds.has(photo.locationId));
+  const looseTiles = spotPreviewTiles(loose, heroFile);
+  if (looseTiles.thumbs.length > 0 || looseTiles.more > 0) {
+    groups.push({
+      id: "other",
+      number: null,
+      heading: "Other photos",
+      photos: loose.filter((photo) => photo.file !== heroFile),
+      thumbs: looseTiles.thumbs,
+      moreLabel: looseTiles.moreLabel,
+      seePhoto: null,
+    });
+  }
+  return { line: photosBySpotLine(spots.length, photos.length), groups };
 }
 
 /** Two thumbs after the hero, plus how many photos remain. The hero is never one of the thumbs. */

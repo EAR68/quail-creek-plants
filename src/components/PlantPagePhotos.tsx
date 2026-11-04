@@ -20,7 +20,7 @@ export function PlantPagePhotos({
   const model = plantSpotPhotoGroups(spots, photos);
   const pageHero = bestPlantPhoto(photos);
   const pin = spotPinDiameter(readFontScale());
-  const [open, setOpen] = useState<Record<number, boolean>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
     <View style={styles.block}>
       {pageHero ? (
@@ -34,22 +34,24 @@ export function PlantPagePhotos({
         {model.line.text}
       </AppText>
       {model.groups.map((group) => {
-        const shown = open[group.number] ? group.photos : group.thumbs;
+        const shown = open[group.id] ? group.photos : group.thumbs;
         return (
           <View key={group.id} style={styles.group}>
             <View style={styles.heading}>
-              <View
-                accessibilityLabel={`Spot ${group.number}`}
-                style={[styles.pin, { width: pin, height: pin, borderRadius: pin / 2 }]}
-              >
-                <AppText
-                  allowFontScaling={false}
-                  color={theme.colors.onColor}
-                  style={[styles.pinText, { fontSize: Math.max(14, Math.round(pin * 0.4)) }]}
+              {group.number != null ? (
+                <View
+                  accessibilityLabel={`Spot ${group.number}`}
+                  style={[styles.pin, { width: pin, height: pin, borderRadius: pin / 2 }]}
                 >
-                  {String(group.number)}
-                </AppText>
-              </View>
+                  <AppText
+                    allowFontScaling={false}
+                    color={theme.colors.onColor}
+                    style={[styles.pinText, { fontSize: Math.max(14, Math.round(pin * 0.4)) }]}
+                  >
+                    {String(group.number)}
+                  </AppText>
+                </View>
+              ) : null}
               <AppText kind="title3" accessibilityRole="header" style={[styles.headingText, noHyphen]}>
                 {group.heading}
               </AppText>
@@ -71,11 +73,11 @@ export function PlantPagePhotos({
                   />
                 </View>
               ) : null}
-              {!open[group.number] && group.moreLabel ? (
+              {!open[group.id] && group.moreLabel ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={group.moreLabel}
-                  onPress={() => setOpen((current) => ({ ...current, [group.number]: true }))}
+                  onPress={() => setOpen((current) => ({ ...current, [group.id]: true }))}
                   style={styles.more}
                 >
                   <AppText kind="button" color={theme.colors.saguaro} style={noHyphen}>
@@ -106,7 +108,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: theme.space.sm,
-    minHeight: theme.size.minTap,
   },
   headingText: {
     flex: 1,

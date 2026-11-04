@@ -30,7 +30,9 @@ function page(scale, scrolled) {
     .rule { height: 1px; background: #8A7B6A; margin: 16px 0; }
     h2 { margin: 0 0 4px; font-size: ${Math.round(20 * scale)}px; hyphens: none; }
     .count { margin: 0 0 8px; font-size: ${body}px; }
-    .spot { display: flex; align-items: flex-start; gap: 8px; min-height: 48px; margin-top: 16px; }
+    .spot { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; }
+    .spot.other { margin-top: 16px; }
+    .spot.other h3 { margin: 0; font-size: ${Math.round(20 * scale)}px; line-height: 1.25; hyphens: none; }
     .pin { width: ${pin}px; height: ${pin}px; border-radius: ${pin / 2}px; background: #A3402A; color: #fff; border: 3px solid #fff; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: ${Math.max(14, Math.round(pin * 0.4))}px; flex: 0 0 ${pin}px; }
     .spot h3 { margin: 0; font-size: ${Math.round(20 * scale)}px; line-height: 1.25; hyphens: none; }
     .tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -63,6 +65,12 @@ function page(scale, scrolled) {
     <div class="tiles"><img class="thumb" alt="" src="${photo("ocotillo_9_leafy.jpg")}" /></div>
     <div class="spot"><div class="pin">4</div><h3>Spot 4 · East Quail Crossing Boulevard</h3></div>
     <div class="tiles"><img class="thumb" alt="" src="${photo("ocotillo_11_roadside.jpg")}" /></div>
+    <div class="spot other"><h3>Other photos</h3></div>
+    <div class="tiles">
+      <img class="thumb" alt="" src="${photo("ocotillo_4_yellow-leaves.jpg")}" />
+      <img class="thumb" alt="" src="${photo("ocotillo_5_flowers.jpg")}" />
+      <div class="more">+ 2 more</div>
+    </div>
     <h2 class="about">About</h2>
     <p class="about">A desert landmark: a fountain of tall, spiny, whip-like stems that leaf out after rain and carry red flowers at the tips.</p>
   </div>`;
