@@ -46,22 +46,22 @@
       },
       {
         "file": "orange-jubilee_4_shrub-2.jpg",
-        "caption": "Orange Jubilee (Orange Bells): a second shrub (photo Nov 4, 2026)",
+        "caption": "Orange Jubilee (Orange Bells): a second shrub, under a mesquite (photo Nov 4, 2026)",
         "location_id": "tecoma-orange-jubilee-2"
       },
       {
         "file": "orange-jubilee_5_flower.jpg",
-        "caption": "Orange Jubilee (Orange Bells): an orange trumpet flower (photo Nov 4, 2026)",
+        "caption": "Orange Jubilee (Orange Bells): an open orange trumpet flower (photo Nov 4, 2026)",
         "location_id": "tecoma-orange-jubilee-2"
       },
       {
         "file": "orange-jubilee_6_flower-cluster.jpg",
-        "caption": "Orange Jubilee (Orange Bells): a cluster of orange trumpet flowers (photo Nov 4, 2026)",
+        "caption": "Orange Jubilee (Orange Bells): a cluster of trumpet flowers (photo Nov 4, 2026)",
         "location_id": "tecoma-orange-jubilee-2"
       },
       {
         "file": "orange-jubilee_7_leaves.jpg",
-        "caption": "Orange Jubilee (Orange Bells): toothed leaflets (photo Nov 4, 2026)",
+        "caption": "Orange Jubilee (Orange Bells): toothed, divided leaves (photo Nov 4, 2026)",
         "location_id": "tecoma-orange-jubilee-2"
       }
     ],
@@ -92,7 +92,7 @@
         "lon": -110.942415,
         "accuracy": "photo GPS",
         "date": "2026-11-04",
-        "note": "Quail Creek, Sahuarita AZ; average of 4 photos taken 2026-11-04 (new individual)",
+        "note": "Quail Creek, Sahuarita AZ; average of 4 photos taken 2026-11-04 (new individual; cultivar assumed from appearance)",
         "pathName": "North Oak Hill Lane",
         "pathName_note": "Nearest named road per OpenStreetMap Nominatim reverse geocoding (2026-11-04); not field-checked.",
         "species_unconfirmed": false
