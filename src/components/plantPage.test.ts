@@ -840,6 +840,66 @@ describe("plant page navigation", () => {
     expect(visibleText(renderer!)).toContain("1 of 1");
   });
 
+  it("reopens the same photo after the viewer closes, and View photos still opens the gallery", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      locations: [
+        { id: "only", latitude: 31.89, longitude: -110.94, pathName: "Patio" },
+        { id: "lane", latitude: 31.9, longitude: -110.95, pathName: "Via Del Oro" },
+      ],
+      photos: [
+        { file: "z-hero.jpg", caption: "Hero shot", locationId: "only" },
+        { file: "a-leaf.jpg", caption: "Leaf", locationId: "lane" },
+        { file: "m-stem.jpg", caption: "Stem", locationId: "lane" },
+        { file: "b-extra.jpg", caption: "Extra", locationId: "lane" },
+      ],
+    };
+    const page = renderPage();
+    function fullSize() {
+      const modal = page.root.findAll(
+        (node) =>
+          String(node.type) === "Modal" &&
+          String(node.props?.accessibilityLabel ?? "").startsWith("Full size photo"),
+      )[0];
+      return modal;
+    }
+    function closeViewer() {
+      act(() => {
+        button(page, "Close full size photo").props.onPress();
+      });
+      expect(fullSize()?.props.visible).toBe(false);
+    }
+    function reopen(label: string, counter: string) {
+      act(() => {
+        button(page, label).props.onPress();
+      });
+      expect(fullSize()?.props.visible).toBe(true);
+      expect(visibleText(page)).toContain(counter);
+      closeViewer();
+      act(() => {
+        button(page, label).props.onPress();
+      });
+      expect(fullSize()?.props.visible).toBe(true);
+      expect(visibleText(page)).toContain(counter);
+      closeViewer();
+    }
+
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
+    expect(visibleText(page)).toContain("Photo 1 of 4");
+    expect(fullSize()?.props.visible).toBe(false);
+    act(() => {
+      button(page, "View full size photo of Lantana").props.onPress();
+    });
+    expect(fullSize()?.props.visible).toBe(true);
+    closeViewer();
+
+    reopen("Leaf", "2 of 4");
+    reopen("See photo", "1 of 4");
+    reopen("+ 1 more", "4 of 4");
+  });
+
   it("pins the names in the header and lists photos by spot under an About section", () => {
     plants.ocotillo = {
       ...plant("ocotillo", "Ocotillo"),

@@ -257,6 +257,7 @@ function PlantBody({
   const spots = visibleSpots(plant.locations);
   const [photosOpen, setPhotosOpen] = useState(false);
   const [viewerAt, setViewerAt] = useState<number | null>(null);
+  const [viewerRequest, setViewerRequest] = useState(0);
   const pins: MapPinInput[] = orderedSpots.map((spot) => {
     const source = spots.find(
       (item) => Math.abs(item.latitude - spot.latitude) < 1e-6 && Math.abs(item.longitude - spot.longitude) < 1e-6,
@@ -288,6 +289,7 @@ function PlantBody({
         onOpenPhoto={(file) => {
           const index = plant.photos.findIndex((photo) => photo.file === file);
           setViewerAt(index < 0 ? 0 : index);
+          setViewerRequest((request) => request + 1);
           setPhotosOpen(true);
         }}
       />
@@ -312,6 +314,8 @@ function PlantBody({
           plantName={plant.commonName}
           plantId={plant.id}
           startViewerAt={viewerAt}
+          viewerRequest={viewerRequest}
+          onViewerClose={() => setViewerAt(null)}
         />
       ) : null}
       {found ? <AppText>{found}</AppText> : null}
