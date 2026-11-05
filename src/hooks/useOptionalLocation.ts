@@ -22,13 +22,18 @@ import {
   type LocationPhase,
 } from "@/data/locationStrip";
 import { readDeviceFix } from "@/services/deviceLocation";
+import { spotFixTakenAt } from "@/data/spotGroups";
 
 export type UserLocation = HomeListFix;
 
 export function useOptionalLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
+  const [locationFixedAt, setLocationFixedAt] = useState<number | null>(null);
   const [phase, setPhase] = useState<LocationPhase>("idle");
   const [homeFocused, setHomeFocused] = useState(false);
+  const [permission, setPermission] = useState<"granted" | "denied" | "undetermined">("undetermined");
+  const [canAskAgain, setCanAskAgain] = useState(true);
+  const [permissionKnown, setPermissionKnown] = useState(false);
   const [list, dispatch] = useReducer(reduceHomeList, undefined, initialHomeListState);
   const loggedPhase = useRef<LocationPhase>("idle");
   const phaseRef = useRef<LocationPhase>("idle");
@@ -43,9 +48,10 @@ export function useOptionalLocation() {
     warnLocationPhase(next, detail);
   }, []);
   const commit = useCallback(
-    (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
+    (fix: UserLocation | null, nextPhase: LocationPhase, detail: string, ageMs?: number | null) => {
       if (!mountedRef.current) return;
       setLocation(fix);
+      setLocationFixedAt(fix == null ? null : spotFixTakenAt(Date.now(), ageMs));
       phaseRef.current = nextPhase;
       setPhase(nextPhase);
       logPhase(nextPhase, detail);
@@ -62,15 +68,23 @@ export function useOptionalLocation() {
     };
   }, []);
 
+  function notePermission(current: { status: string; canAskAgain?: boolean }) {
+    const status = current.status === "granted" ? "granted" : current.status === "denied" ? "denied" : "undetermined";
+    setPermission(status);
+    setCanAskAgain(current.canAskAgain !== false);
+    setPermissionKnown(true);
+  }
+
   useEffect(() => {
     const gate = { current: true };
-    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
+    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string, ageMs?: number | null) => {
       if (!gate.current) return;
-      commit(fix, nextPhase, detail);
+      commit(fix, nextPhase, detail, ageMs);
     };
     Location.getForegroundPermissionsAsync()
       .then(async (current) => {
         if (!gate.current) return;
+        notePermission(current);
         if (current.status === "granted") {
           dispatch({ type: "permission", status: "granted" });
           attemptRef.current += 1;
@@ -85,7 +99,9 @@ export function useOptionalLocation() {
         dispatch({ type: "permission", status: "undetermined" });
       })
       .catch(() => {
-        if (gate.current) dispatch({ type: "permission", status: "undetermined" });
+        if (!gate.current) return;
+        setPermissionKnown(true);
+        dispatch({ type: "permission", status: "undetermined" });
       });
     return () => {
       gate.current = false;
@@ -162,14 +178,16 @@ export function useOptionalLocation() {
     phaseRef.current = "asking";
     setPhase("asking");
     logPhase("asking", "button");
-    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string) => {
-      commit(fix, nextPhase, detail);
+    const publish = (fix: UserLocation | null, nextPhase: LocationPhase, detail: string, ageMs?: number | null) => {
+      commit(fix, nextPhase, detail, ageMs);
     };
     try {
       const current = await Location.getForegroundPermissionsAsync();
+      notePermission(current);
       let status = current.status;
       if (status !== "granted") {
         const asked = await Location.requestForegroundPermissionsAsync();
+        notePermission(asked);
         status = asked.status;
       }
       if (status !== "granted") {
@@ -199,9 +217,13 @@ export function useOptionalLocation() {
 
   return {
     location,
+    locationFixedAt,
     message: null as string | null,
     busy: phase === "asking",
     phase,
+    permission,
+    canAskAgain,
+    permissionKnown,
     showMe,
     hide,
     listReady,
@@ -218,12 +240,12 @@ function deliverFix(
   point: UserLocation,
   ageMs: number | null,
   detail: string,
-  publish: (fix: UserLocation | null, phase: LocationPhase, detail: string) => void,
+  publish: (fix: UserLocation | null, phase: LocationPhase, detail: string, ageMs?: number | null) => void,
   dispatch: (event: HomeListEvent) => void,
 ) {
   dispatch({ type: "cached", fix: point, ageMs });
   dispatch({ type: "fix", fix: point });
-  publish(point, "on", detail);
+  publish(point, "on", detail, ageMs);
 }
 
 async function readKnownThenCurrent(

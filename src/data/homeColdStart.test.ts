@@ -20,7 +20,7 @@ const cache = { latitude: 31.89250398980439, longitude: -110.94834117522015 };
 /** The first live fix, among the east-side plants. */
 const fix = { latitude: 31.893080150572725, longitude: -110.94339 };
 const date = new Date("2026-10-25T19:00:00.000Z");
-const FACT_PLANT_ID = "lantana";
+const FACT_PLANT_ID = "pink-muhly";
 
 function spot(id: string, commonName: string, latitude: number, longitude: number): PlantView {
   const donor = bundled[0];
@@ -58,8 +58,8 @@ function paint(catalogReady: boolean, plants: readonly PlantView[], list: Return
 describe("cold start home list", () => {
   it("paints the staging rows once, ordered by the live fix, with a stable fact", () => {
     const staging = stagingCatalog(true);
-    expect(bundled).toHaveLength(11);
-    expect(staging).toHaveLength(14);
+    expect(bundled).toHaveLength(42);
+    expect(staging).toHaveLength(45);
     expect(distanceLabel(distanceMeters(cache, bundled.find((plant) => plant.id === "ocotillo")!.locations[0]!))).toBe("0.3 mi away");
     expect(distanceLabel(distanceMeters(cache, bundled.find((plant) => plant.id === "red-bird-of-paradise")!.locations[0]!))).toBe("0.3 mi away");
     expect(distanceMeters(cache, fix)).toBeGreaterThan(100);
@@ -70,9 +70,11 @@ describe("cold start home list", () => {
 
     const stable = stableFactOfTheDay(date);
     const swapped = factOfTheDay(staging, date);
-    expect(stable?.plantId).toBe("lantana");
-    expect(stable?.commonName).toBe("Lantana");
-    expect(stable?.text).toMatch(/little berries/);
+    expect(stable?.plantId).toBe("pink-muhly");
+    expect(stable?.commonName).toBe("Pink Muhly");
+    expect(stable?.text).toBe(
+      "Pink muhly can handle both drought and flooding.",
+    );
     expect(swapped?.plantId).not.toBe(stable?.plantId);
 
     let catalog = initialCatalogPublish(true, bundled);
@@ -87,7 +89,7 @@ describe("cold start home list", () => {
     snap();
     expect(catalog.ready).toBe(false);
     expect(catalog.plants).toHaveLength(0);
-    expect(catalog.fallback).toHaveLength(11);
+    expect(catalog.fallback).toHaveLength(42);
     snap();
     list = reduceHomeList(list, { type: "fix", fix });
     snap();
@@ -107,14 +109,16 @@ describe("cold start home list", () => {
     const painted = shots.filter((shot) => shot.rows !== null);
     expect(painted).toHaveLength(1);
     const rows = painted[0]!;
-    expect(rows.count).toBe(14);
+    expect(rows.count).toBe(45);
     expect(rows.rows?.map((row) => row.id)).toEqual(liveOrder);
     expect(rows.rows?.[0]?.id).not.toBe(cacheFirst);
-    expect(rows.fact?.plantId).toBe("lantana");
+    expect(rows.fact?.plantId).toBe("pink-muhly");
     expect(rows.fact?.text).toBe(stable?.text);
-    expect(rows.seePlantId).toBe("lantana");
-    expect(shots.every((shot) => shot.fact?.plantId === "lantana" && shot.fact.text === stable?.text)).toBe(true);
-    expect(shots.filter((shot) => shot.count === 11)).toHaveLength(0);
+    expect(rows.seePlantId).toBe("pink-muhly");
+    expect(shots.every((shot) => shot.fact?.plantId === "pink-muhly" && shot.fact.text === stable?.text)).toBe(
+      true,
+    );
+    expect(shots.filter((shot) => shot.count === 42)).toHaveLength(0);
     expect(remounted.rows?.map((row) => row.id)).toEqual(rows.rows?.map((row) => row.id));
     expect(remounted.fact?.text).toBe(rows.fact?.text);
   });
@@ -127,7 +131,7 @@ describe("cold start home list", () => {
     expect(failed.plants.map((plant) => plant.id)).toEqual(bundled.map((plant) => plant.id));
 
     const timedOut = reduceCatalogPublish(initialCatalogPublish(true, bundled), { type: "timeout" });
-    expect(timedOut.plants).toHaveLength(11);
+    expect(timedOut.plants).toHaveLength(42);
     expect(timedOut.savedNote).toBe(true);
 
     let list = initialHomeListState();
@@ -137,7 +141,7 @@ describe("cold start home list", () => {
     const before = paint(false, [], list);
     const after = paint(true, timedOut.plants, list);
     expect(before.rows).toBeNull();
-    expect(after.count).toBe(11);
+    expect(after.count).toBe(42);
     expect(after.rows?.[0]?.id).toBe(sortByDistance(bundled, fix)[0]?.plant.id);
     expect(after.rows?.[0]?.id).not.toBe(sortByDistance(bundled, cache)[0]?.plant.id);
     expect(after.fact?.plantId).toBe(before.fact?.plantId);
@@ -145,7 +149,7 @@ describe("cold start home list", () => {
 
   it("hides See this plant when the day's fact is missing from the settled catalog", () => {
     const staging = stagingCatalog(false);
-    expect(staging).toHaveLength(13);
+    expect(staging).toHaveLength(44);
     expect(staging.some((plant) => plant.id === FACT_PLANT_ID)).toBe(false);
     const catalog = reduceCatalogPublish(initialCatalogPublish(true, bundled), {
       type: "resolved",
@@ -157,15 +161,15 @@ describe("cold start home list", () => {
     list = reduceHomeList(list, { type: "cached", fix: null, ageMs: null });
     list = reduceHomeList(list, { type: "fix", fix });
     const shown = paint(catalog.ready, catalog.plants, list);
-    expect(shown.fact?.plantId).toBe("lantana");
+    expect(shown.fact?.plantId).toBe("pink-muhly");
     expect(shown.seePlantId).toBeNull();
-    expect(shown.count).toBe(13);
+    expect(shown.count).toBe(44);
   });
 
   it("keeps a bundled build ready immediately and does not unload a settled catalog on refresh", () => {
     const local = initialCatalogPublish(false, bundled);
     expect(local.ready).toBe(true);
-    expect(local.plants).toHaveLength(11);
+    expect(local.plants).toHaveLength(42);
 
     const settled = reduceCatalogPublish(initialCatalogPublish(true, bundled), {
       type: "resolved",
@@ -178,7 +182,7 @@ describe("cold start home list", () => {
       savedNote: false,
     });
     expect(refreshed.ready).toBe(true);
-    expect(refreshed.plants).toHaveLength(14);
+    expect(refreshed.plants).toHaveLength(45);
   });
 
   it("keeps settle state above the home screen", () => {

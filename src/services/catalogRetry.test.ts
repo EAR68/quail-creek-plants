@@ -37,7 +37,10 @@ describe("staging catalog retry", () => {
     });
     expect(planStagingRetry({ kind: "network", failures: 2, trigger: "failure" }).delayMs).toBe(15_000);
     expect(planStagingRetry({ kind: "network", failures: 3, trigger: "failure" }).delayMs).toBe(45_000);
-    expect(planStagingRetry({ kind: "network", failures: 4, trigger: "failure" }).retry).toBe(false);
+    expect(planStagingRetry({ kind: "network", failures: 4, trigger: "failure" })).toEqual({
+      retry: true,
+      delayMs: 90_000,
+    });
     expect(planStagingRetry({ kind: "network", failures: 4, trigger: "foreground" })).toEqual({
       retry: true,
       delayMs: 0,
@@ -73,13 +76,71 @@ describe("staging catalog retry", () => {
     const home = readFileSync("src/app/(tabs)/index.tsx", "utf8");
     expect(home.match(/setLockedOrder\(null\)/g)).toHaveLength(1);
     const provider = readFileSync("src/state/CatalogProvider.tsx", "utf8");
-    expect(stagingFailureLine(false, tls, 1)).toContain("QC.StagingCatalog attempt=1 timeout=false");
+    expect(stagingFailureLine(false, tls, 1)).toContain("QC.Catalog attempt=1 timeout=false");
     expect(stagingFailureLine(false, tls, 1)).toContain("SSLException");
     expect(provider).toContain("reduceStagingRetry");
     expect(provider).toContain("AppState");
-    expect(provider).toContain("networkBecameReachable");
+    expect(provider).toContain("planConnectivityRetry");
     expect(provider).toContain("warnStagingFailure(true,");
     expect(provider).not.toContain("setLockedOrder");
+  });
+
+  it("keeps retrying after eight network failures and caps the wait near five minutes", () => {
+    let state = initialStagingRetry();
+    const delays: number[] = [];
+    for (let attempt = 1; attempt <= 12; attempt += 1) {
+      const started = reduceStagingRetry(state, { type: "start" });
+      expect(started.start).toBe(true);
+      const failed = reduceStagingRetry(started.state, { type: "result", kind: "network", savedNote: true });
+      expect(failed.start).toBe(false);
+      expect(failed.delayMs).not.toBeNull();
+      expect(failed.delayMs).toBeGreaterThan(0);
+      expect(failed.delayMs).toBeLessThanOrEqual(5 * 60 * 1000);
+      delays.push(failed.delayMs ?? 0);
+      state = failed.state;
+    }
+    expect(delays[0]).toBe(5_000);
+    expect(delays[1]).toBe(15_000);
+    expect(delays[2]).toBe(45_000);
+    expect(delays[7]).toBeGreaterThan(0);
+    expect(delays[11]).toBe(5 * 60 * 1000);
+    for (let index = 1; index < delays.length; index += 1) {
+      expect(delays[index]).toBeGreaterThanOrEqual(delays[index - 1] ?? 0);
+    }
+  });
+
+  it("retries immediately and resets the backoff when connectivity returns or the app is foregrounded", () => {
+    const backedOff = (steps: number) => {
+      let state = initialStagingRetry();
+      for (let attempt = 0; attempt < steps; attempt += 1) {
+        const started = reduceStagingRetry(state, { type: "start" });
+        state = reduceStagingRetry(started.state, { type: "result", kind: "network", savedNote: true }).state;
+      }
+      return state;
+    };
+    for (const trigger of ["online", "foreground"] as const) {
+      const waiting = backedOff(6);
+      const resumed = reduceStagingRetry(waiting, { type: trigger });
+      expect(resumed.start).toBe(true);
+      expect(resumed.delayMs).toBe(0);
+      expect(resumed.state.failures).toBe(0);
+      const started = reduceStagingRetry(resumed.state, { type: "start" });
+      const again = reduceStagingRetry(started.state, { type: "result", kind: "network", savedNote: true });
+      expect(again.delayMs).toBe(5_000);
+    }
+  });
+
+  it("does not start a second catalog fetch while one is already in flight", () => {
+    const first = reduceStagingRetry(initialStagingRetry(), { type: "start" });
+    expect(first.start).toBe(true);
+    expect(reduceStagingRetry(first.state, { type: "start" }).start).toBe(false);
+
+    const failed = reduceStagingRetry(first.state, { type: "result", kind: "network", savedNote: true });
+    const running = reduceStagingRetry(failed.state, { type: "start" });
+    expect(running.start).toBe(true);
+    expect(reduceStagingRetry(running.state, { type: "online" })).toMatchObject({ start: false, delayMs: null });
+    expect(reduceStagingRetry(running.state, { type: "foreground" })).toMatchObject({ start: false, delayMs: null });
+    expect(reduceStagingRetry(running.state, { type: "start" }).start).toBe(false);
   });
 
   it("does not schedule another fetch after a schema failure", () => {

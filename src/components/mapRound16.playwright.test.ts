@@ -312,19 +312,19 @@ describe("round 16 map blockers", () => {
             ...new Set(bodies.map((feature) => feature.properties?.id || "").filter((id) => id && id !== "lantana")),
           ];
           const access = [...document.querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") || "");
-          const neighbourAccess = access.filter((label) => label.endsWith(" map pin") && !label.startsWith("Lantana "));
+          const neighbourAccess = access.filter((label) => / spot \d+$/.test(label) && !label.startsWith("Lantana "));
           return { names, neighbours: neighbourIds.length, access: neighbourAccess.length };
         }, scale),
       );
       console.log(`R17-hidden@${scale}`, JSON.stringify(report));
       if (report.names.length) failures.push(`${scale}x labels still drawn: ${report.names.join(" / ")}`);
       if (report.neighbours < 1) failures.push(`${scale}x neighbour pins are not drawn`);
-      if (report.access < 1) failures.push(`${scale}x neighbour pins lost their map pin name`);
+      if (report.access < 1) failures.push(`${scale}x neighbour pins lost their spot name`);
     }
     expect(failures).toEqual([]);
   }, 90000);
 
-  it("R17-01 draws Ocotillo and Red Bird when open space is beside the pins", async (ctx) => {
+  it("R17-01 keeps Ocotillo labeled and drops longer neighbor names as text grows", async (ctx) => {
     if (!browser) {
       ctx.skip();
       return;
@@ -411,11 +411,19 @@ describe("round 16 map blockers", () => {
         );
         const label = `${viewport.width}x${viewport.height}@${scale}`;
         console.log(`R17-01 ${label}`, JSON.stringify(report));
-        // Ocotillo fits beside the pin at every scale. The full Red Bird name
-        // fits on one side in two lines at 1x, and not at 1.5x or 2x.
-        const wanted = scale === 1 ? ["Ocotillo", "Red Bird of Paradise"] : ["Ocotillo"];
-        const missing = wanted.filter((name) => !report.names.some((drawn) => drawn.startsWith(name)));
-        if (missing.length) failures.push(`${label} missing ${missing.join(", ")}`);
+        // Live Oak, Fishhook Barrel, and Engelmann now sit on this spot with
+        // Ocotillo. Red Bird stays unlabeled. Ocotillo and Live Oak fit at
+        // every size. Fishhook fits only at 1x. Engelmann fits on the 390
+        // phone and not on the 360 phone.
+        const drawn = (name: string) => report.names.some((item) => item.startsWith(name));
+        const expectName = (name: string, present: boolean) => {
+          if (drawn(name) !== present) failures.push(`${label} ${present ? "missing" : "still shows"} ${name}`);
+        };
+        expectName("Ocotillo", true);
+        expectName("Live Oak", true);
+        expectName("Red Bird of Paradise", false);
+        expectName("Fishhook Barrel Cactus", scale === 1);
+        expectName("Engelmann's Prickly Pear", viewport.width === 390);
       }
     }
     expect(failures).toEqual([]);

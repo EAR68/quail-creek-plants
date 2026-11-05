@@ -7,9 +7,11 @@ import { adaptCatalog } from "@/data/adaptPlant";
 import { plants as bundledPlants } from "@/data/catalog";
 import { initialCatalogPublish, reduceCatalogPublish } from "@/data/catalogPublish";
 import { choosePlantImage } from "@/services/plantImageSource";
+import { planStagingRetry } from "@/services/catalogRetry";
 import {
   LOCATION_COLUMNS,
   PHOTO_COLUMNS,
+  PHOTO_SPOT_COLUMNS,
   PLANT_COLUMNS,
   SAVED_PLANTS_NOTE,
   loadRemoteCatalog,
@@ -35,6 +37,42 @@ const bundled = [
     photos: [{ file: "ocotillo_1_habit.jpg", caption: "Habit" }],
   },
 ];
+
+function quotedStrings(source: string): string[] {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  return [...withoutComments.matchAll(/`(?:\\[\s\S]|[^`])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g)].map(
+    (match) => match[0],
+  );
+}
+
+/** Copy a person can read: screen text, plus catalog errors written to the log. */
+function userFacingStagingHits(): string[] {
+  const hits: string[] = [];
+  const screens: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".tsx") && !entry.name.includes(".test.")) screens.push(full);
+    }
+  };
+  walk(path.join(process.cwd(), "src/app"));
+  walk(path.join(process.cwd(), "src/components"));
+  for (const file of screens) {
+    for (const literal of quotedStrings(readFileSync(file, "utf8"))) {
+      if (/staging/i.test(literal)) hits.push(`${path.relative(process.cwd(), file)}: ${literal}`);
+    }
+  }
+  for (const relative of ["src/services/remoteCatalog.ts", "src/state/CatalogProvider.tsx"]) {
+    const source = readFileSync(path.join(process.cwd(), relative), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const match of source.matchAll(/new Error\(\s*(`(?:\\[\s\S]|[^`])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g)) {
+      if (/staging/i.test(match[1] ?? "")) hits.push(`${relative}: ${match[1]}`);
+    }
+    const fallback = source.match(/typeof error === "string" \? error : ("(?:\\.|[^"\\])*")/);
+    if (fallback?.[1] && /staging/i.test(fallback[1])) hits.push(`${relative}: ${fallback[1]}`);
+  }
+  return hits;
+}
 
 function memoryCache(initial: string | null = null): CatalogCache & { text: () => string | null; writes: string[] } {
   let value = initial;
@@ -107,13 +145,19 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function fetchRoutes(
-  routes: Record<"plants" | "photos" | "locations", Response | Error>,
+  routes: Record<"plants" | "photos" | "locations", Response | Error> & { spots?: Response | Error },
   seen: { url: string; headers: Record<string, string> }[] = [],
 ) {
   return vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
     seen.push({ url, headers: init?.headers ?? {} });
-    const key = url.includes("/plant_locations") ? "locations" : url.includes("/photos") ? "photos" : "plants";
-    const route = routes[key];
+    const key = url.includes("/photo_spots")
+      ? "spots"
+      : url.includes("/plant_locations")
+        ? "locations"
+        : url.includes("/photos")
+          ? "photos"
+          : "plants";
+    const route = key === "spots" ? (routes.spots ?? jsonResponse([])) : routes[key];
     if (route instanceof Error) throw route;
     return route;
   });
@@ -173,6 +217,161 @@ describe("staging catalog", () => {
     expect(missing.records).toEqual(bundled);
   });
 
+  it("shows a cached catalog immediately and keeps the deadline on the network check, fetch, and parse", async () => {
+    const shown: string[] = [];
+    let releaseOnline: (online: boolean) => void = () => undefined;
+    const onlineGate = new Promise<boolean>((resolve) => {
+      releaseOnline = resolve;
+    });
+    const hanging = loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      resolveOnline: () => onlineGate,
+      fetcher: fetchRoutes({
+        plants: jsonResponse(remoteRows().plants),
+        photos: jsonResponse(remoteRows().photos),
+        locations: jsonResponse(remoteRows().locations),
+      }),
+      cache: memoryCache(currentCache(adaptReady("Cached Ocotillo"))),
+      bundled,
+      timeoutMs: 400,
+      onCache: (records) => {
+        shown.push(adaptCatalog(records)[0]?.commonName ?? "");
+      },
+    });
+    await vi.waitFor(() => {
+      expect(shown).toEqual(["Cached Ocotillo"]);
+    });
+    releaseOnline(false);
+    const offline = await hanging;
+    expect(offline.origin).toBe("cache");
+    expect(offline.savedNote).toBe(true);
+
+    let onlineAt = 0;
+    let cacheDoneAt = 0;
+    const started = Date.now();
+    const fresh = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      resolveOnline: async () => {
+        onlineAt = Date.now();
+        return true;
+      },
+      fetcher: fetchRoutes({
+        plants: jsonResponse(remoteRows("Fresh Ocotillo").plants),
+        photos: jsonResponse(remoteRows().photos),
+        locations: jsonResponse(remoteRows().locations),
+      }),
+      cache: {
+        async read() {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          cacheDoneAt = Date.now();
+          return JSON.stringify(adaptReady("Cached Ocotillo"));
+        },
+        async write() {},
+      },
+      bundled,
+      timeoutMs: 40,
+      onCache: () => undefined,
+    });
+    expect(fresh.origin).toBe("remote");
+    expect(adaptCatalog(fresh.records)[0]?.commonName).toBe("Fresh Ocotillo");
+    expect(onlineAt - started).toBeLessThan(40);
+    await vi.waitFor(() => {
+      expect(cacheDoneAt).toBeGreaterThan(onlineAt);
+    });
+
+    const source = readFileSync("src/services/remoteCatalog.ts", "utf8");
+    expect(source).toContain("network check, fetch, and parse");
+    expect(source).not.toContain("network check, cache, fetch");
+    const provider = readFileSync("src/state/CatalogProvider.tsx", "utf8");
+    expect(provider).toContain("onCache");
+  });
+
+  it("stops a stalled body read and a stalled network check within one attempt deadline", async () => {
+    const stalledBody = vi.fn(async () => {
+      return {
+        ok: true,
+        status: 200,
+        json: () => new Promise(() => undefined),
+      } as Response;
+    });
+    const started = Date.now();
+    const body = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: stalledBody,
+      cache: memoryCache(),
+      bundled,
+      timeoutMs: 40,
+      attempt: 1,
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(body.failure).toBe("network");
+    expect(body.savedNote).toBe(true);
+    expect(body.origin).toBe("bundle");
+    expect(planStagingRetry({ kind: "network", failures: 1, trigger: "failure" })).toEqual({
+      retry: true,
+      delayMs: 5_000,
+    });
+
+    const checkFetcher = vi.fn();
+    const stalledCheck = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      resolveOnline: () => new Promise(() => undefined),
+      fetcher: checkFetcher,
+      cache: memoryCache(),
+      bundled,
+      timeoutMs: 40,
+    });
+    expect(stalledCheck.failure).toBe("network");
+    expect(checkFetcher).not.toHaveBeenCalled();
+  });
+
+  it("aborts a hung table request and lets the 5 second retry run", async () => {
+    const fetcher = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+      return new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          resolve(jsonResponse([]));
+          return;
+        }
+        const fail = () => reject(Object.assign(new Error("The operation was aborted."), { name: "AbortError" }));
+        if (signal.aborted) fail();
+        else signal.addEventListener("abort", fail, { once: true });
+      });
+    });
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher,
+      cache: memoryCache(),
+      bundled,
+      timeoutMs: 20,
+      attempt: 1,
+    });
+    expect(result.failure).toBe("network");
+    expect(result.savedNote).toBe(true);
+    expect(result.origin).toBe("bundle");
+    expect(planStagingRetry({ kind: "network", failures: 1, trigger: "failure" })).toEqual({
+      retry: true,
+      delayMs: 5_000,
+    });
+    expect(planStagingRetry({ kind: result.failure ?? "validation", failures: 2, trigger: "failure" }).delayMs).toBe(15_000);
+    expect(planStagingRetry({ kind: "network", failures: 3, trigger: "failure" }).delayMs).toBe(45_000);
+  });
+
   it("keeps the P2-04 test that treats a missing spot status as pending", () => {
     const test = readFileSync("src/services/exportPlantPhotos.test.ts", "utf8");
     expect(test).toContain('it("P2-04 treats a missing spot status as pending, never approved"');
@@ -213,6 +412,234 @@ describe("staging catalog", () => {
     );
   });
 
+  it("selects only the documented public columns, and maps photo_id onto the photo", async () => {
+    const publicSchema = {
+      photos: ["id", "plant_id", "file", "caption", "sort_order"],
+      photo_spots: ["photo_id", "plant_id", "location_id"],
+    } as const;
+    expect([...PHOTO_COLUMNS]).toEqual([...publicSchema.photos]);
+    expect([...PHOTO_SPOT_COLUMNS]).toEqual(["photo_id", "location_id"]);
+    for (const column of PHOTO_SPOT_COLUMNS) {
+      expect(publicSchema.photo_spots).toContain(column);
+    }
+    const source = readFileSync("src/services/remoteCatalog.ts", "utf8");
+    expect(source).not.toMatch(/select=\*/);
+    expect(source).not.toContain('"*"' );
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const photoId = "11111111-1111-1111-1111-111111111111";
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: fetchRoutes(
+        {
+          plants: jsonResponse(remoteRows().plants),
+          photos: jsonResponse(remoteRows().photos),
+          locations: jsonResponse(remoteRows().locations),
+          spots: jsonResponse([{ photo_id: photoId, plant_id: "ocotillo", location_id: "ocotillo-1" }]),
+        },
+        seen,
+      ),
+      cache: memoryCache(),
+      bundled,
+    });
+    const selects = seen.map((request) => new URL(request.url).searchParams.get("select"));
+    expect(selects).toContain(publicSchema.photos.join(","));
+    expect(selects).toContain("photo_id,location_id");
+    expect(selects.every((select) => select && select !== "*" && !select.includes("*"))).toBe(true);
+    const columnsFor = {
+      plants: [...PLANT_COLUMNS],
+      photos: [...publicSchema.photos],
+      plant_locations: [...LOCATION_COLUMNS],
+      photo_spots: [...publicSchema.photo_spots],
+    } as const;
+    for (const request of seen) {
+      const url = new URL(request.url);
+      const table = url.pathname.split("/").pop() as keyof typeof columnsFor;
+      const columns = columnsFor[table];
+      expect(columns, table).toBeTruthy();
+      const select = url.searchParams.get("select")?.split(",") ?? [];
+      expect(select).toEqual(select.filter((column) => (columns as readonly string[]).includes(column)));
+      expect(select.join(",")).not.toBe("*");
+      const order = url.searchParams.get("order") ?? "";
+      const orderColumn = order.replace(/\.asc$/, "");
+      expect(order.endsWith(".asc")).toBe(true);
+      expect(columns as readonly string[]).toContain(orderColumn);
+      if (table === "photo_spots") expect(order).toBe("photo_id.asc");
+      if (table === "photos") expect(order).toBe("sort_order.asc");
+      for (const [key] of url.searchParams) {
+        if (key === "select" || key === "order") continue;
+        expect(columns as readonly string[]).toContain(key);
+      }
+    }
+    expect(result.origin).toBe("remote");
+    expect(adaptCatalog(result.records)[0]?.photos[0]).toMatchObject({
+      file: "ocotillo_1_habit.jpg",
+      locationId: "ocotillo-1",
+    });
+  });
+
+  it("uses the bundled catalog when a vc31 cache is older than the bundle", async () => {
+    const bundledPlants = Array.from({ length: 42 }, (_, index) => ({
+      id: `plant-${index}`,
+      common_name: `Plant ${index}`,
+      photos: [{ file: `plant-${index}.jpg`, caption: "A photo" }],
+      locations: [{ id: `plant-${index}-1`, lat: 31.89, lon: -110.94 }],
+    }));
+    const vc31 = Array.from({ length: 28 }, (_, index) => ({
+      id: `old-${index}`,
+      common_name: `Old ${index}`,
+      photos: [{ file: `old-${index}.jpg`, caption: "Cached" }],
+      locations: [{ id: `old-${index}-1`, lat: 31.89, lon: -110.94 }],
+    }));
+    const failed = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async () => {
+        throw new Error("network down");
+      },
+      cache: memoryCache(JSON.stringify(vc31)),
+      bundled: bundledPlants,
+    });
+    expect(failed.origin).toBe("bundle");
+    expect(failed.savedNote).toBe(true);
+    expect(failed.records).toHaveLength(42);
+    expect(adaptCatalog(failed.records)[0]?.id).toBe("plant-0");
+
+    const newer = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async () => {
+        throw new Error("network down");
+      },
+      cache: memoryCache(JSON.stringify({ format: 2, records: bundledPlants })),
+      bundled: vc31,
+    });
+    expect(newer.origin).toBe("cache");
+    expect(newer.records).toHaveLength(42);
+  });
+
+  it("ignores a vc31 cache that matches the bundle counts but has no spot links", async () => {
+    const bundledPlants = [
+      {
+        id: "red-yucca",
+        common_name: "Red Yucca",
+        photos: [
+          { file: "red-yucca_11_planting.jpg", caption: "A planting", location_id: "red-yucca-3" },
+          { file: "red-yucca_12_leaves.jpg", caption: "Leaves", location_id: "red-yucca-3" },
+        ],
+        locations: [
+          { id: "red-yucca-3", lat: 31.89, lon: -110.95, note: "Quail Creek survey" },
+          { id: "red-yucca-4", lat: 31.88, lon: -110.95 },
+        ],
+      },
+    ];
+    const vc31 = [
+      {
+        id: "red-yucca",
+        common_name: "Red Yucca",
+        photos: [
+          { file: "red-yucca_11_planting.jpg", caption: "A planting" },
+          { file: "red-yucca_12_leaves.jpg", caption: "Leaves" },
+        ],
+        locations: [
+          { id: "red-yucca-3", lat: 31.89, lon: -110.95, note: "Quail Creek survey" },
+          { id: "red-yucca-4", lat: 31.88, lon: -110.95 },
+        ],
+      },
+    ];
+    const cache = memoryCache(JSON.stringify(vc31));
+    const failed = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async () => {
+        throw new Error("network down");
+      },
+      cache,
+      bundled: bundledPlants,
+    });
+    expect(failed.origin).toBe("bundle");
+    expect(adaptCatalog(failed.records)[0]?.photos.map((photo) => photo.locationId)).toEqual([
+      "red-yucca-3",
+      "red-yucca-3",
+    ]);
+    expect(cache.writes).toEqual([]);
+
+    const refreshed = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: fetchRoutes({
+        plants: jsonResponse([{ id: "red-yucca", common_name: "Red Yucca" }]),
+        photos: jsonResponse([
+          {
+            id: "photo-11",
+            plant_id: "red-yucca",
+            file: "red-yucca_11_planting.jpg",
+            caption: "A planting",
+            sort_order: 1,
+          },
+          {
+            id: "photo-12",
+            plant_id: "red-yucca",
+            file: "red-yucca_12_leaves.jpg",
+            caption: "Leaves",
+            sort_order: 2,
+          },
+        ]),
+        locations: jsonResponse([
+          {
+            id: "red-yucca-3",
+            plant_id: "red-yucca",
+            lat: "31.89",
+            lon: "-110.95",
+            status: "approved",
+            public_note: "Quail Creek survey",
+          },
+          {
+            id: "red-yucca-4",
+            plant_id: "red-yucca",
+            lat: "31.88",
+            lon: "-110.95",
+            status: "approved",
+          },
+        ]),
+        spots: jsonResponse([
+          { photo_id: "photo-11", plant_id: "red-yucca", location_id: "red-yucca-3" },
+          { photo_id: "photo-12", plant_id: "red-yucca", location_id: "red-yucca-3" },
+        ]),
+      }),
+      cache,
+      bundled: bundledPlants,
+    });
+    expect(refreshed.origin).toBe("remote");
+    const stored = JSON.parse(cache.writes.at(-1) ?? "{}") as { format?: number; records?: unknown[] };
+    expect(stored.format).toBeGreaterThan(0);
+    expect(adaptCatalog(stored.records ?? [])[0]?.photos[0]?.locationId).toBe("red-yucca-3");
+
+    const after = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async () => {
+        throw new Error("network down");
+      },
+      cache,
+      bundled: bundledPlants,
+    });
+    expect(after.origin).toBe("cache");
+    expect(adaptCatalog(after.records)[0]?.photos[0]?.locationId).toBe("red-yucca-3");
+  });
+
   it("fetches a valid catalog and keeps the yard chip", async () => {
     const seen: { url: string; headers: Record<string, string> }[] = [];
     const cache = memoryCache();
@@ -224,6 +651,7 @@ describe("staging catalog", () => {
       },
       seen,
     );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await loadRemoteCatalog({
       remote: true,
       supabaseUrl: projectUrl,
@@ -234,13 +662,15 @@ describe("staging catalog", () => {
       bundled,
     });
 
+    expect(warn).toHaveBeenCalledWith("QC.Catalog attempt=1 origin=remote");
+    warn.mockRestore();
     expect(result.origin).toBe("remote");
     expect(result.savedNote).toBe(false);
     expect(cache.writes).toHaveLength(1);
     expect(cache.writes[0]).not.toContain("created_at");
     expect(cache.writes[0]).not.toContain("private_note");
     expect(cache.writes[0]).not.toContain("owner_ok_by");
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(4);
     for (const request of seen) {
       expect(request.headers).toEqual({
         apikey: publishableKey,
@@ -307,7 +737,7 @@ describe("staging catalog", () => {
   });
 
   it("uses the cache when the phone is offline and does not wipe it", async () => {
-    const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
+    const saved = currentCache(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
     const fetcher = vi.fn();
     const result = await loadRemoteCatalog({
@@ -353,6 +783,28 @@ describe("staging catalog", () => {
     expect(arrived.plants.find((plant) => plant.id === "ocotillo")?.commonName).toBe("Staging Ocotillo");
   });
 
+  it("does not put the word staging in any user-facing string", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await loadRemoteCatalog({
+        remote: true,
+        supabaseUrl: projectUrl,
+        anonKey: publishableKey,
+        online: false,
+        fetcher: vi.fn(),
+        cache: memoryCache(null),
+        bundled,
+      });
+      expect(warn).toHaveBeenCalled();
+      const line = String(warn.mock.calls[0]?.[0]);
+      expect(line.toLowerCase()).not.toContain("staging");
+      expect(line).toContain(SAVED_PLANTS_NOTE);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(userFacingStagingHits()).toEqual([]);
+  });
+
   it("logs a staging failure without keys or secret URLs", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const secret = ["sb", "_", "sec", "ret", "_do_not_log"].join("");
@@ -374,7 +826,7 @@ describe("staging catalog", () => {
       expect(result.origin).toBe("bundle");
       expect(warn).toHaveBeenCalledTimes(1);
       const line = String(warn.mock.calls[0]?.[0]);
-      expect(line).toContain("QC.StagingCatalog");
+      expect(line).toContain("QC.Catalog");
       expect(line).toContain("timeout=false");
       expect(line).toContain("Error:");
       expect(line).not.toContain(secret);
@@ -439,7 +891,7 @@ describe("staging catalog", () => {
   });
 
   it("keeps the cache when the fetch fails", async () => {
-    const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
+    const saved = currentCache(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
     const result = await loadRemoteCatalog({
       remote: true,
@@ -461,7 +913,7 @@ describe("staging catalog", () => {
   });
 
   it("keeps the cache when the payload is malformed", async () => {
-    const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
+    const saved = currentCache(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
     const result = await loadRemoteCatalog({
       remote: true,
@@ -482,7 +934,7 @@ describe("staging catalog", () => {
   });
 
   it("keeps the cache when a table comes back partial", async () => {
-    const saved = JSON.stringify(adaptReady("Cached Ocotillo"));
+    const saved = currentCache(adaptReady("Cached Ocotillo"));
     const cache = memoryCache(saved);
     const result = await loadRemoteCatalog({
       remote: true,
@@ -557,7 +1009,7 @@ describe("staging catalog", () => {
 
   it("logs a timeout separately from a fetch error", () => {
     const line = stagingFailureLine(true, new Error("Staging catalog was still loading."));
-    expect(line).toContain("QC.StagingCatalog");
+    expect(line).toContain("QC.Catalog");
     expect(line).toContain("timeout=true");
     expect(line).toContain("Error:");
     expect(line).toContain("Staging catalog was still loading.");
@@ -635,6 +1087,10 @@ describe("staging catalog", () => {
     expect(script.scripts["export-photos"]).toContain("scripts/export-photos.mjs");
   });
 });
+
+function currentCache(records: unknown[]) {
+  return JSON.stringify({ format: 2, records });
+}
 
 function adaptReady(name: string) {
   return [

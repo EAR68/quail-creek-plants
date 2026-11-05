@@ -31,7 +31,7 @@ Audience: older adults in Quail Creek (Green Valley, AZ). Use large type and pla
 | daily_facts | string[] | 2-3 quirky "Did you know?" facts for the random Fact of the Day card ("Another fact" button), each 140 characters or less, drawn only from sourced content already in the entry. In CSV: joined by ` \| ` |
 | description | string | 2-4 plain sentences |
 | locations | {id,lat,lon,accuracy,date,note,pathName,pathName_note,species_unconfirmed}[] | One per distinct plant; lat/lon decimal degrees (WGS84) from photo GPS, averaged over a burst. In CSV: `lat,lon (accuracy, date, note)` |
-| photos | {file,caption}[] | file = filename in photos/ (`<slug>_<n>_<shot>.jpg`); caption = short plain label. In CSV: `file (caption)` |
+| photos | {file,caption,location_id}[] | file = filename in photos/ (`<slug>_<n>_<shot>.jpg`); caption = short plain label. location_id is the spot id, or null when the photo is not tied to one spot. In CSV: `file (caption)` |
 | sources | {title,url}[] | References every fact came from |
 
 | category | string | One of: cactus/succulent, tree, shrub, wildflower/ornamental, grass |
@@ -64,7 +64,7 @@ Boolean on each location. True when the plant's `id_confidence` is not "high" (t
 | wildlife | uses_wildlife (and wildlife_value, short version) |
 | bloomSeason | bloom_season |
 | caution | caution |
-| photos[] {file, caption} | photos[] {file, caption} |
+| photos[] {file, caption, locationId} | photos[] {file, caption, location_id} |
 | locations[] {lat, lng, pathName, note} | locations[] {lat, lon, pathName, note} (lon becomes lng) |
 | lookCloser[] {months, prompt} | look_closer[] {months, prompt} |
 

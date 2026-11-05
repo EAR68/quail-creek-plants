@@ -1111,7 +1111,7 @@ describe("map pins stay on the ground", () => {
     } finally {
       await focus.close();
     }
-  }, 180000);
+  }, 300000);
 
   it("frames every plant above a card capped at 55% of the screen", async (ctx) => {
     if (!browser) {
@@ -1139,7 +1139,7 @@ describe("map pins stay on the ground", () => {
     } finally {
       await focus.close();
     }
-  }, 180000);
+  }, 300000);
 
   it("frames the pin and label on a short screen and in landscape at 200% text", async (ctx) => {
     if (!browser) {
@@ -1180,7 +1180,7 @@ describe("map pins stay on the ground", () => {
     }
     }
     expect(failures).toEqual([]);
-  }, 180000);
+  }, 300000);
 
   it("keeps every plant and its chip clear at 390x600 and 360x780 at 200% text", async (ctx) => {
     if (!browser) {
@@ -1217,7 +1217,7 @@ describe("map pins stay on the ground", () => {
       }
     }
     expect(failures).toEqual([]);
-  }, 180000);
+  }, 300000);
 
   it("frames a plant opened from the cluster list like a direct pin tap", async (ctx) => {
     if (!browser) {

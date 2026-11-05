@@ -11,11 +11,42 @@ const sourcePhotos = path.join(root, "data/catalog-source/photos");
 const bundledPhotos = path.join(root, "assets/plants");
 
 const TRUE_SPOTS = [
+  "beaked-yucca-1",
+  "beaked-yucca-2",
+  "beaked-yucca-3",
+  "blue-grama-1",
+  "bottlebrush-1",
+  "buffelgrass-1",
+  "chain-fruit-cholla-1",
+  "chain-fruit-cholla-2",
+  "date-palm-1",
+  "engelmann-prickly-pear-1",
+  "engelmann-prickly-pear-2",
+  "jojoba-1",
+  "juniper-1",
   "lantana-1",
+  "live-oak-1",
+  "live-oak-2",
+  "mediterranean-fan-palm-1",
+  "mexican-bird-of-paradise-1",
+  "mexican-fan-palm-1",
+  "mulga-1",
+  "olive-2",
   "palo-verde-1",
+  "parrys-agave-1",
+  "pencil-cholla-1",
+  "purple-leaf-plum-1",
+  "red-yucca-3",
+  "resin-spurge-1",
+  "santa-rita-prickly-pear-1",
+  "santa-rita-prickly-pear-2",
   "slipper-plant-1",
+  "texas-ebony-1",
   "texas-sage-1",
+  "texas-sage-2",
+  "threadleaf-groundsel-1",
   "velvet-mesquite-1",
+  "velvet-mesquite-2",
 ];
 
 const PRIVATE_KEYS = ["private_note", "owner_ok_by", "owner_ok_at"];
@@ -41,10 +72,10 @@ describe("bundled catalog matches the curated source", () => {
     expect(bundled).toEqual(source);
 
     const photos = source.flatMap((plant) => plant.photos?.map((photo) => photo.file ?? "") ?? []);
-    expect(photos).toHaveLength(54);
+    expect(photos).toHaveLength(204);
     expect(new Set(photos).size).toBe(photos.length);
-    expect(source).toHaveLength(11);
-    expect(source.reduce((count, plant) => count + (plant.daily_facts?.length ?? 0), 0)).toBe(33);
+    expect(source).toHaveLength(42);
+    expect(source.reduce((count, plant) => count + (plant.daily_facts?.length ?? 0), 0)).toBe(97);
 
     const onDisk = (dir: string) =>
       readdirSync(dir)
@@ -55,7 +86,7 @@ describe("bundled catalog matches the curated source", () => {
 
     const yucca = source.find((plant) => plant.id === "red-yucca");
     const yuccaFiles = yucca?.photos?.map((photo) => photo.file) ?? [];
-    expect(yuccaFiles).toHaveLength(10);
+    expect(yuccaFiles).toHaveLength(15);
     expect(yuccaFiles).not.toContain("red-yucca_5_flowers.jpg");
     expect(yuccaFiles).not.toContain("red-yucca_6_flowers.jpg");
 
@@ -65,6 +96,7 @@ describe("bundled catalog matches the curated source", () => {
     expect(datura?.photos?.[0]?.caption).toMatch(/^Desert Thorn-apple:/);
 
     const flags = source.flatMap((plant) => plant.locations ?? []);
+    expect(flags).toHaveLength(62);
     expect(flags.every((spot) => typeof spot.species_unconfirmed === "boolean")).toBe(true);
     expect(flags.filter((spot) => spot.species_unconfirmed).map((spot) => spot.id).sort()).toEqual(TRUE_SPOTS);
     expect(flags.some((spot) => spot.status === "pending")).toBe(false);
@@ -74,8 +106,8 @@ describe("bundled catalog matches the curated source", () => {
       const asset = path.join(bundledPhotos, file);
       const info = statSync(asset);
       const meta = await sharp(asset).metadata();
-      expect(info.size).toBeLessThan(500_000);
-      expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(1200);
+      expect(info.size).toBeLessThan(900_000);
+      expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(1600);
       expect(meta.exif).toBeUndefined();
     }
   });

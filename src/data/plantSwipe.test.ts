@@ -115,7 +115,9 @@ describe("plant to plant swipe", () => {
   it("wires the detail page without changing the photo viewer", () => {
     const detail = readFileSync("src/app/plant/[id].tsx", "utf8");
     const body = detail.slice(detail.indexOf("function PlantBody"));
-    expect(body.indexOf("<PhotoGallery")).toBeLessThan(body.indexOf("kind=\"title1\""));
+    expect(body.indexOf("<PlantPagePhotos")).toBeGreaterThanOrEqual(0);
+    expect(body.indexOf("<PlantPagePhotos")).toBeLessThan(body.indexOf("About"));
+    expect(body).toContain("<PhotoGallery");
     expect(body).not.toContain("Gesture");
     expect(detail).toContain("PlantSwipeFooter");
     expect(detail).toContain("router.setParams");

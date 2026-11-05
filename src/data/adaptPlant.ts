@@ -1,3 +1,4 @@
+import { isPublicSpotStatus } from "@/data/plantSpots";
 import { cleanList, cleanText, formatCatalogDate } from "@/data/text";
 import {
   LIFE_HABITS,
@@ -173,7 +174,14 @@ function adaptPhotos(value: unknown): PlantPhoto[] {
     const record = item as Record<string, unknown>;
     const file = cleanText(record.file);
     if (!file) continue;
-    photos.push({ file, caption: cleanText(record.caption) ?? "Photo" });
+    const locationId = cleanText(record.location_id);
+    const sortOrder = numberOrUndefined(record.sort_order);
+    photos.push({
+      file,
+      caption: cleanText(record.caption) ?? "Photo",
+      ...(locationId ? { locationId } : {}),
+      ...(sortOrder !== undefined ? { sortOrder } : {}),
+    });
   }
   return photos;
 }
@@ -188,11 +196,14 @@ function adaptLocations(value: unknown): PlantLocation[] {
     const longitude = numberOrUndefined(record.lon);
     if (latitude === undefined || longitude === undefined) continue;
     if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) continue;
+    if (!isPublicSpotStatus(record.status)) continue;
+    const id = cleanText(record.id);
     const note = cleanText(record.note);
     const recordedOn = formatCatalogDate(record.date);
     const pathName = cleanText(record.pathName);
     const pathNameNote = cleanText(record.pathName_note);
     locations.push({
+      ...(id ? { id } : {}),
       latitude,
       longitude,
       privateYard: record.private_yard === true,

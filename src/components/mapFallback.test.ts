@@ -1,12 +1,16 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
+  MAP_COULDNT_HEADING,
   OFFLINE_BODY,
   OFFLINE_HEADING,
   OFFLINE_SHOW_LIST,
   OFFLINE_TEXT_BREAK,
   OFFLINE_TRY_A11Y,
   OFFLINE_TRY_AGAIN,
+  mapFailureCopy,
   mapFallbackLayout,
   offlineLines,
 } from "@/components/mapFallback";
@@ -18,6 +22,31 @@ const VIEWPORTS = [
   { width: 390, height: 600 },
 ] as const;
 const SCALES = [1, 1.5, 2] as const;
+
+describe("map failure copy", () => {
+  it("says the map needs internet only for a real network failure", () => {
+    expect(mapFailureCopy({ reason: "offline", nativeOffline: true }).heading).toBe("The map needs internet");
+    expect(mapFailureCopy({ reason: "webview", code: -2, description: "net::ERR_NAME_NOT_RESOLVED" }).heading).toBe(
+      "The map needs internet",
+    );
+    expect(mapFailureCopy({ reason: "webview", code: -6 }).heading).toBe("The map needs internet");
+    expect(mapFailureCopy({ reason: "webview", code: -8 }).network).toBe(true);
+
+    const stalled = mapFailureCopy({ reason: "timeout", nativeOffline: false });
+    expect(stalled.heading).toBe(MAP_COULDNT_HEADING);
+    expect(stalled.heading).toBe("The map couldn't load. Tap Try again.");
+    expect(stalled.body).not.toContain("needs internet");
+    expect(mapFailureCopy({ reason: "webgl" }).network).toBe(false);
+    expect(mapFailureCopy({ reason: "webview", code: -1, description: "net::ERR_FAILED" }).network).toBe(false);
+
+    const card = readFileSync(new URL("./OfflineMapCard.tsx", import.meta.url), "utf8");
+    expect(card).toContain("OFFLINE_TRY_A11Y");
+    expect(card).toContain("{body}");
+    const canvas = readFileSync(new URL("./MapCanvas.tsx", import.meta.url), "utf8");
+    expect(canvas).toContain("console.warn(webViewErrorLine(");
+    expect(canvas).not.toMatch(/if\s*\(\s*__DEV__\s*\)[\s\S]{0,120}webViewErrorLine/);
+  });
+});
 
 describe("map fallback layout", () => {
   it("uses a heading, a body, and Show plant list above Try again", () => {

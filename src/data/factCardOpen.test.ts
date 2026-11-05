@@ -79,14 +79,19 @@ describe("fact card opens the plant it names", () => {
     expect(plantNamedOnCard({ plantId: "missing", commonName: "" }, saved)).toBeUndefined();
   });
 
-  it("keeps today's bundled fact on Lantana, with Ocotillo as the next fact", () => {
+  it("keeps today's bundled fact on Pink Muhly, with Purple-leaf Plum as the next fact", () => {
     const date = new Date("2026-10-25T19:00:00.000Z");
     const shown = factOfTheDay(bundled, date, 0);
     const rotated = factOfTheDay(bundled, date, nextFactOffset(0, dailyFactEntries(bundled).length));
-    expect(shown?.plantId).toBe("lantana");
-    expect(shown?.commonName).toBe("Lantana");
-    expect(shown?.text).toMatch(/little berries/);
-    expect(rotated?.plantId).toBe("ocotillo");
-    expect(rotated?.commonName).toBe("Ocotillo");
+    expect(shown?.plantId).toBe("pink-muhly");
+    expect(shown?.commonName).toBe("Pink Muhly");
+    expect(shown?.text).toBe(
+      "Pink muhly can handle both drought and flooding.",
+    );
+    expect(rotated?.plantId).toBe("purple-leaf-plum");
+    expect(rotated?.commonName).toBe("Purple-leaf Plum");
+    expect(rotated?.text).toBe(
+      "Purple-leaf plum leaves stay purple from spring until they drop in fall.",
+    );
   });
 });

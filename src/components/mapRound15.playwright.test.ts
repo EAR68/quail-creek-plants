@@ -132,11 +132,12 @@ describe("round 15 map blockers", () => {
             move();
           });
         await settle(() => map.jumpTo({ center: [-110.9432, 31.8937], zoom: 17.2 }));
-        const cluster = map
-          .queryRenderedFeatures({ layers: ["clusters"] })
-          .find((feature) => feature.properties?.point_count === 3);
+        const clusters = map.queryRenderedFeatures({ layers: ["clusters"] });
+        const counts = clusters.map((feature) => feature.properties?.point_count ?? 0);
+        // The old three-plant group is now Ocotillo, Red Bird, Fishhook Barrel, and Live Oak.
+        const cluster = clusters.find((feature) => (feature.properties?.point_count ?? 0) >= 2);
         const clusterCenter = cluster?.geometry?.coordinates;
-        if (!clusterCenter) return { error: "no 3-plant cluster" };
+        if (!clusterCenter) return { error: "no cluster", counts };
         await settle(() => map.jumpTo({ center: clusterCenter as [number, number], zoom: 18.6 }));
         const read = () => {
           const center = map.getCenter();

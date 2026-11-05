@@ -48,6 +48,7 @@ export function Screen({
   refreshing = false,
   onRefresh,
   scrollRef,
+  onScroll,
 }: {
   children: ReactNode;
   header?: ReactNode;
@@ -58,6 +59,7 @@ export function Screen({
   refreshing?: boolean;
   onRefresh?: () => void;
   scrollRef?: RefObject<ScrollView | null>;
+  onScroll?: (offsetY: number) => void;
 }) {
   const insets = useSafeAreaInsets();
   const topPad = (topInset ? topInsetPx(insets.top) : 0) + theme.space.md;
@@ -90,6 +92,8 @@ export function Screen({
             },
           ]}
           keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={16}
+          onScroll={onScroll ? (event) => onScroll(event.nativeEvent.contentOffset.y) : undefined}
           refreshControl={
             onRefresh ? (
               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.saguaro} colors={[theme.colors.saguaro]} />

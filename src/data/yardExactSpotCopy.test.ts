@@ -17,7 +17,7 @@ describe("private yard label", () => {
     expect(privateYardPinName("Ocotillo", true)).toBe(`Ocotillo\n${PRIVATE_YARD_LABEL}`);
 
     const bundled = adaptCatalog(catalog);
-    expect(bundled).toHaveLength(11);
+    expect(bundled).toHaveLength(42);
     expect(bundled.every((plant) => plant.locations.every((spot) => spot.privateYard === false))).toBe(true);
 
     const fixture = adaptCatalog([

@@ -1,6 +1,7 @@
-import { StyleSheet, View } from "react-native";
+import * as Application from "expo-application";
+import { Platform, StyleSheet, View } from "react-native";
 
-import { appVersionLabel, RELEASE_BUILD, RELEASE_VERSION } from "@/components/appVersion";
+import { appVersionLabel, installedAppVersion } from "@/components/appVersion";
 import { openLink } from "@/components/FormattedText";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText, BackBar } from "@/components/ui";
@@ -9,6 +10,11 @@ import { theme } from "@/theme/theme";
 const EMAIL = "quailcreekwonder@gmail.com";
 
 export default function AboutScreen() {
+  const installed = installedAppVersion(
+    Application.nativeApplicationVersion,
+    Application.nativeBuildVersion,
+    Platform.OS,
+  );
   return (
     <Screen header={<BackBar label="Back" />} landmark="About This App">
       <AppText kind="title1" accessibilityRole="header">
@@ -69,7 +75,7 @@ export default function AboutScreen() {
         Street map © OpenStreetMap contributors, via OpenFreeMap.
       </AppText>
       <AppText kind="caption" color={theme.colors.inkMuted}>
-        {appVersionLabel(RELEASE_VERSION, RELEASE_BUILD)}
+        {appVersionLabel(installed.version, installed.build)}
       </AppText>
     </Screen>
   );

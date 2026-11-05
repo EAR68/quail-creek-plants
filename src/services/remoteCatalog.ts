@@ -25,7 +25,9 @@ export function remoteSupabaseUrl(value: string | undefined | null): string | nu
 }
 export const PLANT_PHOTO_BUCKET = "plant-photos";
 export const SAVED_PLANTS_NOTE = "Showing plants stored on this phone";
-export const STAGING_CATALOG_LOG_TAG = "QC.StagingCatalog";
+export const CATALOG_LOG_TAG = "QC.Catalog";
+/** Each remote table request is abandoned after this long so the retry schedule can run. */
+export const REMOTE_REQUEST_TIMEOUT_MS = 8_000;
 export const CATALOG_CACHE_KEY = "quail-creek.staging-catalog.v1";
 
 export const PLANT_COLUMNS = [
@@ -62,6 +64,9 @@ export const PLANT_COLUMNS = [
 ] as const;
 
 export const PHOTO_COLUMNS = ["id", "plant_id", "file", "caption", "sort_order"] as const;
+export const PHOTO_SPOT_COLUMNS = ["photo_id", "location_id"] as const;
+/** Bump when a stored catalog would hide data the bundled copy now carries. */
+export const CATALOG_CACHE_FORMAT = 2;
 
 export const LOCATION_COLUMNS = [
   "id",
@@ -91,7 +96,7 @@ export type CatalogLoad = {
   failure: StagingErrorKind | null;
 };
 
-type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
+type Fetcher = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
 
 export type CatalogEnv = {
   /** This build intends to load the remote catalog. A bad URL still uses the bundled list. */
@@ -111,12 +116,13 @@ export function readCatalogEnv(env: Record<string, string | undefined>): Catalog
 
 export function remoteTableUrl(
   origin: string,
-  table: "plants" | "photos" | "plant_locations",
+  table: "plants" | "photos" | "plant_locations" | "photo_spots",
   columns: readonly string[],
 ): string {
   const url = new URL(`/rest/v1/${table}`, origin);
   url.searchParams.set("select", columns.join(","));
-  url.searchParams.set("order", table === "photos" ? "sort_order.asc" : "id.asc");
+  const orderColumn = table === "photos" ? "sort_order" : table === "photo_spots" ? "photo_id" : "id";
+  url.searchParams.set("order", `${orderColumn}.asc`);
   if (table === "plant_locations") url.searchParams.set("status", "eq.approved");
   return url.toString();
 }
@@ -162,7 +168,7 @@ export function withRemotePhotos(plants: readonly PlantView[], supabaseUrl: stri
 /** One logcat line. Keys and URLs are removed so a release build can print it. */
 export function stagingFailureLine(timeout: boolean, error: unknown, attempt = 1): string {
   const name = error instanceof Error && error.name ? error.name : "Error";
-  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "Staging catalog failed.";
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "The plant list failed.";
   const message = raw
     .replace(/https?:\/\/\S+/gi, "[url]")
     .replace(/\b(?:bearer\s+)\S+/gi, "Bearer [secret]")
@@ -170,7 +176,7 @@ export function stagingFailureLine(timeout: boolean, error: unknown, attempt = 1
     .replace(new RegExp(`\\b(?:${["s", "b", "_", "s", "e", "c", "r", "e", "t"].join("")}|sbp_|eyJ)[A-Za-z0-9._-]*`, "gi"), "[secret]")
     .replace(/\s+/g, " ")
     .trim();
-  return `${STAGING_CATALOG_LOG_TAG} attempt=${attempt} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
+  return `${CATALOG_LOG_TAG} attempt=${attempt} timeout=${timeout ? "true" : "false"} ${name}: ${message}`;
 }
 
 export function warnStagingFailure(timeout: boolean, error: unknown, attempt = 1): void {
@@ -186,6 +192,11 @@ export async function loadRemoteCatalog(options: {
   cache: CatalogCache;
   bundled: unknown[];
   attempt?: number;
+  timeoutMs?: number;
+  /** Included in the same deadline as the fetch. A hang here must not block first launch. */
+  resolveOnline?: () => Promise<boolean>;
+  /** Called as soon as a stored catalog is readable, before the network deadline ends. */
+  onCache?: (records: unknown[]) => void;
 }): Promise<CatalogLoad> {
   if (!options.remote) {
     return { records: options.bundled, origin: "bundle", savedNote: false, failure: null };
@@ -193,23 +204,43 @@ export async function loadRemoteCatalog(options: {
   if (!options.supabaseUrl) {
     return { records: options.bundled, origin: "bundle", savedNote: true, failure: "validation" };
   }
-  const saved = await options.cache.read();
+  const cacheRead = options.cache.read().then(
+    (text) => {
+      try {
+        const cached = recordsFromCache(text, []);
+        if (cached.origin === "cache") options.onCache?.(cached.records);
+      } catch {
+        // Showing the cache is optional. The text is still there if the network fails.
+      }
+      return text;
+    },
+    () => null,
+  );
   try {
-    if (!options.anonKey) throw new Error("Staging catalog is unavailable.");
-    if (!options.online) throw new Error("Staging catalog is offline.");
-    const headers = stagingAuthHeaders(options.anonKey);
-    const origin = options.supabaseUrl;
-    const [plants, photos, locations] = await Promise.all([
-      readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers),
-      readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers),
-      readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers),
-    ]);
-    const assembled = assembleStagingRows(plants, photos, locations);
-    if (!assembled) throw new Error("Staging catalog was incomplete.");
-    await options.cache.write(JSON.stringify(assembled));
+    const assembled = await withAttemptDeadline(options.timeoutMs ?? REMOTE_REQUEST_TIMEOUT_MS, async (signal) => {
+      const online = options.resolveOnline ? await options.resolveOnline() : options.online;
+      throwIfAborted(signal);
+      if (!online) throw new Error(SAVED_PLANTS_NOTE);
+      if (!options.anonKey) throw new Error("The plant list is unavailable.");
+      const headers = stagingAuthHeaders(options.anonKey);
+      const origin = options.supabaseUrl!;
+      const [plants, photos, locations, links] = await Promise.all([
+        readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers, signal),
+        readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers, signal),
+        readTable(options.fetcher, origin, "plant_locations", LOCATION_COLUMNS, headers, signal),
+        readTable(options.fetcher, origin, "photo_spots", PHOTO_SPOT_COLUMNS, headers, signal),
+      ]);
+      throwIfAborted(signal);
+      const rows = assembleStagingRows(plants, photos, locations, links);
+      if (!rows) throw new Error("The plant list was incomplete.");
+      return rows;
+    });
+    await options.cache.write(JSON.stringify({ format: CATALOG_CACHE_FORMAT, records: assembled }));
+    console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
     return { records: assembled, origin: "remote", savedNote: false, failure: null };
   } catch (error) {
     warnStagingFailure(false, error, options.attempt ?? 1);
+    const saved = await cacheRead;
     const fallback = recordsFromCache(saved, options.bundled);
     return {
       records: fallback.records,
@@ -220,14 +251,48 @@ export async function loadRemoteCatalog(options: {
   }
 }
 
+function throwIfAborted(signal: AbortSignal) {
+  if (signal.aborted) throw new Error("Remote catalog timed out.");
+}
+
+/** One deadline for the network check, fetch, and parse. The cached catalog is shown before this wait. */
+function withAttemptDeadline<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("Remote catalog timed out."));
+    }, timeoutMs);
+    run(controller.signal).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        if (controller.signal.aborted) reject(new Error("Remote catalog timed out."));
+        else reject(error);
+      },
+    );
+  });
+}
+
 async function readTable(
   fetcher: Fetcher,
   origin: string,
-  table: "plants" | "photos" | "plant_locations",
+  table: "plants" | "photos" | "plant_locations" | "photo_spots",
   columns: readonly string[],
   headers: Record<string, string>,
+  signal: AbortSignal,
 ): Promise<unknown[]> {
-  const response = await fetcher(remoteTableUrl(origin, table, columns), { headers });
+  let response: Response;
+  try {
+    response = await fetcher(remoteTableUrl(origin, table, columns), { headers, signal });
+  } catch (error) {
+    if (signal.aborted) throw new Error("Remote catalog timed out.");
+    throw error;
+  }
+  throwIfAborted(signal);
   if (!response.ok) {
     let detail = "";
     try {
@@ -236,14 +301,19 @@ async function readTable(
     } catch {
       detail = "";
     }
-    throw new Error(`Staging ${table} returned ${response.status}${detail ? `: ${detail}` : "."}`);
+    throw new Error(`The plant list returned ${response.status}${detail ? `: ${detail}` : "."}`);
   }
   const body: unknown = await response.json();
-  if (!Array.isArray(body)) throw new Error(`Staging ${table} was partial.`);
+  if (!Array.isArray(body)) throw new Error("The plant list was partial.");
   return body;
 }
 
-function assembleStagingRows(plants: unknown[], photos: unknown[], locations: unknown[]): unknown[] | null {
+function assembleStagingRows(
+  plants: unknown[],
+  photos: unknown[],
+  locations: unknown[],
+  links: unknown[],
+): unknown[] | null {
   const byId = new Map<string, Record<string, unknown>>();
   for (const row of plants) {
     if (!isRecord(row)) return null;
@@ -260,7 +330,14 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
   }
   if (byId.size === 0) return null;
 
-  const photoRows: { plantId: string; file: string; caption: string; sort: number }[] = [];
+  const linkByPhoto = new Map<string, string>();
+  for (const row of links) {
+    if (!isRecord(row)) return null;
+    const id = text(row.photo_id);
+    const locationId = text(row.location_id);
+    if (id && locationId) linkByPhoto.set(id, locationId);
+  }
+  const photoRows: { plantId: string; file: string; caption: string; sort: number; locationId: string }[] = [];
   for (const row of photos) {
     if (!isRecord(row)) return null;
     const plantId = text(row.plant_id);
@@ -271,15 +348,13 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
       file,
       caption: text(row.caption),
       sort: typeof row.sort_order === "number" ? row.sort_order : 0,
+      locationId: linkByPhoto.get(text(row.id)) ?? "",
     });
   }
   photoRows.sort((a, b) => a.sort - b.sort || a.file.localeCompare(b.file));
-  for (const photo of photoRows) {
-    const plant = byId.get(photo.plantId);
-    (plant?.photos as unknown[]).push({ file: photo.file, caption: photo.caption });
-  }
 
   let approved = 0;
+  const approvedIds = new Set<string>();
   for (const row of locations) {
     if (!isRecord(row)) return null;
     const plantId = text(row.plant_id);
@@ -298,6 +373,11 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
       lon,
       private_yard: row.private_yard === true,
     };
+    const spotId = text(row.id);
+    if (spotId) {
+      spot.id = spotId;
+      approvedIds.add(spotId);
+    }
     const accuracy = text(row.accuracy);
     const recordedOn = text(row.recorded_on);
     const note = text(row.public_note);
@@ -311,6 +391,13 @@ function assembleStagingRows(plants: unknown[], photos: unknown[], locations: un
     if (row.species_unconfirmed === true) spot.species_unconfirmed = true;
     (plant.locations as unknown[]).push(spot);
   }
+  for (const photo of photoRows) {
+    const plant = byId.get(photo.plantId);
+    const linked = photo.locationId && approvedIds.has(photo.locationId) ? photo.locationId : "";
+    const item: Record<string, unknown> = { file: photo.file, caption: photo.caption };
+    if (linked) item.location_id = linked;
+    (plant?.photos as unknown[]).push(item);
+  }
   if (approved === 0) return null;
   return [...byId.values()];
 }
@@ -319,12 +406,55 @@ function recordsFromCache(text: string | null, bundled: unknown[]): { records: u
   if (text) {
     try {
       const parsed: unknown = JSON.parse(text);
-      if (hasPins(parsed)) return { records: parsed, origin: "cache" };
+      const stored = storedCatalog(parsed);
+      if (
+        stored &&
+        stored.format >= CATALOG_CACHE_FORMAT &&
+        hasPins(stored.records) &&
+        cacheIsAtLeastAsNew(stored.records, bundled) &&
+        !(catalogHasSpotLinks(bundled) && !catalogHasSpotLinks(stored.records))
+      ) {
+        return { records: stored.records, origin: "cache" };
+      }
     } catch {
       // A broken cache is ignored. The next good fetch can replace it.
     }
   }
   return { records: bundled, origin: "bundle" };
+}
+
+function storedCatalog(parsed: unknown): { format: number; records: unknown[] } | null {
+  if (Array.isArray(parsed)) return { format: 0, records: parsed };
+  if (!isRecord(parsed) || !Array.isArray(parsed.records)) return null;
+  return { format: typeof parsed.format === "number" ? parsed.format : 0, records: parsed.records };
+}
+
+function catalogHasSpotLinks(records: unknown[]): boolean {
+  return records.some((plant) => {
+    if (!isRecord(plant) || !Array.isArray(plant.photos)) return false;
+    return plant.photos.some((photo) => isRecord(photo) && text(photo.location_id).length > 0);
+  });
+}
+
+/** A stored list is usable only when it is at least as new as the copy shipped in the app. */
+function cacheIsAtLeastAsNew(cached: unknown[], bundled: unknown[]): boolean {
+  if (bundled.length === 0) return true;
+  const cache = catalogFreshness(cached);
+  const bundle = catalogFreshness(bundled);
+  if (cache.stamp && bundle.stamp) return cache.stamp >= bundle.stamp;
+  return cache.plants >= bundle.plants && cache.photos >= bundle.photos;
+}
+
+function catalogFreshness(records: unknown[]): { plants: number; photos: number; stamp: string | null } {
+  let photos = 0;
+  let stamp: string | null = null;
+  for (const plant of records) {
+    if (!isRecord(plant)) continue;
+    if (Array.isArray(plant.photos)) photos += plant.photos.length;
+    const generated = text(plant.generated_at) || text(plant.generatedAt);
+    if (generated && (stamp == null || generated > stamp)) stamp = generated;
+  }
+  return { plants: records.length, photos, stamp };
 }
 
 function hasPins(value: unknown): value is unknown[] {

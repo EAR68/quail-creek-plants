@@ -103,10 +103,18 @@ export function PhotoGallery({
   photos,
   plantName,
   plantId,
+  startViewerAt,
+  viewerRequest = 0,
+  onViewerClose,
 }: {
   photos: PlantPhoto[];
   plantName: string;
   plantId: string;
+  /** When set, the full-size viewer opens on this photo. */
+  startViewerAt?: number | null;
+  /** Changes on every tap, so the same photo can open again. */
+  viewerRequest?: number;
+  onViewerClose?: () => void;
 }) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const frameNode = useRef<ComponentRef<typeof View>>(null);
@@ -233,6 +241,7 @@ export function PhotoGallery({
 
   function closeViewer() {
     setViewerOpen(false);
+    onViewerClose?.();
     scroller.current?.scrollTo({
       x: frameWidth.current * indexRef.current,
       animated: false,
@@ -243,6 +252,10 @@ export function PhotoGallery({
     viewerFailed.current = true;
     closeViewer();
   }
+
+  useEffect(() => {
+    if (typeof startViewerAt === "number") showViewer(startViewerAt);
+  }, [startViewerAt, viewerRequest, plantId]);
 
   function showViewer(itemIndex: number) {
     if (viewerFailed.current) {

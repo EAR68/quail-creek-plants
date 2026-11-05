@@ -67,7 +67,7 @@ const LOCATION_KEYS = new Set([
   "species-unconfirmed",
 ]);
 
-const PHOTO_KEYS = new Set(["file", "caption"]);
+const PHOTO_KEYS = new Set(["file", "caption", "location_id"]);
 
 export type PlantPlan = {
   id: string;
@@ -107,6 +107,7 @@ export type PhotoPlan = {
   file: string;
   caption: string;
   sortOrder: number;
+  locationId: string | null;
 };
 
 export type LocationPlan = {
@@ -311,6 +312,7 @@ export function planCatalogImport(catalog: unknown, options: ImportOptions): Imp
         file,
         caption: optionalText(item.caption, "Photo caption") ?? "",
         sortOrder: index,
+        locationId: optionalText(item.location_id, "Photo location_id"),
       });
     });
 
@@ -518,12 +520,13 @@ export async function importCatalog(
 
     for (const photo of plan.photos) {
       await client.query(
-        `insert into photos (plant_id, file, caption, sort_order)
-         values ($1, $2, $3, $4)
+        `insert into photos (plant_id, file, caption, sort_order, location_id)
+         values ($1, $2, $3, $4, $5)
          on conflict (plant_id, file) do update set
            caption = excluded.caption,
-           sort_order = excluded.sort_order`,
-        [photo.plantId, photo.file, photo.caption, photo.sortOrder],
+           sort_order = excluded.sort_order,
+           location_id = excluded.location_id`,
+        [photo.plantId, photo.file, photo.caption, photo.sortOrder, photo.locationId],
       );
     }
 

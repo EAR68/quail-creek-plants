@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { initialMapLoad, mapLogLine, reduceMapMessage, reduceMapTimeout } from "@/components/mapStatus";
+import { decideMapFailure, initialMapLoad, mapLogLine, reduceMapMessage, reduceMapTimeout, webViewErrorLine } from "@/components/mapStatus";
 
 describe("map load fallback", () => {
   it("shows the fallback when WebGL is unavailable", () => {
@@ -31,6 +31,41 @@ describe("map load fallback", () => {
     expect(mapLogLine({ type: "milestone", name: "sources-added" })).toBe("sources-added");
     expect(mapLogLine({ type: "log", message: "padding-applied top=1" })).toBe("padding-applied top=1");
     expect(mapLogLine({ type: "select" })).toBe("");
+  });
+
+  it("retries a webview error, a false offline signal, and the load timeout while the phone is online", () => {
+    const start = initialMapLoad();
+    const webview = { type: "error", reason: "webview", fatal: true } as const;
+    const navigatorOffline = { type: "error", reason: "offline", fatal: true } as const;
+    expect(decideMapFailure(start, { kind: "message", message: webview, nativeOnline: true, retriesUsed: 0 })).toEqual({
+      state: start,
+      retry: true,
+    });
+    expect(decideMapFailure(start, { kind: "message", message: navigatorOffline, nativeOnline: true, retriesUsed: 1 })).toEqual({
+      state: start,
+      retry: true,
+    });
+    expect(decideMapFailure(start, { kind: "timeout", nativeOnline: true, retriesUsed: 0 })).toEqual({
+      state: start,
+      retry: true,
+    });
+    expect(decideMapFailure(start, { kind: "timeout", nativeOnline: true, retriesUsed: 2 }).state).toEqual(
+      reduceMapTimeout(start),
+    );
+    expect(decideMapFailure(start, { kind: "message", message: webview, nativeOnline: false, retriesUsed: 0 }).state).toEqual(
+      reduceMapMessage(start, webview),
+    );
+    const loaded = reduceMapMessage(start, { type: "map-loaded" });
+    expect(decideMapFailure(loaded, { kind: "message", message: webview, nativeOnline: true, retriesUsed: 0 })).toEqual({
+      state: loaded,
+      retry: false,
+    });
+    expect(webViewErrorLine("error", { code: -2, description: "net::ERR_FAILED", url: "https://localhost/" })).toBe(
+      "QC.Map webview error code=-2 description=net::ERR_FAILED url=https://localhost/",
+    );
+    expect(webViewErrorLine("http", { code: 502, description: "Bad Gateway", url: "https://tiles.openfreemap.org/styles/liberty" })).toBe(
+      "QC.Map webview http code=502 description=Bad Gateway url=https://tiles.openfreemap.org/styles/liberty",
+    );
   });
 
   it("ignores icon and sprite logs", () => {

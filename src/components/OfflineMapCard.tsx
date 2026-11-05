@@ -75,6 +75,7 @@ export function useTryAgain(result: TryAgainResult, retry: () => void) {
 export function OfflineMapCard({
   scroll,
   heading = OFFLINE_HEADING,
+  body = OFFLINE_BODY,
   tryLabel,
   tryBusy = false,
   announcement,
@@ -83,6 +84,7 @@ export function OfflineMapCard({
 }: {
   scroll: boolean;
   heading?: string;
+  body?: string;
   tryLabel: string;
   tryBusy?: boolean;
   announcement: string;
@@ -119,7 +121,7 @@ export function OfflineMapCard({
           {heading}
         </AppText>
         <AppText kind="body" color={colors.ink} style={breakStyle} {...breakProps}>
-          {OFFLINE_BODY}
+          {body}
         </AppText>
       </ScrollView>
       <View style={styles.dock}>

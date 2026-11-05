@@ -55,6 +55,13 @@ vi.mock("expo-router", () => ({
   router: { back: vi.fn(), push: vi.fn() },
 }));
 
+const application = vi.hoisted(() => ({
+  nativeApplicationVersion: null as string | null,
+  nativeBuildVersion: null as string | null,
+}));
+
+vi.mock("expo-application", () => application);
+
 vi.mock("@/components/FormattedText", () => ({
   openLink: (...args: unknown[]) => openLink(...args),
 }));
@@ -103,6 +110,39 @@ describe("about feedback", () => {
     expect(hits).toEqual([]);
     act(() => {
       page.unmount();
+    });
+  });
+
+  it("shows the native version on iOS and Android, and the config value when native is null", () => {
+    const about = readFileSync("src/app/about.tsx", "utf8");
+    const versionModule = readFileSync("src/components/appVersion.ts", "utf8");
+    const source = `${about}\n${versionModule}`;
+    expect(source).toContain("nativeApplicationVersion");
+    expect(source).toContain("nativeBuildVersion");
+
+    const app = JSON.parse(readFileSync("app.json", "utf8")) as {
+      expo: { version: string; android: { versionCode: number } };
+    };
+    application.nativeApplicationVersion = "2.4.6";
+    application.nativeBuildVersion = "41";
+    let renderer: ReactTestRenderer | null = null;
+    act(() => {
+      renderer = create(createElement(AboutScreen));
+    });
+    expect(visibleText(renderer!)).toContain("Version 2.4.6 (41)");
+    expect(visibleText(renderer!)).not.toContain(`Version ${app.expo.version} (${app.expo.android.versionCode})`);
+    act(() => {
+      renderer!.unmount();
+    });
+
+    application.nativeApplicationVersion = null;
+    application.nativeBuildVersion = null;
+    act(() => {
+      renderer = create(createElement(AboutScreen));
+    });
+    expect(visibleText(renderer!)).toContain(`Version ${app.expo.version} (${app.expo.android.versionCode})`);
+    act(() => {
+      renderer!.unmount();
     });
   });
 });

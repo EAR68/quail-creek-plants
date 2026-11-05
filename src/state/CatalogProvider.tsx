@@ -3,7 +3,7 @@ import * as Network from "expo-network";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 
-import { networkBecameReachable, type NetworkSnapshot } from "@/components/mapRecovery";
+import { planConnectivityRetry, type NetworkSnapshot } from "@/components/mapRecovery";
 import { adaptCatalog } from "@/data/adaptPlant";
 import { bundledCatalogRecords } from "@/data/catalog";
 import {
@@ -93,12 +93,12 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   }, [beginRetry, clearRetryTimer]);
 
   const load = useCallback(async (attempt: number) => {
-    const online = await phoneIsOnline();
     const result = await loadRemoteCatalog({
       remote: true,
       supabaseUrl: env.supabaseUrl,
       anonKey: env.anonKey,
-      online,
+      online: true,
+      resolveOnline: () => phoneIsOnline(),
       fetcher: (url, init) => fetch(url, init),
       cache: {
         read: () => AsyncStorage.getItem(CATALOG_CACHE_KEY),
@@ -106,6 +106,15 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       },
       bundled: bundledCatalogRecords,
       attempt,
+      onCache: (records) => {
+        if (!stagingResultIsCurrent(session.current, attempt)) return;
+        if (session.current.outcome === "remote") return;
+        dispatchPublish({
+          type: "resolved",
+          plants: withRemotePhotos(adaptCatalog(records), env.supabaseUrl),
+          savedNote: true,
+        });
+      },
     });
     if (!stagingResultIsCurrent(session.current, attempt)) return;
     session.current = stagingSessionResolved(session.current, result.origin === "remote");
@@ -144,7 +153,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       if (!stagingResultIsCurrent(session.current, next.attempt)) return;
       if (session.current.outcome === "remote") return;
       session.current = stagingSessionTimedOut(session.current);
-      warnStagingFailure(true, new Error("Staging catalog was still loading."), next.attempt);
+      warnStagingFailure(true, new Error("The plant list was still loading."), next.attempt);
       dispatchPublish({ type: "timeout" });
     }, STAGING_CATALOG_WAIT_MS);
     void load(next.attempt).finally(() => clearTimeout(timer));
@@ -160,12 +169,30 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       if (next === "active") applyRetry({ type: "foreground" });
     });
     let previous: NetworkSnapshot | null = null;
-    const net = Network.addNetworkStateListener((state) => {
-      const became = networkBecameReachable(previous, state);
-      previous = state;
-      if (became) applyRetry({ type: "online" });
-    });
+    let lastAt: number | null = null;
+    let cancelled = false;
+    const onState = (state: NetworkSnapshot) => {
+      const waiting = retry.current.showingFallback && retry.current.kind === "network" && !retry.current.inFlight;
+      const plan = planConnectivityRetry({
+        previous,
+        next: state,
+        waiting,
+        now: Date.now(),
+        lastAt,
+      });
+      previous = plan.previous;
+      if (!plan.retry) return;
+      lastAt = plan.lastAt;
+      applyRetry({ type: "online" });
+    };
+    void Network.getNetworkStateAsync()
+      .then((state) => {
+        if (!cancelled) previous = state;
+      })
+      .catch(() => undefined);
+    const net = Network.addNetworkStateListener(onState);
     return () => {
+      cancelled = true;
       app.remove();
       net.remove();
     };

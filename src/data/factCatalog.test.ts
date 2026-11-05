@@ -26,25 +26,58 @@ describe("bundled facts and See this plant", () => {
     });
     expect(missing).toEqual([]);
     expect(plants.map((plant) => plant.id).sort()).toEqual([
+      "autumn-sage",
+      "baja-fairy-duster",
+      "beaked-yucca",
+      "blue-grama",
+      "bottlebrush",
+      "buffelgrass",
+      "chain-fruit-cholla",
       "creosote-bush",
+      "date-palm",
+      "desert-broom",
+      "elephant-bush",
+      "engelmann-prickly-pear",
+      "fishhook-barrel",
+      "jojoba",
+      "juniper",
       "lantana",
+      "live-oak",
+      "mediterranean-fan-palm",
+      "mexican-bird-of-paradise",
+      "mexican-fan-palm",
+      "mulga",
       "ocotillo",
+      "olive",
       "palo-verde",
+      "parrys-agave",
+      "pencil-cholla",
+      "pink-muhly",
+      "purple-leaf-plum",
       "red-bird-of-paradise",
       "red-yucca",
+      "resin-spurge",
+      "rosemary",
       "sacred-datura",
+      "saguaro",
+      "santa-rita-prickly-pear",
       "slipper-plant",
       "tecoma-orange-jubilee",
+      "texas-ebony",
+      "texas-olive",
       "texas-sage",
+      "threadleaf-groundsel",
       "velvet-mesquite",
     ]);
   });
 
   it("resolves every real fact to that plant and keeps its id in the route", () => {
     const today = factOfTheDay(plants, new Date("2026-10-25T19:00:00.000Z"));
-    expect(today?.plantId).toBe("lantana");
-    expect(today?.commonName).toBe("Lantana");
-    expect(today?.text).toMatch(/little berries/);
+    expect(today?.plantId).toBe("pink-muhly");
+    expect(today?.commonName).toBe("Pink Muhly");
+    expect(today?.text).toBe(
+      "Pink muhly can handle both drought and flooding.",
+    );
 
     for (const fact of facts) {
       const opened = plantNamedOnCard(fact, plants);

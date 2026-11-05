@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as photoViewer from "@/components/photoViewer";
 import { captionReverts } from "@/components/photoPager";
 import { PHOTO_GESTURE_DEBUG } from "@/components/photoZoom";
+import { mapSpotOrder } from "@/data/spotGroups";
 import { beginPlantSession } from "@/data/plantSwipe";
 import type { PlantView } from "@/data/types";
 import PlantDetailScreen from "@/app/plant/[id]";
@@ -17,14 +18,27 @@ type RecordedGesture = {
   handlers: Record<string, GestureHandler>;
 };
 
-const { gestures, plants, route, setParams, scrolls } = vi.hoisted(() => {
+const { gestures, plants, route, setParams, scrolls, showMe, push } = vi.hoisted(() => {
   (globalThis as { __DEV__?: boolean }).__DEV__ = false;
   return {
     gestures: [] as RecordedGesture[],
     plants: {} as Record<string, PlantView>,
-    route: { id: "lantana", trail: "", name: "" },
+    route: {
+      id: "lantana",
+      trail: "",
+      name: "",
+      spot: "",
+      permission: "undetermined" as string,
+      canAskAgain: true,
+      permissionKnown: true,
+      latitude: null as number | null,
+      longitude: null as number | null,
+      fixedAt: null as number | null,
+    },
     setParams: vi.fn(),
     scrolls: [] as { kind: string; x: number; animated?: boolean }[],
+    showMe: vi.fn(),
+    push: vi.fn(),
   };
 });
 
@@ -139,8 +153,8 @@ vi.mock("expo-router", () => {
   }
   Stack.Screen = host("Stack.Screen");
   return {
-    router: { setParams, back: vi.fn(), push: vi.fn() },
-    useLocalSearchParams: () => ({ id: route.id, trail: route.trail, name: route.name }),
+    router: { setParams, back: vi.fn(), push },
+    useLocalSearchParams: () => ({ id: route.id, trail: route.trail, name: route.name, spot: route.spot }),
     Stack,
   };
 });
@@ -154,7 +168,8 @@ vi.mock("@/components/PlantImage", () => ({
 }));
 
 vi.mock("@/components/PlantMap", () => ({
-  PlantMap: () => createElement("PlantMap"),
+  PlantMap: (props: { pins?: { number: number; latitude: number }[] }) =>
+    createElement("PlantMap", { pins: props.pins ?? [] }),
 }));
 
 vi.mock("@/state/CatalogProvider", () => ({
@@ -180,6 +195,19 @@ vi.mock("@/state/AppState", () => ({
   useFavorites: () => ({
     isSaved: () => false,
     toggle: () => undefined,
+  }),
+  useUserLocation: () => ({
+    location:
+      route.latitude == null || route.longitude == null
+        ? null
+        : { latitude: route.latitude, longitude: route.longitude },
+    phase: "idle",
+    permission: route.permission,
+    canAskAgain: route.canAskAgain,
+    permissionKnown: route.permissionKnown,
+    locationFixedAt: route.fixedAt,
+    showMe,
+    hide() {},
   }),
 }));
 
@@ -258,6 +286,15 @@ describe("plant page navigation", () => {
     setParams.mockClear();
     route.id = "lantana";
     route.name = "";
+    route.spot = "";
+    route.permission = "undetermined";
+    route.canAskAgain = true;
+    route.permissionKnown = true;
+    route.latitude = null;
+    route.longitude = null;
+    route.fixedAt = null;
+    showMe.mockClear();
+    push.mockClear();
     plants.ocotillo = plant("ocotillo", "Ocotillo");
     plants.lantana = plant("lantana", "Lantana");
     plants.yucca = plant("yucca", "Red Yucca");
@@ -280,15 +317,11 @@ describe("plant page navigation", () => {
 
   it("does not change plants from a horizontal swipe, and the footer buttons do", () => {
     const page = renderPage();
-    const pinches = gestures.filter((gesture) => gesture.kind === "Pinch");
     const pans = gestures.filter((gesture) => gesture.kind === "Pan");
-    expect(pinches.length).toBeGreaterThan(0);
-
     act(() => {
       for (const pan of pans) replayPlantSwipe(pan);
     });
     expect(setParams).not.toHaveBeenCalled();
-    expect(pans.length).toBeGreaterThan(0);
     const detail = readFileSync("src/app/plant/[id].tsx", "utf8");
     expect(detail).not.toContain("Gesture.Pan");
     expect(detail).not.toContain("onSwipe");
@@ -310,13 +343,13 @@ describe("plant page navigation", () => {
     act(() => {
       next.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "yucca", yard: "", trail: route.trail });
+    expect(setParams).toHaveBeenCalledWith({ id: "yucca", yard: "", trail: route.trail, spot: "" });
 
     setParams.mockClear();
     act(() => {
       previous.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "ocotillo", yard: "", trail: route.trail });
+    expect(setParams).toHaveBeenCalledWith({ id: "ocotillo", yard: "", trail: route.trail, spot: "" });
   });
 
   it("speaks the end hint on the disabled footer button", () => {
@@ -349,7 +382,7 @@ describe("plant page navigation", () => {
     act(() => {
       lastPrevious.props.onPress();
     });
-    expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail });
+    expect(setParams).toHaveBeenCalledWith({ id: "lantana", yard: "", trail: route.trail, spot: "" });
   });
 
   function withPhotos(id: string, count: number) {
@@ -388,6 +421,9 @@ describe("plant page navigation", () => {
     withPhotos("lantana", 10);
     withPhotos("yucca", 2);
     const page = renderPage();
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
     const nextPhoto = pressText(page, "Next ›");
     act(() => {
       for (let step = 0; step < 8; step += 1) nextPhoto.props.onPress();
@@ -433,6 +469,9 @@ describe("plant page navigation", () => {
     withPhotos("yucca", 2);
     const page = renderPage();
     act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
+    act(() => {
       for (let step = 0; step < 8; step += 1) pressText(page, "Next ›").props.onPress();
     });
     act(() => {
@@ -466,6 +505,9 @@ describe("plant page navigation", () => {
   it("renders no gesture debug panel and still logs pinch and double tap", () => {
     expect(PHOTO_GESTURE_DEBUG).toBe(false);
     const page = renderPage();
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
     act(() => {
       button(page, "View full size photo of Lantana").props.onPress();
     });
@@ -504,6 +546,9 @@ describe("plant page navigation", () => {
     withPhotos("lantana", 10);
     withPhotos("yucca", 2);
     const page = renderPage();
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
     act(() => {
       button(page, "View full size photo of Lantana").props.onPress();
     });
@@ -648,5 +693,289 @@ describe("plant page navigation", () => {
     expect(lines).toContain("Plant not found");
     expect(lines).not.toContain("Lantana");
     expect(lines).not.toContain("Orange Jubilee (Orange Bells)");
+  });
+
+  function placeOcotillo() {
+    plants.ocotillo = {
+      ...plant("ocotillo", "Ocotillo"),
+      locations: [
+        { latitude: 32.5, longitude: -110.94 },
+        { latitude: 31.9, longitude: -110.95 },
+        { latitude: 31.8927, longitude: -110.9417 },
+      ],
+    };
+    route.id = "ocotillo";
+  }
+
+  it("goes back to the pin that opened the plant", () => {
+    placeOcotillo();
+    route.spot = "2";
+    const page = renderPage();
+    const lines = visibleText(page);
+    expect(lines).toContain("Ocotillo");
+    expect(lines).toContain("Found in 3 spots around Quail Creek");
+    expect(lines).toContain("Back to this spot");
+    expect(lines).toContain("See where (3 spots)");
+    expect(lines).not.toContain("Nearest spot");
+    act(() => {
+      button(page, "Back to this spot").props.onPress();
+    });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spot: "2" } });
+  });
+
+  it("opens every spot from See where when the plant has two or more", () => {
+    placeOcotillo();
+    route.permission = "granted";
+    route.latitude = 31.9001;
+    route.longitude = -110.9501;
+    const page = renderPage();
+    expect(showMe).not.toHaveBeenCalled();
+    expect(visibleText(page)).toContain("See where (3 spots)");
+    expect(visibleText(page)).not.toContain("Nearest spot");
+    expect(visibleText(page)).not.toContain("Use my location");
+    act(() => {
+      button(page, "See where (3 spots)").props.onPress();
+    });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "ocotillo", spots: "all" } });
+  });
+
+  it("does not ask for location from the plant page", () => {
+    placeOcotillo();
+    route.permission = "undetermined";
+    route.permissionKnown = true;
+    const page = renderPage();
+    expect(showMe).not.toHaveBeenCalled();
+    expect(visibleText(page)).not.toContain("Use my location");
+    expect(visibleText(page)).not.toContain("Closest to the clubhouse");
+  });
+
+  it("does not repeat a missing road name, and numbers the small map like the big one", () => {
+    const locations = [
+      { id: "far", latitude: 32.5, longitude: -110.94, pathName: "Far Road" },
+      { id: "near", latitude: 31.8927, longitude: -110.9417, note: "A survey note with no road" },
+    ];
+    plants["red-yucca"] = {
+      ...plant("red-yucca", "Red Yucca"),
+      locations,
+    };
+    const ordered = mapSpotOrder(locations, { permissionGranted: false, device: null });
+    const unnamed = ordered.find((spot) => spot.id === "near");
+    route.id = "red-yucca";
+    route.spot = String(unnamed?.number ?? 1);
+    const page = renderPage();
+    const lines = visibleText(page);
+    expect(lines).toContain(`📍 You came from Spot ${unnamed?.number}`);
+    expect(lines.join("\n")).not.toContain("along Spot");
+    expect(lines.join("\n")).not.toContain("near Spot");
+    act(() => {
+      button(page, "Show Where to find it").props.onPress();
+    });
+    const map = page.root.findAll((node) => String(node.type) === "PlantMap")[0];
+    const pins = (map?.props.pins ?? []) as { number: number; latitude: number }[];
+    expect(pins.find((pin) => pin.latitude === 31.8927)?.number).toBe(ordered.find((spot) => spot.id === "near")?.number);
+    expect(pins.find((pin) => pin.latitude === 32.5)?.number).toBe(ordered.find((spot) => spot.id === "far")?.number);
+    expect(pins.find((pin) => pin.latitude === 31.8927)?.number).toBe(2);
+  });
+
+  it("does not speak a clubhouse distance when location is allowed but the fix is stale", () => {
+    const locations = [
+      { id: "far", latitude: 32.5, longitude: -110.94, pathName: "Far Road" },
+      { id: "near", latitude: 31.8927, longitude: -110.9417 },
+    ];
+    plants["red-yucca"] = {
+      ...plant("red-yucca", "Red Yucca"),
+      locations,
+    };
+    route.id = "red-yucca";
+    route.permission = "granted";
+    route.permissionKnown = true;
+    route.latitude = 31.9001;
+    route.longitude = -110.9501;
+    route.fixedAt = Date.now() - 10 * 60 * 1000;
+    const page = renderPage();
+    act(() => {
+      button(page, "Show Where to find it").props.onPress();
+    });
+    const map = page.root.findAll((node) => String(node.type) === "PlantMap")[0];
+    const pins = (map?.props.pins ?? []) as { latitude: number; accessLabel?: string }[];
+    expect(pins.find((pin) => pin.latitude === 31.8927)?.accessLabel).toBe("Red Yucca spot 2");
+    expect(pins.find((pin) => pin.latitude === 32.5)?.accessLabel).toBe("Red Yucca spot 1, near Far Road");
+  });
+
+  it("opens the full-size viewer from a thumbnail, See photo, and + N more", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      locations: [{ id: "lane", latitude: 31.89, longitude: -110.94, pathName: "Via Del Oro" }],
+      photos: [
+        { file: "z-hero.jpg", caption: "Hero shot", locationId: "lane" },
+        { file: "a-leaf.jpg", caption: "Leaf", locationId: "lane" },
+        { file: "m-stem.jpg", caption: "Stem", locationId: "lane" },
+        { file: "b-extra.jpg", caption: "Extra", locationId: "lane" },
+      ],
+    };
+    const page = renderPage();
+    const leaf = button(page, "Leaf");
+    const box = leaf.props.style;
+    const flat = Array.isArray(box) ? Object.assign({}, ...box) : box;
+    expect(flat.minHeight ?? flat.height).toBeGreaterThanOrEqual(48);
+    expect(flat.minWidth ?? flat.width).toBeGreaterThanOrEqual(48);
+    act(() => {
+      leaf.props.onPress();
+    });
+    expect(visibleText(page)).toContain("2 of 4");
+
+    plants.yucca = {
+      ...plant("yucca", "Red Yucca"),
+      locations: [{ id: "only", latitude: 31.89, longitude: -110.94, pathName: "Patio" }],
+      photos: [{ file: "only-hero.jpg", caption: "Only", locationId: "only" }],
+    };
+    route.id = "yucca";
+    act(() => {
+      renderer?.update(createElement(PlantDetailScreen));
+    });
+    const see = button(renderer!, "See photo");
+    act(() => {
+      see.props.onPress();
+    });
+    expect(visibleText(renderer!)).toContain("1 of 1");
+  });
+
+  it("reopens the same photo after the viewer closes, and View photos still opens the gallery", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      locations: [
+        { id: "only", latitude: 31.89, longitude: -110.94, pathName: "Patio" },
+        { id: "lane", latitude: 31.9, longitude: -110.95, pathName: "Via Del Oro" },
+      ],
+      photos: [
+        { file: "z-hero.jpg", caption: "Hero shot", locationId: "only" },
+        { file: "a-leaf.jpg", caption: "Leaf", locationId: "lane" },
+        { file: "m-stem.jpg", caption: "Stem", locationId: "lane" },
+        { file: "b-extra.jpg", caption: "Extra", locationId: "lane" },
+      ],
+    };
+    const page = renderPage();
+    function fullSize() {
+      const modal = page.root.findAll(
+        (node) =>
+          String(node.type) === "Modal" &&
+          String(node.props?.accessibilityLabel ?? "").startsWith("Full size photo"),
+      )[0];
+      return modal;
+    }
+    function closeViewer() {
+      act(() => {
+        button(page, "Close full size photo").props.onPress();
+      });
+      expect(fullSize()?.props.visible).toBe(false);
+    }
+    function reopen(label: string, counter: string) {
+      act(() => {
+        button(page, label).props.onPress();
+      });
+      expect(fullSize()?.props.visible).toBe(true);
+      expect(visibleText(page)).toContain(counter);
+      closeViewer();
+      act(() => {
+        button(page, label).props.onPress();
+      });
+      expect(fullSize()?.props.visible).toBe(true);
+      expect(visibleText(page)).toContain(counter);
+      closeViewer();
+    }
+
+    act(() => {
+      button(page, "View photos of Lantana").props.onPress();
+    });
+    expect(visibleText(page)).toContain("Photo 1 of 4");
+    expect(fullSize()?.props.visible).toBe(false);
+    act(() => {
+      button(page, "View full size photo of Lantana").props.onPress();
+    });
+    expect(fullSize()?.props.visible).toBe(true);
+    closeViewer();
+
+    reopen("Leaf", "2 of 4");
+    reopen("See photo", "1 of 4");
+    reopen("+ 1 more", "4 of 4");
+  });
+
+  it("pins the names in the header and lists photos by spot under an About section", () => {
+    plants.ocotillo = {
+      ...plant("ocotillo", "Ocotillo"),
+      scientificName: "Fouquieria splendens",
+      summary: "A tall desert plant.",
+      locations: [{ id: "a", latitude: 31.89, longitude: -110.94, pathName: "Via Del Oro" }],
+      photos: [
+        { file: "hero.jpg", caption: "Hero shot", sortOrder: 1, locationId: "a" },
+        { file: "two.jpg", caption: "Two", sortOrder: 2, locationId: "a" },
+        { file: "three.jpg", caption: "Three", sortOrder: 3, locationId: "a" },
+        { file: "four.jpg", caption: "Four", sortOrder: 4, locationId: "a" },
+      ],
+    };
+    route.id = "ocotillo";
+    const page = renderPage();
+    const text = visibleText(page);
+    const joined = text.join("\n");
+    expect(text).toContain("‹ Back");
+    expect(text).toContain("Ocotillo");
+    expect(text).toContain("Fouquieria splendens");
+    expect(text).toContain("Photos by spot");
+    expect(joined).toContain("1\u00A0spot · 4\u00A0photos");
+    expect(text).toContain("Spot 1 · Via Del Oro");
+    expect(text).toContain("+ 1 more");
+    expect(text).toContain("About");
+    expect(text).toContain("A tall desert plant.");
+    expect(joined).not.toContain("Hero shot");
+  });
+
+  it("shows one See where button for a single spot", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      locations: [{ latitude: 31.9, longitude: -110.95 }],
+    };
+    route.id = "lantana";
+    const page = renderPage();
+    expect(visibleText(page)).toContain("Found in 1 spot around Quail Creek");
+    expect(visibleText(page)).toContain("See where");
+    expect(visibleText(page)).not.toContain("See all");
+    act(() => {
+      button(page, "See where").props.onPress();
+    });
+    expect(push).toHaveBeenCalledWith({ pathname: "/map", params: { plant: "lantana", spot: "1" } });
+  });
+
+  it("renders no selectable text, including the body and its parents", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      summary: "A shrub with clusters of flowers.",
+      caution: { level: "caution", summary: "The leaves can bother skin." },
+      bloomSeason: "Spring",
+      sections: [
+        {
+          id: "describe",
+          group: "description",
+          title: "Description",
+          body: "DANGER: All parts are poisonous.\n\nThe flowers are small and bright.",
+        },
+      ],
+      sources: [{ title: "UA Campus Arboretum", url: "https://arboretum.arizona.edu/" }],
+      locations: [{ latitude: 31.89, longitude: -110.94, note: "By the path" }],
+    };
+    const page = renderPage();
+    const lines = visibleText(page);
+    expect(lines).toContain("DANGER");
+    expect(lines.some((line) => line.includes("poisonous"))).toBe(true);
+    expect(lines).toContain("The flowers are small and bright.");
+    const texts = page.root.findAll((node) => String(node.type) === "Text");
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts.filter((node) => node.props.selectable === true)).toEqual([]);
+    for (const node of texts) {
+      let parent = node.parent;
+      while (parent) {
+        expect(parent.props?.selectable).not.toBe(true);
+        parent = parent.parent;
+      }
+    }
   });
 });

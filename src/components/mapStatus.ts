@@ -1,4 +1,6 @@
 export const MAP_LOAD_TIMEOUT_MS = 8000;
+/** While the phone is online, a blank map is reloaded this many times before the offline card. */
+export const MAP_ONLINE_RETRIES = 2;
 
 export type MapLoadState = {
   loaded: boolean;
@@ -11,6 +13,8 @@ export type MapBridgeMessage = {
   reason?: string;
   fatal?: boolean;
   message?: string;
+  description?: string;
+  code?: number;
   name?: string;
   level?: string;
 };
@@ -26,6 +30,38 @@ export function reduceMapMessage(state: MapLoadState, message: MapBridgeMessage)
   const fatal = message.type === "error" && (message.fatal === true || message.reason === "library" || message.reason === "webgl");
   if (!fatal) return state;
   return { loaded: false, failed: true, reason: message.reason || "error" };
+}
+
+/**
+ * A fatal message or the load timeout would replace the map.
+ * While the native network still says online, keep the current map and retry instead.
+ */
+export function decideMapFailure(
+  state: MapLoadState,
+  input: {
+    kind: "message" | "timeout";
+    message?: MapBridgeMessage;
+    nativeOnline: boolean;
+    retriesUsed: number;
+  },
+): { state: MapLoadState; retry: boolean } {
+  if (input.kind === "timeout") {
+    if (state.loaded || state.failed) return { state, retry: false };
+    if (input.nativeOnline && input.retriesUsed < MAP_ONLINE_RETRIES) return { state, retry: true };
+    return { state: reduceMapTimeout(state), retry: false };
+  }
+  const next = reduceMapMessage(state, input.message ?? {});
+  if (next.failed && !state.failed && input.nativeOnline && input.retriesUsed < MAP_ONLINE_RETRIES) {
+    return { state, retry: true };
+  }
+  return { state: next, retry: false };
+}
+
+export function webViewErrorLine(
+  kind: "error" | "http",
+  input: { code?: number; description?: string; url?: string },
+): string {
+  return `QC.Map webview ${kind} code=${input.code ?? ""} description=${input.description ?? ""} url=${input.url ?? ""}`;
 }
 
 export function reduceMapTimeout(state: MapLoadState): MapLoadState {

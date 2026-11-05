@@ -50,10 +50,10 @@ describe("filters and nearby", () => {
     expect(shrubs.length).toBeGreaterThan(0);
     expect(shrubs.every((item) => item.category === "Shrub")).toBe(true);
 
-    const none = applyFilters(plants, { ...emptyFilters(), categories: ["Grass"] });
-    expect(none).toEqual([]);
+    const grasses = applyFilters(plants, { ...emptyFilters(), categories: ["Grass"] });
+    expect(grasses.map((item) => item.id)).toEqual(["blue-grama", "buffelgrass", "pink-muhly"]);
     expect(categoryOptions(plants)).toContain("Tree");
-    expect(categoryOptions(plants)).not.toContain("Grass");
+    expect(categoryOptions(plants)).toContain("Grass");
     expect(categoryOptions([plant({ id: "only", commonName: "Only", category: "Shrub", edible: true })])).toEqual([
       "Shrub",
     ]);
@@ -79,7 +79,21 @@ describe("filters and nearby", () => {
     expect(allOn.map((plant) => plant.id).sort()).toEqual(plants.map((plant) => plant.id).sort());
 
     const everyTrait = applyFilters(plants, { ...emptyFilters(), traits: traitOptions(plants) });
-    expect(everyTrait.map((plant) => plant.id)).toEqual(["velvet-mesquite"]);
+    expect(everyTrait.every((plant) => plant.edible && plant.attractsWildlife)).toBe(true);
+    expect(everyTrait.map((plant) => plant.id)).toEqual([
+      "autumn-sage",
+      "elephant-bush",
+      "engelmann-prickly-pear",
+      "jojoba",
+      "live-oak",
+      "mexican-fan-palm",
+      "olive",
+      "purple-leaf-plum",
+      "saguaro",
+      "santa-rita-prickly-pear",
+      "texas-olive",
+      "velvet-mesquite",
+    ]);
   });
 
   it("does not change chip width when a filter turns on", () => {
