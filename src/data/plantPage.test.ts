@@ -4,6 +4,7 @@ import { bundledCatalog } from "@/services/catalogSource";
 import { mapSpotOrder } from "@/data/spotGroups";
 import {
   bestPlantPhoto,
+  orderedPlantPhotos,
   NAME_FONT_SCALE_CAP,
   photosBySpotLine,
   plantHeaderChrome,
@@ -56,6 +57,10 @@ describe("plant page layout", () => {
       { file: "d.jpg", sortOrder: 4 },
     ];
     expect(bestPlantPhoto(photos)?.file).toBe("hero.jpg");
+    expect(orderedPlantPhotos([
+      { file: "z.jpg" },
+      { file: "a.jpg" },
+    ]).map((photo) => photo.file)).toEqual(["z.jpg", "a.jpg"]);
     expect(spotPinDiameter(1)).toBe(SPOT_PIN_MIN_DP);
     expect(spotPinDiameter(2)).toBe(64);
     expect(spotPinDiameter(0.5)).toBe(SPOT_PIN_MIN_DP);
@@ -84,6 +89,25 @@ describe("plant page layout", () => {
       more: 1,
       moreLabel: "+ 1 more",
     });
+  });
+
+  it("keeps the bundled hero and photo order the same as the live list", () => {
+    const plants = bundledCatalog.listPlants();
+    const bottlebrush = plants.find((plant) => plant.id === "bottlebrush");
+    const datura = plants.find((plant) => plant.id === "sacred-datura");
+    expect(bestPlantPhoto(bottlebrush?.photos ?? [])?.file).toBe("bottlebrush_3_whole-plant.jpg");
+    expect(bestPlantPhoto(datura?.photos ?? [])?.file).toBe("sacred-datura_2_flower.jpg");
+    for (const plant of plants) {
+      const listed = plant.photos.map((photo) => photo.file);
+      const bundled = orderedPlantPhotos(plant.photos).map((photo) => photo.file);
+      const live = plant.photos
+        .map((photo, index) => ({ file: photo.file, sort: photo.sortOrder ?? index }))
+        .sort((a, b) => a.sort - b.sort || a.file.localeCompare(b.file))
+        .map((photo) => photo.file);
+      expect(bundled, plant.id).toEqual(live);
+      expect(bestPlantPhoto(plant.photos)?.file, plant.id).toBe(live[0]);
+      expect(bundled, plant.id).toEqual(listed);
+    }
   });
 
   it("reaches every photo named on the count line, for every bundled plant", () => {

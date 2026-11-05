@@ -103,10 +103,13 @@ export function PhotoGallery({
   photos,
   plantName,
   plantId,
+  startViewerAt,
 }: {
   photos: PlantPhoto[];
   plantName: string;
   plantId: string;
+  /** When set, the full-size viewer opens on this photo. */
+  startViewerAt?: number | null;
 }) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const frameNode = useRef<ComponentRef<typeof View>>(null);
@@ -243,6 +246,10 @@ export function PhotoGallery({
     viewerFailed.current = true;
     closeViewer();
   }
+
+  useEffect(() => {
+    if (typeof startViewerAt === "number") showViewer(startViewerAt);
+  }, [startViewerAt, plantId]);
 
   function showViewer(itemIndex: number) {
     if (viewerFailed.current) {

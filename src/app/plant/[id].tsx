@@ -256,6 +256,7 @@ function PlantBody({
   const category = plant.category;
   const spots = visibleSpots(plant.locations);
   const [photosOpen, setPhotosOpen] = useState(false);
+  const [viewerAt, setViewerAt] = useState<number | null>(null);
   const pins: MapPinInput[] = orderedSpots.map((spot) => {
     const source = spots.find(
       (item) => Math.abs(item.latitude - spot.latitude) < 1e-6 && Math.abs(item.longitude - spot.longitude) < 1e-6,
@@ -281,12 +282,23 @@ function PlantBody({
   }));
   return (
     <View style={styles.column}>
-      <PlantPagePhotos photos={photoInput} spots={orderedSpots} />
+      <PlantPagePhotos
+        photos={photoInput}
+        spots={orderedSpots}
+        onOpenPhoto={(file) => {
+          const index = plant.photos.findIndex((photo) => photo.file === file);
+          setViewerAt(index < 0 ? 0 : index);
+          setPhotosOpen(true);
+        }}
+      />
       {plant.photos.length > 0 ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`View photos of ${plant.commonName}`}
-          onPress={() => setPhotosOpen(true)}
+          onPress={() => {
+            setViewerAt(null);
+            setPhotosOpen(true);
+          }}
           style={styles.source}
         >
           <AppText kind="button" color={theme.colors.saguaro} style={styles.sourceText}>
@@ -294,7 +306,14 @@ function PlantBody({
           </AppText>
         </Pressable>
       ) : null}
-      {photosOpen ? <PhotoGallery photos={plant.photos} plantName={plant.commonName} plantId={plant.id} /> : null}
+      {photosOpen ? (
+        <PhotoGallery
+          photos={plant.photos}
+          plantName={plant.commonName}
+          plantId={plant.id}
+          startViewerAt={viewerAt}
+        />
+      ) : null}
       {found ? <AppText>{found}</AppText> : null}
       {openedSpot ? <AppText>{`📍 ${cameFromLabel(openedSpot)}`}</AppText> : null}
       {spotBar}

@@ -1,10 +1,9 @@
-import { useState } from "react";
 import { Pressable, StyleSheet, View, type TextStyle } from "react-native";
 
 import { PlantImage } from "@/components/PlantImage";
 import { AppText } from "@/components/ui";
 import { readFontScale } from "@/components/fontScale";
-import { bestPlantPhoto, plantSpotPhotoGroups, spotPinDiameter } from "@/data/plantPage";
+import { bestPlantPhoto, moreTileSize, plantSpotPhotoGroups, spotPinDiameter } from "@/data/plantPage";
 import type { OrderedSpot, SpotPhoto } from "@/data/spotGroups";
 import { theme } from "@/theme/theme";
 
@@ -13,14 +12,17 @@ const noHyphen = { hyphens: "none" } as unknown as TextStyle;
 export function PlantPagePhotos({
   photos,
   spots,
+  onOpenPhoto,
 }: {
   photos: readonly SpotPhoto[];
   spots: readonly OrderedSpot[];
+  onOpenPhoto?: (file: string) => void;
 }) {
   const model = plantSpotPhotoGroups(spots, photos);
   const pageHero = bestPlantPhoto(photos);
-  const pin = spotPinDiameter(readFontScale());
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const fontScale = readFontScale();
+  const pin = spotPinDiameter(fontScale);
+  const tile = moreTileSize(fontScale, theme.lineHeight.bodyLarge);
   return (
     <View style={styles.block}>
       {pageHero ? (
@@ -34,17 +36,20 @@ export function PlantPagePhotos({
         {model.line.text}
       </AppText>
       {model.groups.map((group) => {
-        const shown = open[group.id] ? group.photos : group.thumbs;
+        const shown = group.thumbs;
         return (
           <View key={group.id} style={styles.group}>
             <View style={styles.heading}>
               {group.number != null ? (
                 <View
-                  accessibilityLabel={`Spot ${group.number}`}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  accessible={false}
                   style={[styles.pin, { width: pin, height: pin, borderRadius: pin / 2 }]}
                 >
                   <AppText
                     allowFontScaling={false}
+                    accessible={false}
                     color={theme.colors.onColor}
                     style={[styles.pinText, { fontSize: Math.max(14, Math.round(pin * 0.4)) }]}
                   >
@@ -58,12 +63,23 @@ export function PlantPagePhotos({
             </View>
             <View style={styles.tiles}>
               {shown.map((photo) => (
-                <View key={photo.file} style={styles.thumb}>
+                <Pressable
+                  key={photo.file}
+                  accessibilityRole="button"
+                  accessibilityLabel={photo.caption || "Photo"}
+                  onPress={() => onOpenPhoto?.(photo.file)}
+                  style={styles.thumb}
+                >
                   <PlantImage file={photo.file} remoteUri={photo.remoteUri} label={photo.caption} height={96} width={96} />
-                </View>
+                </Pressable>
               ))}
               {group.seePhoto ? (
-                <View accessibilityRole="image" accessibilityLabel="See photo" style={styles.thumb}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="See photo"
+                  onPress={() => onOpenPhoto?.(group.seePhoto?.file ?? "")}
+                  style={styles.thumb}
+                >
                   <PlantImage
                     file={group.seePhoto.file}
                     remoteUri={group.seePhoto.remoteUri}
@@ -71,14 +87,14 @@ export function PlantPagePhotos({
                     height={96}
                     width={96}
                   />
-                </View>
+                </Pressable>
               ) : null}
-              {!open[group.id] && group.moreLabel ? (
+              {group.moreLabel ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={group.moreLabel}
-                  onPress={() => setOpen((current) => ({ ...current, [group.id]: true }))}
-                  style={styles.more}
+                  onPress={() => onOpenPhoto?.(group.photos[group.thumbs.length]?.file ?? group.photos[0]?.file ?? "")}
+                  style={[styles.more, tile]}
                 >
                   <AppText kind="button" color={theme.colors.saguaro} style={noHyphen}>
                     {group.moreLabel}
@@ -133,13 +149,12 @@ const styles = StyleSheet.create({
   thumb: {
     width: 96,
     height: 96,
+    minWidth: theme.size.minTap,
+    minHeight: theme.size.minTap,
     overflow: "hidden",
     borderRadius: theme.radius.md,
   },
   more: {
-    width: 96,
-    minHeight: theme.size.minTap,
-    height: 96,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.sandDeep,
     alignItems: "center",

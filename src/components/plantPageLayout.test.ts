@@ -86,7 +86,7 @@ describe("plant page layout at a large font", () => {
 
   it("keeps the numbered pin at least 32dp and grows it with the font scale", () => {
     const small = renderPhotos(0.5);
-    const pinAtHalf = small.root.findAll((node) => node.props?.accessibilityLabel === "Spot 1")[0];
+    const pinAtHalf = small.root.findAll((node) => flatten(node.props?.style).backgroundColor === theme.colors.terracotta)[0];
     const halfBox = flatten(pinAtHalf?.props.style);
     const halfNumber = flatten(pinAtHalf?.findAll((node) => String(node.type) === "Text")[0]?.props.style).fontSize;
     expect(halfBox.width).toBe(spotPinDiameter(0.5));
@@ -97,7 +97,7 @@ describe("plant page layout at a large font", () => {
     expect(flatten(pinAtHalf?.parent?.props.style).minHeight).toBeUndefined();
 
     const large = renderPhotos(2);
-    const pin = large.root.findAll((node) => node.props?.accessibilityLabel === "Spot 1")[0];
+    const pin = large.root.findAll((node) => flatten(node.props?.style).backgroundColor === theme.colors.terracotta)[0];
     const box = flatten(pin?.props.style);
     expect(box.width).toBe(64);
     expect(box.height).toBe(64);
@@ -152,5 +152,46 @@ describe("plant page layout at a large font", () => {
     expect(flatten(scientific?.props.style).fontSize).toBeCloseTo(scaledNameSize(theme.fontSize.caption, 0.92, 2));
     const back = renderer!.root.findAll((node) => node.props?.accessibilityLabel === "Back")[0];
     expect(flatten(back?.props.style).backgroundColor).toBe("#EADBC2");
+  });
+
+  it("grows the more tile at font scale 2 and keeps the pin out of accessibility", () => {
+    font.scale = 2;
+    (globalThis as { window?: { __QA_FS?: number } }).window = { __QA_FS: 2 };
+    const opened: string[] = [];
+    act(() => {
+      renderer = create(
+        createElement(PlantPagePhotos, {
+          spots,
+          photos: [
+            ...photos,
+            { file: "a2.jpg", caption: "Second leaf", sortOrder: 4, locationId: "a" },
+            { file: "a3.jpg", caption: "Third leaf", sortOrder: 5, locationId: "a" },
+          ],
+          onOpenPhoto: (file: string) => opened.push(file),
+        }),
+      );
+    });
+    const more = renderer!.root.findAll(
+      (node) => String(node.type) === "Pressable" && node.props?.accessibilityLabel === "+ 1 more",
+    )[0];
+    const box = flatten(more?.props.style);
+    expect(box.height).toBeUndefined();
+    expect(box.width).toBeUndefined();
+    expect(box.minHeight).toBeGreaterThan(96);
+    expect(box.minWidth).toBeGreaterThan(96);
+    expect(box.minHeight).toBeGreaterThanOrEqual(48);
+    expect(more?.props.accessibilityRole).toBe("button");
+    act(() => {
+      more?.props.onPress();
+    });
+    expect(opened).toEqual(["a3.jpg"]);
+    const pin = renderer!.root.findAll((node) => flatten(node.props?.style).backgroundColor === theme.colors.terracotta)[0];
+    expect(pin?.props.accessibilityElementsHidden).toBe(true);
+    expect(pin?.props.importantForAccessibility).toBe("no-hide-descendants");
+    expect(pin?.props.accessibilityLabel).toBeUndefined();
+    const heading = renderer!.root.findAll(
+      (node) => String(node.type) === "Text" && node.props?.children === "Spot 1 · East Quail Crossing Boulevard",
+    );
+    expect(heading).toHaveLength(1);
   });
 });

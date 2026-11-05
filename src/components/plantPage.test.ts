@@ -802,6 +802,44 @@ describe("plant page navigation", () => {
     expect(pins.find((pin) => pin.latitude === 32.5)?.accessLabel).toBe("Red Yucca spot 1, near Far Road");
   });
 
+  it("opens the full-size viewer from a thumbnail, See photo, and + N more", () => {
+    plants.lantana = {
+      ...plant("lantana", "Lantana"),
+      locations: [{ id: "lane", latitude: 31.89, longitude: -110.94, pathName: "Via Del Oro" }],
+      photos: [
+        { file: "z-hero.jpg", caption: "Hero shot", locationId: "lane" },
+        { file: "a-leaf.jpg", caption: "Leaf", locationId: "lane" },
+        { file: "m-stem.jpg", caption: "Stem", locationId: "lane" },
+        { file: "b-extra.jpg", caption: "Extra", locationId: "lane" },
+      ],
+    };
+    const page = renderPage();
+    const leaf = button(page, "Leaf");
+    const box = leaf.props.style;
+    const flat = Array.isArray(box) ? Object.assign({}, ...box) : box;
+    expect(flat.minHeight ?? flat.height).toBeGreaterThanOrEqual(48);
+    expect(flat.minWidth ?? flat.width).toBeGreaterThanOrEqual(48);
+    act(() => {
+      leaf.props.onPress();
+    });
+    expect(visibleText(page)).toContain("2 of 4");
+
+    plants.yucca = {
+      ...plant("yucca", "Red Yucca"),
+      locations: [{ id: "only", latitude: 31.89, longitude: -110.94, pathName: "Patio" }],
+      photos: [{ file: "only-hero.jpg", caption: "Only", locationId: "only" }],
+    };
+    route.id = "yucca";
+    act(() => {
+      renderer?.update(createElement(PlantDetailScreen));
+    });
+    const see = button(renderer!, "See photo");
+    act(() => {
+      see.props.onPress();
+    });
+    expect(visibleText(renderer!)).toContain("1 of 1");
+  });
+
   it("pins the names in the header and lists photos by spot under an About section", () => {
     plants.ocotillo = {
       ...plant("ocotillo", "Ocotillo"),

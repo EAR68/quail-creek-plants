@@ -40,9 +40,29 @@ export function spotPlaceHeading(spot: { number: number; place: string }): strin
   return `Spot ${spot.number} · ${place}`;
 }
 
+/**
+ * Live order: sort_order when the catalog has it, otherwise the listed order.
+ * A missing sort_order must not fall through to the file name.
+ */
+export function orderedPlantPhotos<T extends { file: string; sortOrder?: number }>(photos: readonly T[]): T[] {
+  return photos
+    .map((photo, index) => ({ photo, index, sort: photo.sortOrder ?? index }))
+    .sort((a, b) => a.sort - b.sort || a.photo.file.localeCompare(b.photo.file) || a.index - b.index)
+    .map((row) => row.photo);
+}
+
 export function bestPlantPhoto<T extends { file: string; sortOrder?: number }>(photos: readonly T[]): T | null {
-  if (photos.length === 0) return null;
-  return [...photos].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999) || a.file.localeCompare(b.file))[0] ?? null;
+  return orderedPlantPhotos(photos)[0] ?? null;
+}
+
+/** The + N more tile grows with the font so 20sp text is not clipped at 2.0. */
+export function moreTileSize(fontScale: number, lineHeight = 30): { minWidth: number; minHeight: number } {
+  const scale = Number.isFinite(fontScale) && fontScale > 0 ? fontScale : 1;
+  const line = Math.ceil(lineHeight * scale);
+  return {
+    minWidth: Math.max(96, line * 3),
+    minHeight: Math.max(96, line * 2 + 16),
+  };
 }
 
 export type PlantSpotGroup<T> = {
@@ -66,11 +86,12 @@ export function plantSpotPhotoGroups<T extends { file: string; locationId?: stri
   spots: readonly { id: string; number: number; place: string }[],
   photos: readonly T[],
 ): { line: { text: string; accessibilityLabel: string }; groups: PlantSpotGroup<T>[] } {
-  const hero = bestPlantPhoto(photos);
+  const ordered = orderedPlantPhotos(photos);
+  const hero = ordered[0] ?? null;
   const heroFile = hero?.file ?? null;
   const spotIds = new Set(spots.map((spot) => spot.id));
   const groups: PlantSpotGroup<T>[] = spots.map((spot) => {
-    const mine = photos.filter((photo) => photo.locationId === spot.id);
+    const mine = ordered.filter((photo) => photo.locationId === spot.id);
     const tiles = spotPreviewTiles(mine, heroFile);
     const onlyHero = mine.length > 0 && tiles.thumbs.length === 0 && tiles.more === 0;
     return {
@@ -83,7 +104,7 @@ export function plantSpotPhotoGroups<T extends { file: string; locationId?: stri
       seePhoto: onlyHero ? (mine.find((photo) => photo.file === heroFile) ?? mine[0] ?? null) : null,
     };
   });
-  const loose = photos.filter((photo) => !photo.locationId || !spotIds.has(photo.locationId));
+  const loose = ordered.filter((photo) => !photo.locationId || !spotIds.has(photo.locationId));
   const looseTiles = spotPreviewTiles(loose, heroFile);
   if (looseTiles.thumbs.length > 0 || looseTiles.more > 0) {
     groups.push({
