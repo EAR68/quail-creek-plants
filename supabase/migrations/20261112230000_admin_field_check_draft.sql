@@ -1,0 +1,724 @@
+-- DRAFT. Do not apply.
+--
+-- Not applied to qcw-staging (hygtvkiwgcqxmzxjvpwl) or qcw-production
+-- (uagcaktdfuydmthawjig). Phase 1 design only. See
+-- docs/admin-field-check-plan.md.
+--
+-- Apply to staging only after that plan is approved. Apply to production
+-- only with Eric's separate approval. This file does not insert an admin
+-- email, does not grant the plant-photos uploader, and does not change
+-- storage policies or photo_spots.
+--
+-- field_admin is a private schema. Do not add it to the API exposed schemas.
+
+-- Future objects in this schema start with no API grants. Postgres still
+-- grants execute on a new function to PUBLIC unless a default ACL says
+-- otherwise, so each function below is revoked again after it is created.
+
+create schema if not exists field_admin;
+
+revoke all on schema field_admin from public;
+grant usage on schema field_admin to postgres;
+
+comment on schema field_admin is
+  'Private field-check admin list, confirmations, and audit. Not an exposed API schema.';
+
+alter default privileges for role postgres in schema field_admin
+  revoke all on tables from public, anon, authenticated, service_role;
+
+alter default privileges for role postgres in schema field_admin
+  revoke execute on functions from public, anon, authenticated, service_role;
+
+-- Allow-list. Empty on purpose. Eric's email is a later approved insert,
+-- not a value in this draft.
+
+create table field_admin.admin_emails (
+  email text primary key,
+  created_at timestamptz not null default pg_catalog.now(),
+  constraint admin_emails_shape check (
+    email = lower(email)
+    and position('@' in email) > 1
+    and length(email) <= 320
+  )
+);
+
+create table field_admin.admins (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  created_at timestamptz not null default pg_catalog.now()
+);
+
+create table field_admin.spot_state (
+  location_id text primary key references public.plant_locations (id) on delete cascade,
+  confirmed_at timestamptz,
+  confirmed_by uuid,
+  updated_at timestamptz not null default pg_catalog.now(),
+  constraint spot_state_confirmed_pair check (
+    (confirmed_at is null and confirmed_by is null)
+    or (confirmed_at is not null and confirmed_by is not null)
+  )
+);
+
+create table field_admin.location_audit (
+  id uuid primary key default pg_catalog.gen_random_uuid(),
+  location_id text not null,
+  plant_id text not null,
+  action text not null,
+  old_lat numeric(10, 6) not null,
+  old_lon numeric(10, 6) not null,
+  new_lat numeric(10, 6) not null,
+  new_lon numeric(10, 6) not null,
+  old_confirmed boolean not null,
+  new_confirmed boolean not null,
+  actor_id uuid not null,
+  actor_email text not null,
+  created_at timestamptz not null default pg_catalog.now(),
+  constraint location_audit_action check (action in ('move', 'confirm', 'undo')),
+  constraint location_audit_email check (position('@' in actor_email) > 1),
+  constraint location_audit_bounds check (
+    old_lat between -90 and 90
+    and new_lat between -90 and 90
+    and old_lon between -180 and 180
+    and new_lon between -180 and 180
+  )
+);
+
+create index location_audit_location_created_idx
+  on field_admin.location_audit (location_id, created_at desc);
+
+comment on table field_admin.location_audit is
+  'Append-only field-check trail. No API grant. Do not log these rows.';
+
+alter table field_admin.admin_emails enable row level security;
+alter table field_admin.admin_emails force row level security;
+alter table field_admin.admins enable row level security;
+alter table field_admin.admins force row level security;
+alter table field_admin.spot_state enable row level security;
+alter table field_admin.spot_state force row level security;
+alter table field_admin.location_audit enable row level security;
+alter table field_admin.location_audit force row level security;
+
+revoke all on all tables in schema field_admin from public, anon, authenticated, service_role;
+
+-- The authenticated wrapper needs to resolve functions in this schema.
+-- It has no table privileges here. Do not grant usage to anon.
+
+grant usage on schema field_admin to authenticated;
+
+alter table public.catalog_settings
+  add column if not exists catalog_revision bigint not null default 1;
+
+comment on column public.catalog_settings.catalog_revision is
+  'Increments when a published spot coordinate changes. Public integer. Not an audit key.';
+
+grant select (catalog_revision) on table public.catalog_settings to anon, authenticated;
+
+-- Coordinate edits still unpublish a spot, unless the field-check RPC has
+-- set this transaction-local value. The importer does not set it.
+
+create or replace function public.plant_locations_guard()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $function$
+begin
+  if tg_op = 'UPDATE'
+     and (new.lat is distinct from old.lat or new.lon is distinct from old.lon)
+     and coalesce(current_setting('field_admin.preserve_approval', true), '') is distinct from 'on' then
+    new.owner_ok_at := null;
+    new.owner_ok_by := null;
+    if old.status = 'approved' then
+      new.status := 'pending';
+    end if;
+  end if;
+  if new.owner_ok_at is not null and new.owner_ok_at > now() then
+    raise exception 'owner_ok_at must not be in the future';
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function field_admin.admin_emails_normalize()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+begin
+  new.email := lower(pg_catalog.btrim(new.email));
+  return new;
+end;
+$function$;
+
+create trigger field_admin_admin_emails_normalize
+  before insert or update of email on field_admin.admin_emails
+  for each row
+  execute function field_admin.admin_emails_normalize();
+
+-- Matches the allow-list to auth users. Runs as postgres (bypassrls) because
+-- the auth service inserts the user and cannot write field_admin itself.
+-- Deleting an allow-list row does not remove an admins row.
+
+create or replace function field_admin.grant_matching_admins()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  insert into field_admin.admins (user_id)
+  select users.id
+  from auth.users as users
+  join field_admin.admin_emails as allowed
+    on allowed.email = lower(users.email)
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$function$;
+
+create trigger field_admin_grant_on_email
+  after insert or update of email on field_admin.admin_emails
+  for each row
+  execute function field_admin.grant_matching_admins();
+
+create trigger field_admin_grant_on_user
+  after insert or update of email on auth.users
+  for each row
+  execute function field_admin.grant_matching_admins();
+
+create or replace function field_admin.meters_between(
+  lat1 numeric,
+  lon1 numeric,
+  lat2 numeric,
+  lon2 numeric
+)
+returns numeric
+language sql
+immutable
+security invoker
+set search_path = ''
+as $function$
+  select (
+    2 * 6371000 * pg_catalog.asin(pg_catalog.least(1::float8, pg_catalog.sqrt(
+      pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lat2 - lat1)::float8) / 2), 2)
+      + pg_catalog.cos(pg_catalog.radians(lat1::float8))
+        * pg_catalog.cos(pg_catalog.radians(lat2::float8))
+        * pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lon2 - lon1)::float8) / 2), 2)
+    )))
+  )::numeric;
+$function$;
+
+create or replace function field_admin.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from field_admin.admins
+    where user_id = auth.uid()
+  );
+$function$;
+
+create or replace function field_admin.actor()
+returns table (user_id uuid, email text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_id uuid := auth.uid();
+  v_email text;
+begin
+  if v_id is null or not exists (select 1 from field_admin.admins where admins.user_id = v_id) then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  select lower(pg_catalog.btrim(users.email)) into v_email
+  from auth.users as users
+  where users.id = v_id;
+  if v_email is null or position('@' in v_email) < 2 then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  user_id := v_id;
+  email := v_email;
+  return next;
+end;
+$function$;
+
+create or replace function field_admin.on_public_map(p_location_id text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from public.plant_locations as loc
+    where loc.id = p_location_id
+      and loc.status = 'approved'
+      and (
+        loc.private_yard = false
+        or coalesce(
+          (select settings.yard_spots_publishable from public.catalog_settings as settings where settings.id = 1),
+          false
+        )
+      )
+  );
+$function$;
+
+create or replace function field_admin.bump_revision()
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_revision bigint;
+begin
+  update public.catalog_settings
+  set catalog_revision = catalog_revision + 1
+  where id = 1
+  returning catalog_revision into v_revision;
+  if v_revision is null then
+    raise exception 'revision_missing' using errcode = 'P0001';
+  end if;
+  return v_revision;
+end;
+$function$;
+
+create or replace function field_admin.move_spot(
+  p_location_id text,
+  p_lat numeric,
+  p_lon numeric,
+  p_allow_far boolean
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_actor uuid;
+  v_email text;
+  v_plant_id text;
+  v_old_lat numeric(10, 6);
+  v_old_lon numeric(10, 6);
+  v_new_lat numeric(10, 6);
+  v_new_lon numeric(10, 6);
+  v_confirmed boolean;
+  v_meters numeric;
+  v_revision bigint;
+  v_confirmed_at timestamptz;
+begin
+  select actor.user_id, actor.email into v_actor, v_email from field_admin.actor() as actor;
+
+  if p_lat is null or p_lon is null or p_location_id is null or length(pg_catalog.btrim(p_location_id)) = 0 then
+    raise exception 'bad_coordinate' using errcode = '23514';
+  end if;
+
+  begin
+    v_new_lat := round(p_lat, 6);
+    v_new_lon := round(p_lon, 6);
+  exception
+    when numeric_value_out_of_range then
+      raise exception 'bad_coordinate' using errcode = '23514';
+  end;
+  if v_new_lat < -90 or v_new_lat > 90 or v_new_lon < -180 or v_new_lon > 180 then
+    raise exception 'bad_coordinate' using errcode = '23514';
+  end if;
+
+  select loc.plant_id, loc.lat, loc.lon
+    into v_plant_id, v_old_lat, v_old_lon
+  from public.plant_locations as loc
+  where loc.id = p_location_id
+  for update;
+
+  if v_plant_id is null then
+    raise exception 'spot_not_found' using errcode = 'P0002';
+  end if;
+  if not field_admin.on_public_map(p_location_id) then
+    raise exception 'not_on_map' using errcode = '42501';
+  end if;
+  if v_new_lat = v_old_lat and v_new_lon = v_old_lon then
+    raise exception 'no_change' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1
+    from public.plant_locations as other
+    where other.plant_id = v_plant_id
+      and other.lat = v_new_lat
+      and other.lon = v_new_lon
+      and other.id <> p_location_id
+  ) then
+    raise exception 'same_plant_overlap' using errcode = '23505';
+  end if;
+
+  v_meters := field_admin.meters_between(v_old_lat, v_old_lon, v_new_lat, v_new_lon);
+  if v_meters > 500 and coalesce(p_allow_far, false) = false then
+    raise exception 'too_far' using errcode = 'P0001';
+  end if;
+
+  select state.confirmed_at is not null
+    into v_confirmed
+  from field_admin.spot_state as state
+  where state.location_id = p_location_id;
+  v_confirmed := coalesce(v_confirmed, false);
+
+  insert into field_admin.location_audit (
+    location_id, plant_id, action,
+    old_lat, old_lon, new_lat, new_lon,
+    old_confirmed, new_confirmed,
+    actor_id, actor_email
+  ) values (
+    p_location_id, v_plant_id, 'move',
+    v_old_lat, v_old_lon, v_new_lat, v_new_lon,
+    v_confirmed, true,
+    v_actor, v_email
+  );
+
+  perform set_config('field_admin.preserve_approval', 'on', true);
+
+  begin
+    update public.plant_locations
+    set lat = v_new_lat,
+        lon = v_new_lon,
+        updated_at = pg_catalog.now()
+    where id = p_location_id;
+  exception
+    when unique_violation then
+      raise exception 'same_plant_overlap' using errcode = '23505';
+  end;
+
+  v_confirmed_at := pg_catalog.now();
+  insert into field_admin.spot_state (location_id, confirmed_at, confirmed_by, updated_at)
+  values (p_location_id, v_confirmed_at, v_actor, v_confirmed_at)
+  on conflict (location_id) do update
+    set confirmed_at = excluded.confirmed_at,
+        confirmed_by = excluded.confirmed_by,
+        updated_at = excluded.updated_at;
+
+  v_revision := field_admin.bump_revision();
+
+  return pg_catalog.jsonb_build_object(
+    'ok', true,
+    'location_id', p_location_id,
+    'lat', v_new_lat,
+    'lon', v_new_lon,
+    'revision', v_revision,
+    'confirmed_at', v_confirmed_at
+  );
+end;
+$function$;
+
+create or replace function field_admin.confirm_spot(p_location_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_actor uuid;
+  v_email text;
+  v_plant_id text;
+  v_lat numeric(10, 6);
+  v_lon numeric(10, 6);
+  v_confirmed boolean;
+  v_confirmed_at timestamptz;
+begin
+  select actor.user_id, actor.email into v_actor, v_email from field_admin.actor() as actor;
+
+  select loc.plant_id, loc.lat, loc.lon
+    into v_plant_id, v_lat, v_lon
+  from public.plant_locations as loc
+  where loc.id = p_location_id
+  for update;
+
+  if v_plant_id is null then
+    raise exception 'spot_not_found' using errcode = 'P0002';
+  end if;
+  if not field_admin.on_public_map(p_location_id) then
+    raise exception 'not_on_map' using errcode = '42501';
+  end if;
+
+  select state.confirmed_at is not null
+    into v_confirmed
+  from field_admin.spot_state as state
+  where state.location_id = p_location_id;
+  v_confirmed := coalesce(v_confirmed, false);
+
+  v_confirmed_at := pg_catalog.now();
+  insert into field_admin.location_audit (
+    location_id, plant_id, action,
+    old_lat, old_lon, new_lat, new_lon,
+    old_confirmed, new_confirmed,
+    actor_id, actor_email
+  ) values (
+    p_location_id, v_plant_id, 'confirm',
+    v_lat, v_lon, v_lat, v_lon,
+    v_confirmed, true,
+    v_actor, v_email
+  );
+
+  insert into field_admin.spot_state (location_id, confirmed_at, confirmed_by, updated_at)
+  values (p_location_id, v_confirmed_at, v_actor, v_confirmed_at)
+  on conflict (location_id) do update
+    set confirmed_at = excluded.confirmed_at,
+        confirmed_by = excluded.confirmed_by,
+        updated_at = excluded.updated_at;
+
+  return pg_catalog.jsonb_build_object(
+    'ok', true,
+    'location_id', p_location_id,
+    'lat', v_lat,
+    'lon', v_lon,
+    'confirmed_at', v_confirmed_at
+  );
+end;
+$function$;
+
+create or replace function field_admin.undo_spot(p_location_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_actor uuid;
+  v_email text;
+  v_plant_id text;
+  v_lat numeric(10, 6);
+  v_lon numeric(10, 6);
+  v_confirmed boolean;
+  v_audit field_admin.location_audit%rowtype;
+  v_revision bigint;
+  v_confirmed_at timestamptz;
+begin
+  select actor.user_id, actor.email into v_actor, v_email from field_admin.actor() as actor;
+
+  select loc.plant_id, loc.lat, loc.lon
+    into v_plant_id, v_lat, v_lon
+  from public.plant_locations as loc
+  where loc.id = p_location_id
+  for update;
+
+  if v_plant_id is null then
+    raise exception 'spot_not_found' using errcode = 'P0002';
+  end if;
+  if not field_admin.on_public_map(p_location_id) then
+    raise exception 'not_on_map' using errcode = '42501';
+  end if;
+
+  select audit.*
+    into v_audit
+  from field_admin.location_audit as audit
+  where audit.location_id = p_location_id
+  order by audit.created_at desc, audit.id desc
+  limit 1;
+
+  if v_audit.id is null then
+    raise exception 'nothing_to_undo' using errcode = 'P0002';
+  end if;
+
+  select state.confirmed_at is not null
+    into v_confirmed
+  from field_admin.spot_state as state
+  where state.location_id = p_location_id;
+  v_confirmed := coalesce(v_confirmed, false);
+
+  if v_lat is distinct from v_audit.new_lat
+     or v_lon is distinct from v_audit.new_lon
+     or v_confirmed is distinct from v_audit.new_confirmed
+     or v_plant_id is distinct from v_audit.plant_id then
+    raise exception 'spot_changed' using errcode = 'P0001';
+  end if;
+
+  if exists (
+    select 1
+    from public.plant_locations as other
+    where other.plant_id = v_plant_id
+      and other.lat = v_audit.old_lat
+      and other.lon = v_audit.old_lon
+      and other.id <> p_location_id
+  ) then
+    raise exception 'same_plant_overlap' using errcode = '23505';
+  end if;
+
+  insert into field_admin.location_audit (
+    location_id, plant_id, action,
+    old_lat, old_lon, new_lat, new_lon,
+    old_confirmed, new_confirmed,
+    actor_id, actor_email
+  ) values (
+    p_location_id, v_plant_id, 'undo',
+    v_lat, v_lon, v_audit.old_lat, v_audit.old_lon,
+    v_confirmed, v_audit.old_confirmed,
+    v_actor, v_email
+  );
+
+  if v_lat is distinct from v_audit.old_lat or v_lon is distinct from v_audit.old_lon then
+    perform set_config('field_admin.preserve_approval', 'on', true);
+    begin
+      update public.plant_locations
+      set lat = v_audit.old_lat,
+          lon = v_audit.old_lon,
+          updated_at = pg_catalog.now()
+      where id = p_location_id;
+    exception
+      when unique_violation then
+        raise exception 'same_plant_overlap' using errcode = '23505';
+    end;
+    v_revision := field_admin.bump_revision();
+  end if;
+
+  if v_audit.old_confirmed then
+    v_confirmed_at := pg_catalog.now();
+    insert into field_admin.spot_state (location_id, confirmed_at, confirmed_by, updated_at)
+    values (p_location_id, v_confirmed_at, v_actor, v_confirmed_at)
+    on conflict (location_id) do update
+      set confirmed_at = excluded.confirmed_at,
+          confirmed_by = excluded.confirmed_by,
+          updated_at = excluded.updated_at;
+  else
+    v_confirmed_at := null;
+    update field_admin.spot_state
+    set confirmed_at = null,
+        confirmed_by = null,
+        updated_at = pg_catalog.now()
+    where location_id = p_location_id;
+  end if;
+
+  return pg_catalog.jsonb_build_object(
+    'ok', true,
+    'location_id', p_location_id,
+    'lat', v_audit.old_lat,
+    'lon', v_audit.old_lon,
+    'revision', v_revision,
+    'confirmed_at', v_confirmed_at
+  );
+end;
+$function$;
+
+create or replace function field_admin.spot_checks(p_ids text[])
+returns table (location_id text, confirmed_at timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+begin
+  if auth.uid() is null or not field_admin.is_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  if p_ids is null or pg_catalog.cardinality(p_ids) > 200 then
+    raise exception 'bad_request' using errcode = '22023';
+  end if;
+
+  return query
+  select state.location_id, state.confirmed_at
+  from field_admin.spot_state as state
+  where state.location_id = any (p_ids)
+    and state.confirmed_at is not null
+    and field_admin.on_public_map(state.location_id);
+end;
+$function$;
+
+-- Public wrappers are security invoker. The privileged body stays in
+-- field_admin, which is not an exposed schema. Argument names are the API.
+
+create or replace function public.admin_am_i_admin()
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  select field_admin.is_admin();
+$function$;
+
+create or replace function public.admin_move_spot(
+  location_id text,
+  lat numeric,
+  lon numeric,
+  allow_far boolean default false
+)
+returns jsonb
+language sql
+security invoker
+set search_path = ''
+as $function$
+  select field_admin.move_spot(location_id, lat, lon, coalesce(allow_far, false));
+$function$;
+
+create or replace function public.admin_confirm_spot(location_id text)
+returns jsonb
+language sql
+security invoker
+set search_path = ''
+as $function$
+  select field_admin.confirm_spot(location_id);
+$function$;
+
+create or replace function public.admin_undo_spot(location_id text)
+returns jsonb
+language sql
+security invoker
+set search_path = ''
+as $function$
+  select field_admin.undo_spot(location_id);
+$function$;
+
+create or replace function public.admin_spot_checks(location_ids text[])
+returns table (location_id text, confirmed_at timestamptz)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  select checks.location_id, checks.confirmed_at
+  from field_admin.spot_checks(location_ids) as checks;
+$function$;
+
+revoke all on function field_admin.admin_emails_normalize() from public, anon, authenticated, service_role;
+revoke all on function field_admin.grant_matching_admins() from public, anon, authenticated, service_role;
+revoke all on function field_admin.meters_between(numeric, numeric, numeric, numeric) from public, anon, authenticated, service_role;
+revoke all on function field_admin.actor() from public, anon, authenticated, service_role;
+revoke all on function field_admin.on_public_map(text) from public, anon, authenticated, service_role;
+revoke all on function field_admin.bump_revision() from public, anon, authenticated, service_role;
+
+revoke all on function field_admin.is_admin() from public, anon, authenticated, service_role;
+revoke all on function field_admin.move_spot(text, numeric, numeric, boolean) from public, anon, authenticated, service_role;
+revoke all on function field_admin.confirm_spot(text) from public, anon, authenticated, service_role;
+revoke all on function field_admin.undo_spot(text) from public, anon, authenticated, service_role;
+revoke all on function field_admin.spot_checks(text[]) from public, anon, authenticated, service_role;
+
+grant execute on function field_admin.is_admin() to authenticated;
+grant execute on function field_admin.move_spot(text, numeric, numeric, boolean) to authenticated;
+grant execute on function field_admin.confirm_spot(text) to authenticated;
+grant execute on function field_admin.undo_spot(text) to authenticated;
+grant execute on function field_admin.spot_checks(text[]) to authenticated;
+
+revoke all on function public.admin_am_i_admin() from public, anon, authenticated, service_role;
+revoke all on function public.admin_move_spot(text, numeric, numeric, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.admin_confirm_spot(text) from public, anon, authenticated, service_role;
+revoke all on function public.admin_undo_spot(text) from public, anon, authenticated, service_role;
+revoke all on function public.admin_spot_checks(text[]) from public, anon, authenticated, service_role;
+
+grant execute on function public.admin_am_i_admin() to authenticated;
+grant execute on function public.admin_move_spot(text, numeric, numeric, boolean) to authenticated;
+grant execute on function public.admin_confirm_spot(text) to authenticated;
+grant execute on function public.admin_undo_spot(text) to authenticated;
+grant execute on function public.admin_spot_checks(text[]) to authenticated;
+
+-- Owner execute stays after the revokes above. The security definer bodies
+-- call the private helpers as postgres.
+grant execute on all functions in schema field_admin to postgres;
+
+-- The auth service fires the user trigger. It can execute that function and
+-- cannot read the tables.
+
+grant usage on schema field_admin to supabase_auth_admin;
+grant execute on function field_admin.grant_matching_admins() to supabase_auth_admin;
