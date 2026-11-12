@@ -2,7 +2,9 @@
 
 Status: design only. This document and `supabase/migrations/20261112230000_admin_field_check_draft.sql` are the whole change. The migration is a draft. It has not been applied to qcw-staging (`hygtvkiwgcqxmzxjvpwl`) or qcw-production (`uagcaktdfuydmthawjig`). No app feature code is in this change. Do not run `supabase db push`, the Supabase SQL editor, or `apply_migration` for this file until Eric approves the open questions below and explicitly approves a staging apply.
 
-Readers are seniors. Later screens use the existing type scale (body 18, large body 20) and the existing touch sizes (`theme.size.minTap` is 48, `theme.size.button` is 56). Controls have screen-reader labels.
+The screen design is Kai Moreno's UX spec of 12 Nov 2026 (12 screens, plus the overview board). Where that spec and the earlier field-check notes differ, the UX spec wins. Sign-in on that board is a placeholder. This plan fills it with a six-digit email code.
+
+Readers are seniors. Body text follows the phone's text size. The field-check bar caps at 1.5x and the arrow words cap at 1.6x, so "Done" and the arrow pad still fit on a 390dp-wide phone. Touch targets are at least 48dp. The arrow pad is 64dp. Save, Cancel, and the sheet buttons are at least 56dp. Meaning uses a word or a shape as well as a color. The palette matches the app: sand `#F7EFE2`, ink `#1F1A17`, green `#2F5D3A`, sky `#1E5A85`, terracotta `#A3402A`.
 
 ## What residents get
 
@@ -30,13 +32,15 @@ Read-only checks on 12 Nov 2026:
 
 The production uploader is the subject of storage policies `qcw_plant_uploader_insert`, `qcw_plant_uploader_select`, and `qcw_plant_uploader_delete` on bucket `plant-photos`. This design does not alter those policies, does not grant that user admin, and does not sign the app in as that user.
 
-Staging is behind production: the photo-spot migration in the repo is not on staging. Field-check SQL does not depend on `photo_spots`. Applying that older migration to staging is a separate decision (open question 8).
+Staging is behind production: the photo-spot migration in the repo is not on staging. Field-check SQL does not depend on `photo_spots`. Applying that older migration to staging is a separate decision (open question 3).
 
 ## Sign-in
 
-Email one-time code, typed in the app. Supabase sends a code when the client calls `signInWithOtp`, and the session starts at `verifyOtp({ email, token, type: 'email' })`. The magic-link email template is changed, on staging first, so the message contains `{{ .Token }}` and no link. A six-digit code is one screen with large type. A link would have to open `quailcreekplants://` and is a later option, not v1.
+The method is a six-digit email code. Supabase sends it from `signInWithOtp`, and the session starts at `verifyOtp({ email, token, type: 'email' })`. On staging first, the email template contains `{{ .Token }}` and no link, so the phone does not have to open a browser. The client passes `shouldCreateUser: false`. The sign-in screen keeps the UX layout: title "Team sign-in", the line "For volunteers who check plant spots. You don't need this to use the app.", an email field (56dp), "Send code", a green "Code sent. Check your email.", a 6-digit field (56dp, `textContentType=oneTimeCode`), "Sign in" (60dp), and "Send a new code". Errors sit under the field in a terracotta-bordered box with an icon and words.
 
-The client passes `shouldCreateUser: false`. The About screen is the only entry: a "Staff sign in" control under the version line. Launch, the home tab, and the map do not ask anyone to sign in. A signed-in person who is not an admin sees "This sign-in cannot change the map." and no field-check controls.
+About is the only entry. The last row, under a divider, is a plain 48dp "Team sign-in ›" in muted ink. There is no secret tap and no badge. After sign-in that row reads "Signed in as team member · Sign out". Sign out is its own 48dp target and asks "Sign out of team tools?" with Cancel and Sign out. Launch, the home tab, and the map do not ask anyone to sign in.
+
+The map header shows a sky "Field check" button (56dp, clipboard icon plus the words) only when this session is an admin. A signed-in person who is not an admin does not get that button.
 
 Session:
 
@@ -53,8 +57,8 @@ Schema `field_admin` is not added to the API exposed schemas (`public` stays the
 
 | Table | Purpose |
 | --- | --- |
-| `field_admin.admin_emails` | Allow-list. Empty in the draft. A later approved statement inserts Eric's address. |
-| `field_admin.admins` | `user_id` of people who may call the RPCs. Filled by a trigger when `auth.users.email` matches the allow-list. |
+| `field_admin.admin_emails` | Allow-list, plus a `display_name` for the sheet ("Eric"). Empty in the draft. A later approved statement inserts Eric's address and name. |
+| `field_admin.admins` | `user_id` of people who may call the RPCs, and the display name copied from the allow-list. Filled by a trigger when `auth.users.email` matches the allow-list. |
 | `field_admin.spot_state` | Latest "Position confirmed" time for a spot. Not a public column. |
 | `field_admin.location_audit` | Append-only trail. |
 
@@ -73,16 +77,16 @@ PostgREST only exposes schemas listed in the API settings. `field_admin` stays o
 | Wrapper | Private function | Effect |
 | --- | --- | --- |
 | `admin_am_i_admin()` | `is_admin()` | Boolean for this session only. |
-| `admin_move_spot(location_id, lat, lon, allow_far)` | `move_spot` | Move, audit, confirm, bump revision. |
-| `admin_confirm_spot(location_id)` | `confirm_spot` | Mark confirmed. Coordinates unchanged. Revision unchanged. |
-| `admin_undo_spot(location_id)` | `undo_spot` | Reverse the latest audit row for that spot. |
-| `admin_spot_checks(location_ids)` | `spot_checks` | Confirmed times for pins on the map. At most 200 ids. |
+| `admin_move_spot(location_id, lat, lon, base_lat, base_lon, request_id, source, allow_far)` | `move_spot` | Move, audit, confirm, bump revision. |
+| `admin_confirm_spot(location_id, base_lat, base_lon, request_id)` | `confirm_spot` | Mark confirmed. Coordinates unchanged. Revision unchanged. |
+| `admin_undo_spot(location_id, request_id, undo_of)` | `undo_spot` | Reverse one move of this admin, named by its `request_id`. |
+| `admin_spot_checks(location_ids)` | `spot_checks` | For each pin: confirmed time, last-checked time, and display name. At most 200 ids. No email. |
 
 `EXECUTE` on the wrappers is granted to `authenticated` and revoked from `PUBLIC` and `anon`. The private functions grant `EXECUTE` to `authenticated` only so the invoker wrapper can call them. Their bodies reject anyone who is not in `field_admin.admins` before any write. `anon` has no execute and no schema usage.
 
-Each wrapper is one transaction: the audit insert and the catalog update commit together or not at all. Errors use stable codes and short messages (`not_admin`, `spot_not_found`, `not_on_map`, `no_change`, `same_plant_overlap`, `too_far`, `bad_coordinate`, `nothing_to_undo`, `spot_changed`, `revision_missing`). The message does not include coordinates, emails, or constraint values, because Postgres logs the exception text.
+Each wrapper is one transaction: the audit insert and the catalog update commit together or not at all. Errors use stable codes and short messages (`not_admin`, `spot_not_found`, `not_on_map`, `no_change`, `same_plant_overlap`, `too_far`, `bad_coordinate`, `bad_source`, `nothing_to_undo`, `spot_changed`, `request_mismatch`, `revision_missing`). The message does not include coordinates, emails, or constraint values, because Postgres logs the exception text.
 
-`actor_email` is copied from `auth.users` for `auth.uid()` inside the function. The client cannot send it.
+`actor_email` is copied from `auth.users` for `auth.uid()` inside the function. The client cannot send it. The sheet's "by Eric" line uses `display_name` from the allow-list, copied onto the audit row at write time. A blank name is shown as "Team member". The RPC never returns the email.
 
 Move and undo update only `lat`, `lon`, and `updated_at`. They leave `status`, `private_yard`, notes, and `owner_ok_*` as they are. Coordinates are rounded to 6 decimal places before the write, which is what `numeric(10,6)` stores (about 0.1 m). A move that rounds to the current point returns `no_change` and writes nothing.
 
@@ -100,22 +104,29 @@ A publishable private-yard pin, if the yard flag is turned on later, stays appro
 
 ## Far moves
 
-Two thresholds, both easy to change before apply:
+The threshold is **50 m**, from the UX spec. Save on a longer move opens a modal titled "Big move": "This moves Spot 2 about 120 m. That's farther than usual. Save anyway?" "Go back" is the filled sky button and the safe choice. "Save move" is white with a terracotta border. The dialog ignores an outside tap. Android Back means Go back.
 
-- The phone asks "This pin moved about N meters. Save it anyway?" when the move is over **50 m**. `src/data/distance.ts` already computes meters.
-- The server rejects a move over **500 m** with `too_far` unless `allow_far` is true. The client sends `allow_far` only after the person confirms that dialog.
+The server computes the distance itself. Over 50 m it returns `too_far` unless `allow_far` is true. The client sends `allow_far` only after "Save move". There is no second, larger cutoff: a confirmed 120 m move is a real save. World bounds and `numeric(10,6)` still apply. Undo does not use the 50 m check. Putting the pin back is the point of undo.
 
-Undo does not use the 500 m cap. Restoring the previous point is the point of undo. Undo refuses when the current coordinates or confirmed flag no longer match the latest audit row (`spot_changed`), so it does not overwrite an importer edit.
+## Idempotent saves and conflicts
+
+The phone queues edits and retries them. Each edit carries a client `request_id` (a UUID). `location_audit.client_request_id` is unique. A retry of the same id, by the same admin, with the same spot, action, destination, and source returns the first result and does not move the pin again or bump `catalog_revision` again. The same id with a different destination returns `request_mismatch`. If two sends of the same id overlap, the second call can also return `request_mismatch` before it can see the first row. The queue tries that id once more. The follow-up returns the saved result when the payload matches, and the error stays only when it still does not. A 15-second timeout uses this: Try again keeps the id when the pin was not adjusted, so a late success and a retry cannot both apply. If the admin moves the pin again after the error, the new attempt gets a new id and the original base coordinates.
+
+Every move and confirm also sends `base_lat` and `base_lon`, the coordinates the edit started from, rounded like the column. If the stored point is different, the RPC returns `spot_changed` and writes nothing. That is the conflict when another admin, or the importer, moved the spot while this phone was offline or in flight. The edit stays on screen. The error box uses the same terracotta frame as "Couldn't save. Check your connection." The words are "Someone else moved this spot. Your edit was not saved." The action is "Reload this spot", which drops the local edit and loads the server point. Try again would only fail again, so it is not the conflict button. The mockups draw the connection error. This sentence is the conflict case those screens do not draw.
+
+Undo names the move it reverses (`undo_of` is that move's `request_id`). It applies only when that row is this admin's move and the spot is still at that move's destination. Otherwise it returns `nothing_to_undo` or `spot_changed`.
 
 ## Audit and undo
 
-`field_admin.location_audit` is append-only. A row stores the spot id, plant id, action (`move`, `confirm`, or `undo`), old and new `numeric(10,6)` coordinates, whether the spot was confirmed before and after, `actor_id`, the server-copied email, and `created_at`.
+`field_admin.location_audit` is append-only. A row stores the spot id, plant id, action (`move`, `confirm`, or `undo`), old and new `numeric(10,6)` coordinates, distance in meters, source (`drag`, `arrows`, or `gps` on a move; null on confirm and undo), whether the spot was confirmed before and after, `actor_id`, the server-copied email, the display name, `client_request_id`, and `created_at`. `drag` means the admin panned the map under the center pin. If they use more than one method, the stored source is the last one that changed the coordinate.
 
-There is no `UPDATE` and no `DELETE` grant. Undo inserts a new row whose old/new values swap the previous row. Undoing an undo puts the pin back. v1 has one Undo button for the latest action on that spot, not a history browser. The rows stay for a later private review.
+There is no `UPDATE` and no `DELETE` grant. Undo inserts a new row. The full trail stays for a later private review. The screen does not browse it.
 
-A move sets "Position confirmed" on the new point. A confirm-only action stores the same coordinates in old and new, and does not bump the public revision. Undo of a confirm restores the previous confirmed flag.
+A saved move sets "Position confirmed" on the new point, which is why the pin then shows the check badge. A confirm-only action stores the same coordinates in old and new, updates the date, and does not bump the public revision. The button may be tapped again later. It only updates the date.
 
-Nothing in this table is granted to `anon` or `authenticated`, selected by the catalog client, written into the app bundle, or passed to `console.warn`.
+On the phone, undo has two layers. For about 10 seconds a toast reads "Spot 2 moved." with "Undo for 10 sec", a 56dp Undo button, and a draining line. The toast does not auto-dismiss while a screen reader is on. It closes on Undo, Done, or opening another pin. After that, "Undo last move" stays in that spot's sheet until the admin leaves field check. It is offered only for a move this admin made in this visit. One undo is sent. After it succeeds the control stays visible and does not send a second undo. Announcements: "Spot 2 moved 3 meters. Undo available." and, after undo, "Move undone. Spot 2 is back where it was." A queued edit that has not reached the server is undone by removing or reversing the queued item. An undo that does reach the server is itself a queued save.
+
+Nothing in the audit table is granted to `anon` or `authenticated`, selected by the catalog client, written into the app bundle, or passed to `console.warn`. The on-device queue holds coordinates until sync. It lives under its own storage key, never the catalog key, and it is not logged.
 
 ## Catalog refresh
 
@@ -140,25 +151,58 @@ Fix, in the same release as the move button:
 
 Catalog requests stay on the publishable key headers they use now. The revision request is one more select on `catalog_settings`. It is a public integer. It is not an audit id and not a user id.
 
-After a successful save, this phone calls the existing `catalog.refresh()` so its memory and cache match the server. Other phones pick up the pin the next time they refresh.
+After a successful save, this phone calls the existing `catalog.refresh()` so its memory and cache match the server. Other phones pick up the pin the next time they refresh. A queued edit is visible on this phone immediately. It bumps `catalog_revision` only when the server accepts it.
 
-## Map
+## Field check on the map
 
-Pins are WebGL layers inside the map WebView (`src/components/mapHtml.ts`, hosted by `PlantMap` on `src/app/(tabs)/map.tsx`). The map file already records that DOM markers stick on this Android WebView and that writing `left`/`top` cancels drags. Move mode does not use a MapLibre DOM marker.
+Pins are WebGL layers inside the map WebView (`src/components/mapHtml.ts`, hosted by `PlantMap` on `src/app/(tabs)/map.tsx`). The map file already records that DOM markers stick on this Android WebView and that writing `left`/`top` cancels drags. Field check does not use a DOM marker, and it does not use a long-press.
 
-Field check is a staff sheet on the spot that is already open. Residents do not see it. `admin_am_i_admin` must be true.
+Residents never see this mode. The "Field check" button is the way in, and only for an admin.
 
-- **Position confirmed.** A large button, "Mark position confirmed", calls `admin_confirm_spot`. After that, the sheet reads "Position confirmed" with the time. The badge comes from `admin_spot_checks`, not from a public column.
-- **Move.** Long-press the selected pin for about half a second. The WebView posts `{ type: "pin-hold", id, spot }` to React Native. Pan is turned off. Further pointer moves update that one GeoJSON feature on the canvas. Save and Cancel are native buttons under the map, 56pt tall, labeled "Save new position" and "Cancel move".
-- **Use my current location.** A fresh `expo-location` fix at high accuracy, separate from the home list's balanced fix. The sheet shows the accuracy in meters when `coords.accuracy` is present ("Accurate to about 12 meters") and the age of the fix. `readDeviceFix` in `src/services/deviceLocation.ts` does not return accuracy. When that path is the only fix, the sheet says "Accuracy unknown" and does not invent a number.
-- **Nudge.** Four arrow buttons and a step of 1 m, 5 m, or 20 m. Each control is at least 48pt, and the arrows are 56pt. Labels are spoken in full: "Move the pin 5 meters north." One meter is safely above the 0.1 m stored by `numeric(10,6)`. The step math is a pure function next to `distanceMeters`, with a unit test.
-- Colocated pins: the held feature is one `plant_locations.id`. Neighbors stay where they are.
-- Cancel copies the catalog coordinates back onto the feature. No RPC.
-- Save runs the 50 m confirm, calls `admin_move_spot`, then `catalog.refresh()`. A rejected save leaves the draft pin on screen and shows a large message ("That spot already has a plant here", "This move needs internet", "This move is too far").
+**Chrome.** A full-width sky bar sits under the status bar: a white clipboard icon, bold "FIELD CHECK MODE", and a white 56dp "Done" with sky text. The status bar is sky. A 4dp sky border rings the map, so the mode is a shape as well as a color. Bar text grows only to 1.5x and wraps on whole words to two lines, so Done stays on screen. The bottom tab bar is hidden. Done, or Android Back, is the way out. In move mode the bar has no Done. Cancel and Save are the exits there.
 
-## Offline
+**Leaving.** Done or Back during an unsaved move asks "Leave without saving the move?" with "Keep editing" and "Discard". Cancel inside move mode puts the pin back with no question, because nothing was stored. Leaving while items are queued does not discard them. It says "2 changes are waiting to save. They'll save automatically when you're online."
 
-Staff can look at the cached map offline. The last `admin_am_i_admin` result can stay in memory so the sheet is still there. Writes do not queue. A queued move could land on a spot the server has since changed. The sheet says "This change needs internet" and keeps the unsaved position until Save works or the person taps Cancel.
+**Idle.** The bottom card says "Tap a pin to check it or move it." A legend shows a check for Confirmed and a clock for Waiting to save. The count reads "Checked today: N of M spots". Today is America/Phoenix. N is spots whose confirmation time falls on that day. M is the pins on the map. The check badge is a green circle with a white check, from `admin_spot_checks`, not from a public column. A clock badge is local: the spot is in the queue. The clock replaces the check until the save lands. No badge means not checked today. The sheet's line is separate: "Last checked Nov 12 by Eric" or "Not checked yet".
+
+**Pins.** Every spot is drawn at full strength, the normal terracotta pin with a white ring (about 60dp, 72dp when selected, with an ink ring). A white name chip with an ink border sits under each pin ("Ocotillo 2"), because the same number is used on different plants. Chip text does not grow with the phone's text size. The sheet carries the name that does grow. Badges sit at the pin's top-right. Color is never the only signal.
+
+**North-up.** Rotation is locked and the bearing is north for the whole mode, so Up on the pad is north on the map. Pinch zoom stays. Entering the mode asks for location permission once, in plain language, because "Use my current location" needs it. The "You" dot shows when permission is already granted.
+
+**Spot sheet.** Tap a pin. There is no long-press. The sheet header is the number, "Ocotillo · Spot 2", and the place line. Buttons are full width, at least 58dp, icon plus words, and the sheet scrolls when text grows. They never shrink below 56dp.
+
+1. "Position confirmed" (green, check). Saves a check, toasts "Spot 2 confirmed", and turns the badge into a check. The screen reader hears "Spot 2 confirmed".
+2. "Move pin" (sky, four-way arrows). Opens move mode.
+3. "Use my current location" (white, sky border, target). Opens move mode with the center already on a fresh high-accuracy fix, the readout showing the distance, and a line "GPS accuracy ±6 m". If accuracy is worse than ±15 m, it adds "GPS is weak here. Check the pin before saving." `readDeviceFix` does not return accuracy. When the only fix has no accuracy number, the line is "GPS accuracy unknown" and the weak-GPS sentence is shown. The app does not invent a number.
+4. "Undo last move", only for a move this admin made in this visit, as described above.
+5. "Close".
+
+**Move mode is a fixed center pin.** The selected pin stays in the center of the map area. The admin pans the map under it. The saved coordinate is that visual center when Save is tapped, unprojected from the map rectangle above the bottom panel. It is not `getCenter()` if padding would place the camera center under the panel. The pin is 72dp with an ink ring and four crosshair ticks (ink with a white outline). The original point is a dashed ink circle and a "Was here" chip, drawn in the canvas. Move mode opens near zoom 18–19 on the current point, with a scale bar ("5 m").
+
+Under the sky bar, a white instruction says "Drag the map or use the arrows. The pin stays in the center." At text scale 1.5 and above it shortens to "Pin stays in the center."
+
+The bottom panel is solid sand with an ink top rule.
+
+- Arrow pad: Up, Left, Right, Down. Each cell is 64dp at 1x, sky, with an arrow and the word. A tap steps once and pans the map so the pin stays centered. Holding repeats every 400 ms. That is an ordinary key repeat, not a hidden gesture. Words cap at 1.6x. At text scale 2.0 the cells widen to fill the row. The spoken label is "Move pin north 5 meters" (and east, south, west). The visible words stay Up, Right, Down, and Left because the map is north-up.
+- The center cell is a live region: "Moved 3 m", the straight-line distance from the start, rounded to whole meters. It is "Moved 0 m" at the start. The pin's description is "Spot 2, Ocotillo, being moved. Moved 3 meters from where it was."
+- Step size is "1 m | 5 m | 20 m". The default is 5 m and it is remembered. The selected option is ink-filled with white text, plus a check at 1x or an underline at 2.0. The spoken label is "Step size 5 meters, selected". At 1x the choices sit in a column beside the pad. At 1.5x and above they are a full-width row under the pad. One meter is coarser than the 0.1 m stored by `numeric(10,6)`. The step math is a pure function next to `distanceMeters`.
+- Cancel (white, ink border) and Save (green, check) are at least 56dp. Save stays disabled until the readout is greater than 0 m.
+
+The map area stays at least about 180dp tall. On a shorter phone the panel scrolls and Cancel and Save stay pinned.
+
+**Saving.** Save becomes a sand-darker box with a spinner and "Saving…". Arrows, steps, and Cancel are disabled, and the map does not pan. The screen reader announces "Saving". If the RPC has not finished in 15 seconds, the screen switches to the error state and the edit is kept. A response that arrives after that still counts: a success becomes the saved state, and a rejection becomes the matching error. Try again reuses the `request_id` when the pin was not moved again.
+
+**Saved.** The map returns to field check. The pin is at the new point with a check badge. The toast described above is shown.
+
+**Error.** The admin stays in move mode and the pin stays where they put it. A white box with a 4dp terracotta border and a warning icon says "Couldn't save. Check your connection." Save becomes "Try again" (terracotta). Cancel still discards. The arrows still work. The box is announced as an alert. If the server says `not_admin`, the words are "You're not signed in as team. Sign in again." with a Sign in button. A `spot_changed` result uses the conflict sentence above.
+
+## Offline queue
+
+The map works from the cached catalog while offline. A banner under the sky bar says "You're offline. Changes will save when you're back online." Confirm, move, and undo are stored instead of failing. The queue is one item per spot id, in the order the admin made them, with status `pending`, `saving`, or `failed`, the base coordinates, the destination, the source, `allow_far`, the `request_id`, and timestamps. It survives a restart. It is not the catalog cache.
+
+A queued pin gets the clock badge and an ink "Waiting to save" chip under its name chip. The sheet shows "Waiting to save (offline)". "Undo last move" on a not-yet-sent item removes or reverses that item and does not call the server.
+
+When the connection returns, the phone sends the queue in order, one at a time. Each success swaps the clock for a check and announces "Spot 2 saved", then refreshes the catalog. A rejection stays in the sheet as the error box, with the edit kept. Sign out leaves the queue on the device, tagged with that admin's user id, and flushes it the next time the same person is signed in. A different team sign-in does not send it. Sign out while items are waiting says they will save the next time this team member signs in.
 
 ## Tests (written first in the implementation phase)
 
@@ -174,49 +218,65 @@ No test file goes under `src/app`. `src/__tests__/appDir.test.ts` already fails 
 | Move of a private-yard spot while `yard_spots_publishable` is false | `not_on_map` |
 | Move onto the same plant's other spot | `same_plant_overlap`, no audit row |
 | Latitude 91, or a value that cannot round into `numeric(10,6)` | `bad_coordinate` |
-| Move farther than 500 m without `allow_far` | `too_far` |
-| Same move with `allow_far` | saved |
+| Move farther than 50 m without `allow_far` | `too_far`, no audit row |
+| Same move with `allow_far`, including a 120 m move | saved |
+| Same `request_id`, same destination, sent twice | one audit row, revision bumped once, second call returns the first result |
+| Same `request_id` with a different destination | `request_mismatch`, no second write |
+| `base_lat` / `base_lon` differ from the stored point | `spot_changed`, no audit row |
+| Move source other than `drag`, `arrows`, or `gps` | `bad_source` |
 | Direct `UPDATE` of `lat` without the setting (importer path) | guard sets `pending` and clears `owner_ok_*` |
-| Undo | previous coordinates restored, new audit row, revision + 1 |
-| Undo when the row was edited outside the audit | `spot_changed` |
-| Undo when nothing was recorded | `nothing_to_undo` |
+| Undo of this admin's move, spot still at that destination | previous coordinates restored, new audit row, revision + 1 |
+| Undo after another admin moved the spot | `spot_changed` |
+| Undo when that `request_id` was never saved | `nothing_to_undo` |
+| `admin_spot_checks` | display name, no email column in the payload |
 | Catalog cache with the same plant and photo counts, a new revision, and a new latitude | cache replaced |
 | Cache whose revision matches the server | four-table download skipped, coordinates kept |
 | Failed revision read | full download, same as today |
 | Cache versus bundle with the same counts and a different spot signature | bundle wins when the fetch fails |
 | App source and the release bundle | no admin email, no audit row, no service-role key |
+| Arrow label helper | "Move pin north 5 meters" for Up at a 5 m step. East, south, and west match Right, Down, and Left |
+| Queue helper | one item per spot; a pending undo removes an unsent move; a retry keeps the `request_id` until the pin changes; a restart still has the item; a second user id does not flush the first queue |
+| 15-second timer | saving becomes the error state and the draft coordinates are still there |
 
-A source test can assert the migration file still says `DRAFT` and that this plan links to it, so a later apply is a conscious edit.
+A source test can assert the migration file still says `DRAFT` and that this plan links to it, so a later apply is a conscious edit. UI tests for these screens stay outside `src/app`. They follow the existing map unit tests. The spoken labels, the 50 m gate, the step math, and the queue are pure functions and can be tested without a device.
 
 ## Rollout
 
-1. Eric answers the open questions. The draft SQL is edited if a threshold, the confirm-on-move choice, or the email changes.
-2. Apply the migration to qcw-staging only, with explicit approval. Then insert Eric's email into `field_admin.admin_emails` and invite that user on staging. Confirm the trigger created `field_admin.admins` and did not add anyone else.
-3. Point a staging app build at staging. Walk one pin: confirm, nudge, drag, save, undo, and a second phone's pull-to-refresh. Confirm the public REST response still omits `private_note` and the audit schema.
+1. Eric answers the open questions. The draft SQL is edited if the email or the display name changes.
+2. Apply the migration to qcw-staging only, with explicit approval. Then insert Eric's email and display name into `field_admin.admin_emails` and invite that user on staging. Confirm the trigger created `field_admin.admins` and did not add anyone else.
+3. Point a staging app build at staging. Walk one pin: confirm, pan the map under the center pin, use the arrows, use current location, save, undo from the toast, and pull to refresh on a second phone. Turn the network off and confirm a clock badge, then turn it on and confirm the check badge. Confirm the public REST response still omits `private_note` and the audit schema.
 4. Production apply is a separate approval from Eric. It is the same SQL. It does not touch storage policies. The production uploader is not added to `admins`.
 5. The app release that contains the sign-in screen and the revision check ships after production has the column. Older apps ignore the column and keep doing a full download, so they still see moved pins once a refresh succeeds.
 
 ## Effort
 
-This is one feature with a hard server boundary and a careful map gesture. It is not a new catalog.
+This is one feature with a hard server boundary, a center-pin map mode, and a small offline queue. It is not a new catalog.
 
-- The database shape is the draft SQL in this change: private schema, five wrappers, the guard exception, and one public integer. Applying and inviting Eric is a short follow-up after approval.
-- Auth is a new module outside `src/app`, a staff screen route, and a few lines on About. Dependencies, when implementation starts: `@supabase/supabase-js` and `expo-secure-store`, installed with `npx expo install`.
-- The map is the largest client change. Move mode is a new WebView message and a native sheet on the map screen. Nudge math and the 50 m prompt are pure functions with unit tests.
+- The database shape is the draft SQL in this change: private schema, five wrappers, request ids, the guard exception, and one public integer. Applying and inviting Eric is a short follow-up after approval.
+- Auth is a new module outside `src/app`, the Team sign-in screen, and the last row of About. Dependencies, when implementation starts: `@supabase/supabase-js` and `expo-secure-store`, installed with `npx expo install`.
+- The map is the largest client change. Field check is a mode of the existing WebView: north-up, name chips, a fixed center pin, and the arrow pad. The 50 m dialog, step math, spoken labels, and the queue are pure functions with unit tests.
 - The cache fix is local to `remoteCatalog.ts` and its existing test file.
-- Role tests are a rolled-back SQL script plus the catalog tests above.
+- Role tests are a rolled-back SQL script plus the catalog and queue tests above.
 
-The risky pieces are the guard exception (a move must stay published) and the WebView gesture (DOM marker drag is already known to fail on this Android WebView). The revision integer is the small piece that makes a coordinate-only edit visible.
+The risky pieces are the guard exception (a move must stay published), the camera center (the saved point has to be the crosshair, not a point hidden under the panel), and the queue (a retry must not move a pin twice, and a second admin's move must win the conflict). The revision integer is the small piece that makes a coordinate-only edit visible to everyone else.
+
+## What the UX spec settled
+
+These were open in the first draft. The 12 Nov 2026 screens decide them:
+
+- The entry is the "Team sign-in" row. The method behind that screen is the six-digit email code in this plan.
+- The session stays until Sign out. The refresh token is in the encrypted store. Field check does not add Face ID.
+- Move mode starts from "Move pin". The pin stays fixed in the center and the map pans under it. Rotation stays locked north-up.
+- Arrow steps are 1 m, 5 m, and 20 m. The default is 5 m and it is remembered. Holding a button repeats every 400 ms.
+- Any move over 50 m asks before it saves. "Go back" is the safe choice. There is no extra 500 m server stop.
+- A saved move counts as "Position confirmed".
+- Undo is the 10-second toast, then "Undo last move" in the sheet until the admin leaves field check.
+- Offline edits queue and show a clock. They are not rejected for lack of a network.
 
 ## Open questions for Eric
 
 1. Which email should receive the sign-in code? The About screen lists `quailcreekwonder@gmail.com`. Confirm that address, or send a different one. It will be stored only in `field_admin.admin_emails` on the server, in a follow-up statement, not in this draft and not in the app.
-2. Is a six-digit email code the sign-in you want? The plan uses that and leaves magic links out of the message so the phone does not have to open a browser.
-3. Should the phone stay signed in until you tap Sign out? The plan does that, with the refresh token in the encrypted store, and without Face ID or fingerprint.
-4. Are 50 m (the "are you sure?" dialog) and 500 m (the server stop, unless you confirmed) the right distances?
-5. Are nudge steps of 1 m, 5 m, and 20 m right?
-6. Should saving a move also mark the spot "Position confirmed"? The plan does that. A separate confirm button remains for "the pin is already right."
-7. Is one Undo button for the latest change on that spot enough? The full trail is still stored. Undo of an undo puts the pin back.
-8. Staging has no `photo_spots` view and no `photos.location_id`. Production does. Should the existing photo-spot migration be applied to staging before field-check testing? This draft does not do that.
-9. When `yard_spots_publishable` is turned on later, a field-check move of a yard pin keeps it approved and keeps owner consent. Direct edits and the importer still clear consent and set the spot back to pending. Is that the rule you want?
-10. Adding another admin later: is a private insert of their email enough for v1, with no screen for it?
+2. What display name should the sheet use in "Last checked Nov 12 by …"? The mockups say Eric. A blank name is shown as "Team member". The email is not shown there.
+3. Staging has no `photo_spots` view and no `photos.location_id`. Production does. Should the existing photo-spot migration be applied to staging before field-check testing? This draft does not do that.
+4. When `yard_spots_publishable` is turned on later, a field-check move of a yard pin keeps it approved and keeps owner consent. Direct edits and the importer still clear consent and set the spot back to pending. Is that the rule you want?
+5. Adding another admin later: is a private insert of their email and display name enough for v1, with no screen for it?
