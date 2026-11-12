@@ -61,6 +61,8 @@ describe("field check database", () => {
       as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
       $$;
+      grant usage on schema auth to anon, authenticated;
+      grant execute on function auth.uid() to anon, authenticated;
       create table public.plants (
         id text primary key,
         common_name text not null
@@ -120,9 +122,12 @@ describe("field check database", () => {
       create trigger plant_locations_guard
         before insert or update on public.plant_locations
         for each row execute function public.plant_locations_guard();
+      alter default privileges for role postgres in schema public
+        grant truncate, references, trigger on tables to anon, authenticated;
     `);
     await applyFile("supabase/migrations/20261102180000_photo_spots.sql");
     await applyFile("supabase/migrations/20261112230000_admin_field_check_draft.sql");
+    await applyFile("supabase/migrations/20261113000100_field_check_identity_and_photo_spots.sql");
     await db.exec(`
       insert into public.plants (id, common_name) values ('ocotillo', 'Ocotillo');
       insert into public.plant_locations (id, plant_id, lat, lon, status, private_yard)
@@ -246,4 +251,105 @@ describe("field check database", () => {
     expect(named[0]?.last_checked_by).toBe("Pat");
     expect(JSON.stringify(named)).not.toContain("@");
   });
+
+  it("tells an admin who they are, and a non-admin that they are not", async () => {
+    await expectDenied("select public.admin_am_i_admin()", "anon");
+
+    const neighbor = await asUser<{ who: { admin?: boolean } }>(
+      NEIGHBOR,
+      "select public.admin_am_i_admin() as who",
+    );
+    expect(neighbor[0]?.who.admin).toBe(false);
+
+    const admin = await asUser<{ who: { admin?: boolean; display_name?: string } }>(
+      ADMIN,
+      "select public.admin_am_i_admin() as who",
+    );
+    expect(admin[0]?.who).toMatchObject({ admin: true, display_name: "Pat" });
+  });
+
+  it("uses Team member when an admin has no display name", async () => {
+    await db.exec("begin");
+    try {
+      await db.exec(`update field_admin.admins set display_name = '' where user_id = '${ADMIN}'`);
+      await db.exec("set local role authenticated");
+      await db.exec(`select set_config('request.jwt.claim.sub', '${ADMIN}', true)`);
+      const result = await db.query<{ who: { display_name?: string } }>("select public.admin_am_i_admin() as who");
+      expect(result.rows[0]?.who.display_name).toBe("Team member");
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it("lets the public read photo spot links and nothing else", async () => {
+    const grants = await db.query<{ grantee: string; privilege_type: string }>(`
+      select grantee, privilege_type
+      from information_schema.role_table_grants
+      where table_schema = 'public'
+        and table_name = 'photo_spots'
+        and grantee in ('anon', 'authenticated')
+      order by grantee, privilege_type
+    `);
+    expect(grants.rows).toEqual([
+      { grantee: "anon", privilege_type: "SELECT" },
+      { grantee: "authenticated", privilege_type: "SELECT" },
+    ]);
+  });
+
+  it("hides a photo whose plant does not match the spot", async () => {
+    await db.exec(`
+      insert into public.plants (id, common_name) values ('saguaro', 'Saguaro');
+      insert into public.photos (id, plant_id, file, caption, sort_order, location_id)
+      values
+        ('photo-match', 'ocotillo', 'ocotillo.jpg', 'Match', 1, 'spot-1'),
+        ('photo-mismatch', 'saguaro', 'saguaro.jpg', 'Mismatch', 1, 'spot-1');
+    `);
+    const rows = await db.query<{ photo_id: string }>(
+      "select photo_id from public.photo_spots where photo_id in ('photo-match', 'photo-mismatch') order by photo_id",
+    );
+    expect(rows.rows.map((row) => row.photo_id)).toEqual(["photo-match"]);
+  });
+
+  it("clears the approval bypass before the move function returns", async () => {
+    await db.exec("begin");
+    try {
+      await db.exec(`
+        insert into public.plant_locations (id, plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by)
+        values ('spot-flag', 'ocotillo', 31.893000, -110.942000, 'approved', true, '2026-11-01T12:00:00Z', 'Pat');
+      `);
+      await db.exec("update public.catalog_settings set yard_spots_publishable = true where id = 1");
+      await db.exec("set local role authenticated");
+      await db.exec(`select set_config('request.jwt.claim.sub', '${ADMIN}', true)`);
+      await db.query(`
+        select public.admin_move_spot(
+          'spot-flag', 31.893100, -110.942000, 31.893000, -110.942000,
+          '99999999-9999-4999-8999-999999999999', 'arrows', false
+        )
+      `);
+      const flag = await db.query<{ flag: string | null }>(
+        "select current_setting('field_admin.preserve_approval', true) as flag",
+      );
+      expect(flag.rows[0]?.flag === "on").toBe(false);
+      await db.exec("reset role");
+      await db.exec("update public.plant_locations set lat = 31.893200 where id = 'spot-flag'");
+      const status = await db.query<{ status: string }>("select status from public.plant_locations where id = 'spot-flag'");
+      expect(status.rows[0]?.status).toBe("pending");
+    } finally {
+      await db.exec("rollback");
+    }
+  });
 });
+
+async function asUser<T>(uid: string, sql: string): Promise<T[]> {
+  await db.exec("begin");
+  try {
+    await db.exec("set local role authenticated");
+    await db.exec(`select set_config('request.jwt.claim.sub', '${uid}', true)`);
+    const result = await db.query<T>(sql);
+    await db.exec("commit");
+    return result.rows;
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+}

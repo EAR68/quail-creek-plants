@@ -103,11 +103,11 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
 }
 
 export function readAdminPayload(data: unknown): { admin: boolean; displayName: string | null } {
-  if (data === true) return { admin: true, displayName: "Eric" };
+  if (data === true) return { admin: true, displayName: "Team member" };
   if (data && typeof data === "object" && "admin" in data) {
     const row = data as { admin?: boolean; display_name?: unknown };
     const named = typeof row.display_name === "string" ? row.display_name.trim() : "";
-    return { admin: row.admin === true, displayName: row.admin === true ? named || "Eric" : null };
+    return { admin: row.admin === true, displayName: row.admin === true ? named || "Team member" : null };
   }
   return { admin: false, displayName: null };
 }

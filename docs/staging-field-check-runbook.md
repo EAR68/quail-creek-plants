@@ -4,13 +4,18 @@ Project: qcw-staging (`hygtvkiwgcqxmzxjvpwl`).
 
 Do not run these steps on qcw-production (`uagcaktdfuydmthawjig`).
 
-The app does not apply migrations. Run them in the staging SQL editor, in this order, as the database owner:
+The app does not apply migrations. On 12 Nov 2026 the first two migrations and the seed were applied to qcw-staging. The next file to run there is:
+
+1. `supabase/migrations/20261113000100_field_check_identity_and_photo_spots.sql`
+
+The earlier files, already applied on staging, stay in this order for a fresh database:
 
 1. `supabase/migrations/20261102180000_photo_spots.sql`
-   Staging does not have `photos.location_id` or the `photo_spots` view yet. Production already does. Skip this file on production if it was already applied.
+   Staging did not have `photos.location_id` or the `photo_spots` view. Production already did. Skip this file on production if it was already applied.
 2. `supabase/migrations/20261112230000_admin_field_check_draft.sql`
 3. `scripts/staging/seed-admin.sql`
    This inserts `ericrosenberg@gmail.com` with the display name `Eric` into the private allow-list. It is not part of the migration history, so a later production migrate will not copy it.
+4. `supabase/migrations/20261113000100_field_check_identity_and_photo_spots.sql`
 
 Then, still on staging only:
 
@@ -39,3 +44,8 @@ The result should be one row, Eric, and not the plant-photos uploader.
 A yard pin that is on the map stays approved when it is moved, and `owner_ok_at` / `owner_ok_by` stay as they were. While `yard_spots_publishable` is false, those pins are not on the map, so field check does not edit them.
 
 Another admin, later, is `docs/add-admin.sql`. There is no screen for it.
+
+## Advisors that should stay
+
+- `security_definer_view` on `public.photo_spots` is intentional. The view is how anon reads a photo's spot link without a grant on `photos.location_id`. Production uses the same approach.
+- `rls_enabled_no_policy` on the `field_admin` tables is intentional. There are no policies because those tables are deny-all. Admins reach them only through the security-definer functions.
