@@ -898,13 +898,26 @@ $function$;
 -- field_admin, which is not an exposed schema. Argument names are the API.
 
 create or replace function public.admin_am_i_admin()
-returns boolean
+returns jsonb
 language sql
 stable
 security invoker
 set search_path = ''
 as $function$
-  select field_admin.is_admin();
+  select case
+    when field_admin.is_admin() then pg_catalog.jsonb_build_object(
+      'admin', true,
+      'display_name', coalesce(
+        nullif(pg_catalog.btrim((
+          select admins.display_name
+          from field_admin.admins as admins
+          where admins.user_id = auth.uid()
+        )), ''),
+        'Eric'
+      )
+    )
+    else pg_catalog.jsonb_build_object('admin', false)
+  end;
 $function$;
 
 create or replace function public.admin_move_spot(

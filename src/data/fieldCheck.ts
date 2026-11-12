@@ -6,8 +6,21 @@ export const UNDO_TOAST_MS = 10_000;
 export const HOLD_REPEAT_MS = 400;
 export const WEAK_GPS_METERS = 15;
 
-export const PIN_MOVE_HINT = "Long press to move this pin. The Move pin button does the same thing.";
-export const PIN_MOVE_ACTION = { name: "longpress", label: "Move pin" } as const;
+export const LONG_PRESS_MS = 500;
+export const LONG_PRESS_SLOP_DP = 10;
+export const PIN_HIT_DP = 60;
+export const HOLD_PIN_SCALE = 1.15;
+export const HOLD_RING = "#1E5A85";
+export const HOLD_HINT = "Tip: press and hold a pin to move it.";
+export const HOLD_HINT_VISITS = 3;
+export const HOLD_HINT_KEY = "quail-creek.field-check-hint-visits.v1";
+export const RESEND_WAIT_MS = 30_000;
+export const CODE_REJECTED = "That code didn't work. Check the email and try again.";
+export const CODE_EXPIRED = "Code expired. Send a new one.";
+
+export const PIN_MOVE_HINT = "Double-tap to open. Actions available: move pin.";
+export const PIN_MOVE_ACTION = { name: "move", label: "Move pin" } as const;
+export const PIN_CONFIRM_ACTION = { name: "confirm", label: "Mark position confirmed" } as const;
 
 export type ArrowDirection = "north" | "east" | "south" | "west";
 
@@ -50,13 +63,144 @@ export function stepAccessibilityLabel(stepMeters: number, selected: boolean): s
 export function pinMoveAccessibility(name: string, spot: number): {
   accessibilityLabel: string;
   accessibilityHint: string;
-  accessibilityActions: readonly [{ name: "longpress"; label: "Move pin" }];
+  accessibilityActions: readonly [
+    { name: "move"; label: "Move pin" },
+    { name: "confirm"; label: "Mark position confirmed" },
+  ];
 } {
   return {
     accessibilityLabel: `${name}, spot ${spot}`,
     accessibilityHint: PIN_MOVE_HINT,
-    accessibilityActions: [PIN_MOVE_ACTION],
+    accessibilityActions: [PIN_MOVE_ACTION, PIN_CONFIRM_ACTION],
   };
+}
+
+export function moveModeAnnouncement(plant: string, spot: number): string {
+  return `Move mode for ${plant} spot ${spot}. Use the arrow buttons or pan the map. The pin stays in the center.`;
+}
+
+export function holdHintVisible(entriesSoFar: number): boolean {
+  return entriesSoFar < HOLD_HINT_VISITS;
+}
+
+export function nextHoldHintCount(entriesSoFar: number): number {
+  return entriesSoFar + 1;
+}
+
+export type LongPressPhase = "idle" | "holding" | "activated" | "cancelled";
+
+export type LongPressState = {
+  phase: LongPressPhase;
+  x: number;
+  y: number;
+  startedAt: number;
+  reduceMotion: boolean;
+};
+
+export type LongPressView = {
+  tracking: boolean;
+  progress: number;
+  scale: number;
+  showRing: boolean;
+  activate: boolean;
+  cancelledAsPan: boolean;
+  dragOnRelease: false;
+};
+
+export function longPressStart(): LongPressState {
+  return { phase: "idle", x: 0, y: 0, startedAt: 0, reduceMotion: false };
+}
+
+export function reduceLongPress(
+  state: LongPressState,
+  event:
+    | { type: "down"; x: number; y: number; insidePin: boolean; fingers: number; fieldCheck: boolean; admin: boolean; reduceMotion: boolean; now: number }
+    | { type: "move"; x: number; y: number; fingers: number; now: number }
+    | { type: "up"; now: number }
+    | { type: "tick"; now: number },
+): { state: LongPressState; view: LongPressView } {
+  const idle = longPressStart();
+  const blank = blankView();
+  if (event.type === "down") {
+    if (!event.fieldCheck || !event.admin || !event.insidePin || event.fingers !== 1) {
+      return { state: idle, view: blank };
+    }
+    const next: LongPressState = {
+      phase: "holding",
+      x: event.x,
+      y: event.y,
+      startedAt: event.now,
+      reduceMotion: event.reduceMotion,
+    };
+    return { state: next, view: paintHold(next, event.now, false) };
+  }
+  if (state.phase !== "holding") return { state, view: blank };
+  if (event.type === "move") {
+    const slipped = Math.hypot(event.x - state.x, event.y - state.y) > LONG_PRESS_SLOP_DP;
+    if (event.fingers >= 2 || slipped) {
+      return { state: { ...state, phase: "cancelled" }, view: { ...blank, cancelledAsPan: true } };
+    }
+    return { state, view: paintHold(state, event.now, false) };
+  }
+  if (event.type === "tick" || event.type === "up") {
+    if (event.now - state.startedAt >= LONG_PRESS_MS) {
+      const next: LongPressState = { ...state, phase: "activated" };
+      return { state: next, view: { ...paintHold(next, event.now, true), activate: true } };
+    }
+    if (event.type === "up") return { state: idle, view: blank };
+    return { state, view: paintHold(state, event.now, false) };
+  }
+  return { state, view: blank };
+}
+
+function blankView(): LongPressView {
+  return {
+    tracking: false,
+    progress: 0,
+    scale: 1,
+    showRing: false,
+    activate: false,
+    cancelledAsPan: false,
+    dragOnRelease: false,
+  };
+}
+
+function paintHold(state: LongPressState, now: number, done: boolean): LongPressView {
+  const elapsed = Math.max(0, now - state.startedAt);
+  const progress = done ? 1 : Math.min(1, elapsed / LONG_PRESS_MS);
+  const scale = state.reduceMotion ? 1 : 1 + (HOLD_PIN_SCALE - 1) * progress;
+  return {
+    tracking: !done,
+    progress,
+    scale,
+    showRing: progress > 0,
+    activate: false,
+    cancelledAsPan: false,
+    dragOnRelease: false,
+  };
+}
+
+export function resendCodeLabel(sentAt: number, now: number): { enabled: boolean; label: string } {
+  const left = sentAt + RESEND_WAIT_MS - now;
+  if (left <= 0) return { enabled: true, label: "Send a new code" };
+  const seconds = Math.ceil(left / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return { enabled: false, label: `Send a new code in ${minutes}:${String(rest).padStart(2, "0")}` };
+}
+
+export function verifyErrorCopy(message: string): string {
+  if (/expired/i.test(message)) return CODE_EXPIRED;
+  return CODE_REJECTED;
+}
+
+export function lastCheckedLine(iso: string | null, name: string | null): string {
+  if (!iso || !name) return "Not checked yet";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "Not checked yet";
+  const month = new Intl.DateTimeFormat("en-US", { timeZone: "America/Phoenix", month: "short" }).format(parsed);
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: "America/Phoenix", day: "numeric" }).format(parsed);
+  return `Last checked ${month} ${day} by ${name}`;
 }
 
 export function saveTimedOut(startedAt: number, now: number): boolean {

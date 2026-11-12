@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
 
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar } from "@/components/ui";
+import { resendCodeLabel } from "@/data/fieldCheck";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
 
@@ -11,9 +12,17 @@ export default function TeamSignInScreen() {
   const team = useTeamAuth();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const resend = sentAt == null ? { enabled: false, label: "Send a new code" } : resendCodeLabel(sentAt, now);
+
+  useEffect(() => {
+    if (sentAt == null) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [sentAt]);
 
   async function send() {
     setBusy(true);
@@ -21,7 +30,7 @@ export default function TeamSignInScreen() {
     const message = await team.sendCode(email);
     setBusy(false);
     if (message) setError(message);
-    else setSent(true);
+    else setSentAt(Date.now());
   }
 
   async function verify() {
@@ -48,7 +57,7 @@ export default function TeamSignInScreen() {
         accessibilityLabel="Email"
         style={styles.field}
       />
-      {sent ? <AppText style={styles.sent}>Code sent. Check your email.</AppText> : null}
+      {sentAt != null ? <AppText style={styles.sent}>Code sent. Check your email.</AppText> : null}
       <AppText kind="title3">6-digit code</AppText>
       <TextInput
         value={code}
@@ -64,18 +73,28 @@ export default function TeamSignInScreen() {
           <AppText>{error}</AppText>
         </View>
       ) : null}
-      <AppText
-        kind="button"
-        accessibilityRole="button"
-        onPress={() => void (sent ? verify() : send())}
-        style={[styles.primary, busy && styles.busy]}
-      >
-        {sent ? "Sign in" : "Send code"}
-      </AppText>
-      {sent ? (
-        <AppText kind="button" accessibilityRole="button" onPress={() => void send()} style={styles.secondary}>
-          Send a new code
-        </AppText>
+      {sentAt == null ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Send code" disabled={busy} onPress={() => void send()} style={styles.send}>
+          <AppText kind="button" color={theme.colors.onColor}>Send code</AppText>
+        </Pressable>
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Sign in" disabled={busy} onPress={() => void verify()} style={styles.signIn}>
+          <AppText kind="button" color={theme.colors.onColor}>Sign in</AppText>
+        </Pressable>
+      )}
+      {sentAt != null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={resend.label}
+          disabled={!resend.enabled || busy}
+          onPress={() => {
+            if (!resend.enabled) return;
+            void send();
+          }}
+          style={styles.secondary}
+        >
+          <AppText kind="button" color={resend.enabled ? theme.colors.saguaro : theme.colors.inkMuted}>{resend.label}</AppText>
+        </Pressable>
       ) : null}
     </Screen>
   );
@@ -99,7 +118,14 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.md,
     padding: theme.space.md,
   },
-  primary: {
+  send: {
+    minHeight: 56,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.saguaro,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  signIn: {
     minHeight: 60,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.saguaro,

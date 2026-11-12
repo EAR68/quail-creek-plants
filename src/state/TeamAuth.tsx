@@ -2,12 +2,14 @@ import { createClient, type Session, type SupabaseClient } from "@supabase/supab
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { readCatalogEnv } from "@/services/remoteCatalog";
+import { CODE_REJECTED, verifyErrorCopy } from "@/data/fieldCheck";
 import { joinSessionChunks, otpSignInParams, otpVerifyParams, sessionChunks } from "@/services/teamSession";
 
 type TeamAuthValue = {
   ready: boolean;
   signedIn: boolean;
   isAdmin: boolean;
+  displayName: string | null;
   userId: string | null;
   email: string | null;
   accessToken: string | null;
@@ -26,6 +28,7 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
   });
   const [session, setSession] = useState<Session | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [displayName, setDisplayName] = useState<string | null>(null);
   const [ready, setReady] = useState(!env.supabaseUrl || !env.anonKey);
   const client = useMemo(() => (env.supabaseUrl && env.anonKey ? createTeamClient(env.supabaseUrl, env.anonKey) : null), [env.anonKey, env.supabaseUrl]);
 
@@ -53,7 +56,9 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
     let alive = true;
     void client.rpc("admin_am_i_admin").then(({ data, error }) => {
       if (!alive) return;
-      setIsAdmin(!error && data === true);
+      const read = readAdminPayload(data);
+      setIsAdmin(!error && read.admin);
+      setDisplayName(read.displayName);
     }, () => {
       if (alive) setIsAdmin(false);
     });
@@ -65,14 +70,14 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
   const sendCode = useCallback(async (email: string) => {
     if (!client) return "Team sign-in is unavailable.";
     const { error } = await client.auth.signInWithOtp(otpSignInParams(email));
-    if (error) return "Couldn't send the code. Check the email and try again.";
+    if (error) return CODE_REJECTED;
     return null;
   }, [client]);
 
   const verifyCode = useCallback(async (email: string, token: string) => {
     if (!client) return "Team sign-in is unavailable.";
     const { error } = await client.auth.verifyOtp(otpVerifyParams(email, token));
-    if (error) return "That code didn't work. Request a new one.";
+    if (error) return verifyErrorCopy(error.message);
     return null;
   }, [client]);
 
@@ -85,15 +90,26 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
     ready,
     signedIn: Boolean(session),
     isAdmin: Boolean(session?.access_token) && isAdmin,
+    displayName,
     userId: session?.user.id ?? null,
     email: session?.user.email ?? null,
     accessToken: session?.access_token ?? null,
     sendCode,
     verifyCode,
     signOut,
-  }), [isAdmin, ready, sendCode, session, signOut, verifyCode]);
+  }), [displayName, isAdmin, ready, sendCode, session, signOut, verifyCode]);
 
   return <TeamAuthContext.Provider value={value}>{children}</TeamAuthContext.Provider>;
+}
+
+export function readAdminPayload(data: unknown): { admin: boolean; displayName: string | null } {
+  if (data === true) return { admin: true, displayName: "Eric" };
+  if (data && typeof data === "object" && "admin" in data) {
+    const row = data as { admin?: boolean; display_name?: unknown };
+    const named = typeof row.display_name === "string" ? row.display_name.trim() : "";
+    return { admin: row.admin === true, displayName: row.admin === true ? named || "Eric" : null };
+  }
+  return { admin: false, displayName: null };
 }
 
 export function useTeamAuth(): TeamAuthValue {
@@ -103,6 +119,7 @@ export function useTeamAuth(): TeamAuthValue {
       ready: true,
       signedIn: false,
       isAdmin: false,
+      displayName: null,
       userId: null,
       email: null,
       accessToken: null,

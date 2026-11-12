@@ -1846,7 +1846,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let lastTap = 0;
       let touchStart = null;
       let fieldCheckOn = false;
+      let reduceMotionOn = false;
       let holdTimer = null;
+      let holdPoint = null;
+      let holdHit = null;
+      let holdStarted = 0;
       let heldPin = false;
       function handleTap(point) {
         const now = Date.now();
@@ -1918,45 +1922,107 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           post({ type: "select", id: ids[0], spot: spot || null });
         }
       }
+      function fingerCount(event) {
+        const touches = event.originalEvent && event.originalEvent.touches;
+        if (touches && touches.length) return touches.length;
+        return 1;
+      }
+      function pinAt(point) {
+        if (!point || !map.project) return null;
+        let best = null;
+        let bestDistance = 31;
+        data.pins.forEach(function (pin) {
+          if (pin.tappable === false) return;
+          const projected = map.project([pin.longitude, pin.latitude]);
+          const dx = projected.x - point.x;
+          const dy = projected.y - point.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          if (distance <= 30 && distance < bestDistance) {
+            bestDistance = distance;
+            best = { id: pin.id, spot: pin.number || null, x: projected.x, y: projected.y };
+          }
+        });
+        return best;
+      }
+      function paintHold(progress) {
+        let ring = document.getElementById("hold-ring");
+        if (!holdPoint) {
+          if (ring) ring.remove();
+          return;
+        }
+        if (!ring) {
+          ring = document.createElement("div");
+          ring.id = "hold-ring";
+          ring.style.position = "absolute";
+          ring.style.borderRadius = "999px";
+          ring.style.pointerEvents = "none";
+          ring.style.boxSizing = "border-box";
+          ring.style.border = "4px solid #1E5A85";
+          document.body.appendChild(ring);
+        }
+        const scale = reduceMotionOn ? 1 : 1 + 0.15 * progress;
+        const size = 60 * scale;
+        const turn = Math.round(Math.max(0, Math.min(1, progress)) * 360);
+        ring.style.width = size + "px";
+        ring.style.height = size + "px";
+        ring.style.setProperty("left", (holdPoint.x - size / 2) + "px");
+        ring.style.setProperty("top", (holdPoint.y - size / 2) + "px");
+        ring.style.background = "conic-gradient(#1E5A85 " + turn + "deg, transparent " + turn + "deg)";
+      }
+      function clearHold() {
+        if (holdTimer) clearInterval(holdTimer);
+        holdTimer = null;
+        holdPoint = null;
+        holdHit = null;
+        paintHold(0);
+        if (map.dragPan && map.dragPan.enable) map.dragPan.enable();
+      }
       map.on("touchstart", function (event) {
         touchStart = event.point ? { x: event.point.x, y: event.point.y } : null;
         heldPin = false;
-        if (holdTimer) clearTimeout(holdTimer);
-        if (!fieldCheckOn || !touchStart) return;
-        const point = touchStart;
-        holdTimer = setTimeout(function () {
-          holdTimer = null;
-          const hit = pinUnder(point);
-          if (!hit) return;
+        clearHold();
+        if (!fieldCheckOn || !touchStart || fingerCount(event) !== 1) return;
+        const hit = pinAt(touchStart);
+        if (!hit) return;
+        holdPoint = { x: touchStart.x, y: touchStart.y };
+        holdHit = hit;
+        holdStarted = Date.now();
+        if (map.dragPan && map.dragPan.disable) map.dragPan.disable();
+        paintHold(0);
+        holdTimer = setInterval(function () {
+          if (!holdPoint) return;
+          const progress = Math.min(1, (Date.now() - holdStarted) / 500);
+          paintHold(progress);
+          if (progress < 1 || heldPin) return;
           heldPin = true;
-          post({ type: "pin-hold", id: hit.id, spot: hit.spot || null });
-        }, 500);
+          clearInterval(holdTimer);
+          holdTimer = null;
+          post({ type: "pin-hold", id: holdHit.id, spot: holdHit.spot || null });
+        }, 50);
+      });
+      map.on("touchmove", function (event) {
+        if (!holdPoint || !event.point || heldPin) return;
+        const fingers = fingerCount(event);
+        const dx = event.point.x - holdPoint.x;
+        const dy = event.point.y - holdPoint.y;
+        if (fingers >= 2 || dx * dx + dy * dy > 100) {
+          clearHold();
+        }
       });
       map.on("touchend", function (event) {
-        if (holdTimer) clearTimeout(holdTimer);
-        holdTimer = null;
+        const wasHold = heldPin;
+        clearHold();
         if (!touchStart || !event.point) return;
         const dx = event.point.x - touchStart.x;
         const dy = event.point.y - touchStart.y;
         touchStart = null;
-        if (heldPin) return;
+        if (wasHold) return;
         if (dx * dx + dy * dy > 64) return;
         handleTap(event.point);
       });
-      function pinUnder(point) {
-        const layers = ["pin-body", "pin-icon", "pin-label", "spot-pin-body", "spot-pin-number", "selected-body"].filter(function (layer) {
-          return map.getLayer(layer);
-        });
-        if (!layers.length) return null;
-        const hits = map.queryRenderedFeatures(point, { layers: layers });
-        for (let index = 0; index < hits.length; index += 1) {
-          const props = hits[index].properties || {};
-          if (props.id) return { id: props.id, spot: props.number || null };
-        }
-        return null;
-      }
-      window.setFieldCheck = function (on) {
+      window.setFieldCheck = function (on, calm) {
         fieldCheckOn = !!on;
+        reduceMotionOn = !!calm;
         if (!map) return;
         if (fieldCheckOn) {
           if (map.dragRotate && map.dragRotate.disable) map.dragRotate.disable();

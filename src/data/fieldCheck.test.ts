@@ -4,8 +4,17 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  CODE_EXPIRED,
+  CODE_REJECTED,
+  HOLD_HINT,
+  HOLD_HINT_VISITS,
   HOLD_REPEAT_MS,
+  HOLD_RING,
   LARGE_MOVE_METERS,
+  LONG_PRESS_MS,
+  LONG_PRESS_SLOP_DP,
+  PIN_CONFIRM_ACTION,
+  PIN_HIT_DP,
   PIN_MOVE_ACTION,
   PIN_MOVE_HINT,
   SAVE_TIMEOUT_MS,
@@ -13,13 +22,21 @@ import {
   arrowAccessibilityLabel,
   cappedFontScale,
   gpsAccuracyCopy,
+  holdHintVisible,
+  lastCheckedLine,
+  longPressStart,
   moveInstruction,
+  moveModeAnnouncement,
   needsLargeMoveConfirm,
+  nextHoldHintCount,
   nudgeCoordinate,
   pinMoveAccessibility,
+  reduceLongPress,
+  resendCodeLabel,
   saveTimedOut,
   stepAccessibilityLabel,
   undoToastVisible,
+  verifyErrorCopy,
 } from "@/data/fieldCheck";
 import { distanceMeters } from "@/data/distance";
 
@@ -50,13 +67,87 @@ describe("field check move rules", () => {
     expect(stepAccessibilityLabel(1, false)).toBe("Step size 1 meters");
   });
 
-  it("gives the long-press shortcut a hint and an action, besides the Move pin button", () => {
+  it("gives each pin Move pin and Mark position confirmed actions", () => {
     const access = pinMoveAccessibility("Ocotillo", 2);
     expect(access.accessibilityHint).toBe(PIN_MOVE_HINT);
-    expect(access.accessibilityActions).toEqual([PIN_MOVE_ACTION]);
-    expect(PIN_MOVE_ACTION).toEqual({ name: "longpress", label: "Move pin" });
-    expect(access.accessibilityLabel).toBe("Ocotillo, spot 2");
-    expect(PIN_MOVE_HINT.toLowerCase()).toContain("move pin");
+    expect(PIN_MOVE_HINT).toBe("Double-tap to open. Actions available: move pin.");
+    expect(access.accessibilityActions).toEqual([PIN_MOVE_ACTION, PIN_CONFIRM_ACTION]);
+    expect(PIN_MOVE_ACTION).toEqual({ name: "move", label: "Move pin" });
+    expect(PIN_CONFIRM_ACTION).toEqual({ name: "confirm", label: "Mark position confirmed" });
+    expect(moveModeAnnouncement("Ocotillo", 2)).toBe(
+      "Move mode for Ocotillo spot 2. Use the arrow buttons or pan the map. The pin stays in the center.",
+    );
+  });
+
+  it("starts a long-press only inside the pin, after 500 ms, and cancels on drift or a second finger", () => {
+    expect(LONG_PRESS_MS).toBe(500);
+    expect(LONG_PRESS_SLOP_DP).toBe(10);
+    expect(PIN_HIT_DP).toBe(60);
+    const down = {
+      type: "down" as const,
+      x: 40,
+      y: 40,
+      insidePin: true,
+      fingers: 1,
+      fieldCheck: true,
+      admin: true,
+      reduceMotion: false,
+      now: 1_000,
+    };
+    const holding = reduceLongPress(longPressStart(), down);
+    expect(holding.state.phase).toBe("holding");
+    expect(holding.view.scale).toBe(1);
+    expect(reduceLongPress(longPressStart(), { ...down, insidePin: false }).state.phase).toBe("idle");
+    expect(reduceLongPress(longPressStart(), { ...down, fieldCheck: false }).state.phase).toBe("idle");
+    expect(reduceLongPress(longPressStart(), { ...down, admin: false }).state.phase).toBe("idle");
+    expect(reduceLongPress(longPressStart(), { ...down, fingers: 2 }).state.phase).toBe("idle");
+
+    const early = reduceLongPress(holding.state, { type: "tick", now: 1_000 + 499 });
+    expect(early.view.activate).toBe(false);
+    expect(early.view.showRing).toBe(true);
+    expect(early.view.scale).toBeGreaterThan(1);
+    expect(early.view.scale).toBeLessThan(1.15);
+
+    const slipped = reduceLongPress(holding.state, { type: "move", x: 40 + LONG_PRESS_SLOP_DP + 0.1, y: 40, fingers: 1, now: 1_200 });
+    expect(slipped.view.cancelledAsPan).toBe(true);
+    expect(slipped.view.activate).toBe(false);
+    const stayed = reduceLongPress(holding.state, { type: "move", x: 40 + LONG_PRESS_SLOP_DP, y: 40, fingers: 1, now: 1_200 });
+    expect(stayed.state.phase).toBe("holding");
+
+    const secondFinger = reduceLongPress(holding.state, { type: "move", x: 40, y: 40, fingers: 2, now: 1_200 });
+    expect(secondFinger.view.cancelledAsPan).toBe(true);
+
+    const fired = reduceLongPress(holding.state, { type: "tick", now: 1_000 + LONG_PRESS_MS });
+    expect(fired.view.activate).toBe(true);
+    expect(fired.view.scale).toBe(1.15);
+    expect(fired.view.dragOnRelease).toBe(false);
+    expect(HOLD_RING).toBe("#1E5A85");
+
+    const calm = reduceLongPress(longPressStart(), { ...down, reduceMotion: true });
+    const calmTick = reduceLongPress(calm.state, { type: "tick", now: 1_250 });
+    expect(calmTick.view.scale).toBe(1);
+    expect(calmTick.view.showRing).toBe(true);
+  });
+
+  it("shows the hold tip for the first three visits only", () => {
+    expect(HOLD_HINT).toBe("Tip: press and hold a pin to move it.");
+    expect(holdHintVisible(0)).toBe(true);
+    expect(holdHintVisible(2)).toBe(true);
+    expect(holdHintVisible(HOLD_HINT_VISITS)).toBe(false);
+    expect(nextHoldHintCount(0)).toBe(1);
+    expect(nextHoldHintCount(2)).toBe(3);
+  });
+
+  it("counts down 30 seconds before another code, and uses the sign-in error sentences", () => {
+    const sentAt = 10_000;
+    expect(resendCodeLabel(sentAt, sentAt + 6_000)).toEqual({ enabled: false, label: "Send a new code in 0:24" });
+    expect(resendCodeLabel(sentAt, sentAt + 30_000)).toEqual({ enabled: true, label: "Send a new code" });
+    expect(verifyErrorCopy("Token has expired or is invalid")).toBe(CODE_EXPIRED);
+    expect(verifyErrorCopy("otp_expired")).toBe(CODE_EXPIRED);
+    expect(verifyErrorCopy("Invalid login")).toBe(CODE_REJECTED);
+    expect(CODE_REJECTED).toBe("That code didn't work. Check the email and try again.");
+    expect(CODE_EXPIRED).toBe("Code expired. Send a new one.");
+    expect(lastCheckedLine("2026-11-12T19:00:00.000Z", "Eric")).toBe("Last checked Nov 12 by Eric");
   });
 
   it("turns a save into an error after 15 seconds", () => {

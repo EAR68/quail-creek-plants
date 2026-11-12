@@ -368,8 +368,8 @@ export function PlantMap({
 
   useEffect(() => {
     if (!ready) return;
-    mapRef.current?.setFieldCheck(fieldCheck);
-  }, [fieldCheck, ready]);
+    mapRef.current?.setFieldCheck(fieldCheck, reduceMotion);
+  }, [fieldCheck, ready, reduceMotion]);
 
   useEffect(() => {
     if (!ready || !centerRequest) return;
@@ -417,6 +417,9 @@ export function PlantMap({
         if (Number.isFinite(zoom)) viewZoom.current = zoom;
       }
       if (message.type === "pin-hold" && message.id) {
+        void import("expo-haptics")
+          .then((Haptics) => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium))
+          .catch(() => undefined);
         const spot = typeof message.spot === "number" ? message.spot : Number(message.spot);
         onPinHold?.(message.id, Number.isFinite(spot) && spot > 0 ? spot : undefined);
         return;

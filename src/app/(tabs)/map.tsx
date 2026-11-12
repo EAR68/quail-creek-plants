@@ -1233,6 +1233,7 @@ export default function MapScreen() {
           plants={plants}
           userId={team.userId}
           accessToken={team.accessToken}
+          checkerName={team.displayName ?? "Eric"}
           fontScale={fontScale}
           mapCenter={mapView}
           onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}

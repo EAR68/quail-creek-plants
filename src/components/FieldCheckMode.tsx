@@ -5,13 +5,19 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { AccessibilityInfo, Modal, Pressable, StyleSheet, View } from "react-native";
 
 import {
+  HOLD_HINT,
+  HOLD_HINT_KEY,
   HOLD_REPEAT_MS,
   arrowAccessibilityLabel,
   arrowDirectionFor,
   cappedFontScale,
   checkedToday,
   gpsAccuracyCopy,
+  holdHintVisible,
+  lastCheckedLine,
   moveInstruction,
+  moveModeAnnouncement,
+  nextHoldHintCount,
   movedMeters,
   needsLargeMoveConfirm,
   nudgeCoordinate,
@@ -59,6 +65,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   onCenter: (latitude: number, longitude: number) => void;
   onClose: () => void;
   onRefreshCatalog: () => void;
+  checkerName: string;
 }>(function FieldCheckMode(props, ref) {
   const [selected, setSelected] = useState<SpotRef | null>(null);
   const [moving, setMoving] = useState(false);
@@ -79,6 +86,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [gpsLine, setGpsLine] = useState<string | null>(null);
   const [gpsWeak, setGpsWeak] = useState(false);
   const [online, setOnline] = useState(true);
+  const [showHint, setShowHint] = useState(false);
   const saveStarted = useRef<number | null>(null);
   const saveToken = useRef(0);
 
@@ -100,6 +108,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const net = Network.addNetworkStateListener((state) => {
       setOnline(state.isConnected !== false && state.isInternetReachable !== false);
     });
+    AsyncStorage.getItem(HOLD_HINT_KEY).then((text) => {
+      const count = Number(text);
+      const visits = Number.isFinite(count) && count > 0 ? count : 0;
+      setShowHint(holdHintVisible(visits));
+      AsyncStorage.setItem(HOLD_HINT_KEY, String(nextHoldHintCount(visits))).catch(() => undefined);
+    }).catch(() => undefined);
     return () => {
       sub.remove();
       net.remove();
@@ -143,6 +157,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     setGpsLine(note);
     setGpsWeak(weak);
     props.onCenter(at.latitude, at.longitude);
+    AccessibilityInfo.announceForAccessibility(moveModeAnnouncement(spot.name, spot.number));
   }
 
   useImperativeHandle(ref, () => ({
@@ -443,11 +458,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       ) : (
         <View style={styles.idle}>
           <AppText>Tap a pin to check it or move it.</AppText>
+          {showHint && !moving ? <AppText>{HOLD_HINT}</AppText> : null}
           <AppText>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
           {selected ? (
             <View style={styles.sheet}>
               <AppText kind="title3">{`${selected.name} · Spot ${selected.number}`}</AppText>
-              <AppText>{checks[selected.locationId] ? `Last checked by ${checks[selected.locationId]?.by}` : "Not checked yet"}</AppText>
+              <AppText>{lastCheckedLine(checks[selected.locationId]?.at ?? null, checks[selected.locationId]?.by ?? null)}</AppText>
               {mine.some((item) => item.spotId === selected.locationId) ? <AppText>Waiting to save (offline)</AppText> : null}
               <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => void confirmSpot()} style={styles.save}>
                 <AppText kind="button" color={theme.colors.onColor}>Position confirmed</AppText>
@@ -479,11 +495,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               accessibilityRole="button"
               accessibilityLabel={access.accessibilityLabel}
               accessibilityHint={access.accessibilityHint}
-              accessibilityActions={[{ name: access.accessibilityActions[0].name, label: access.accessibilityActions[0].label }]}
+              accessibilityActions={access.accessibilityActions.map((action) => ({ name: action.name, label: action.label }))}
               onAccessibilityAction={(event) => {
-                if (event.nativeEvent.actionName === "longpress") {
-                  const spot = spotFrom(pin.plantId, pin.number);
-                  if (spot) beginMove(spot, spot, "drag", null, false);
+                const spot = spotFrom(pin.plantId, pin.number);
+                if (!spot) return;
+                if (event.nativeEvent.actionName === "move") beginMove(spot, spot, "drag", null, false);
+                if (event.nativeEvent.actionName === "confirm") {
+                  setSelected(spot);
+                  void confirmSpot(spot);
                 }
               }}
               onLongPress={() => {
@@ -537,17 +556,18 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     </View>
   );
 
-  async function confirmSpot() {
-    if (!selected || !props.userId) return;
+  async function confirmSpot(spot?: SpotRef) {
+    const target = spot ?? selected;
+    if (!target || !props.userId) return;
     const item: FieldQueueItem = {
       requestId: newRequestId(),
       userId: props.userId,
-      spotId: selected.locationId,
+      spotId: target.locationId,
       kind: "confirm",
-      baseLat: selected.latitude,
-      baseLon: selected.longitude,
-      lat: selected.latitude,
-      lon: selected.longitude,
+      baseLat: target.latitude,
+      baseLon: target.longitude,
+      lat: target.latitude,
+      lon: target.longitude,
       source: null,
       allowFar: false,
       undoOf: null,
@@ -560,8 +580,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     }
     const result = await send(item, false);
     if (!result.ok) return;
-    setChecks((current) => ({ ...current, [selected.locationId]: { at: new Date().toISOString(), by: "team" } }));
-    AccessibilityInfo.announceForAccessibility(`Spot ${selected.number} confirmed`);
+    setChecks((current) => ({ ...current, [target.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
+    AccessibilityInfo.announceForAccessibility(`Spot ${target.number} confirmed`);
     props.onRefreshCatalog();
   }
 
