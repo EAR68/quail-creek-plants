@@ -16,6 +16,7 @@ export type MapCanvasHandle = {
   retryTiles: () => void;
   ping: () => void;
   reload: () => void;
+  setFieldCheck: (on: boolean) => void;
 };
 
 type MapWebView = {
@@ -80,6 +81,9 @@ export const MapCanvas = forwardRef<
     },
     reload() {
       webRef.current?.reload?.();
+    },
+    setFieldCheck(on: boolean) {
+      webRef.current?.injectJavaScript(`window.setFieldCheck && window.setFieldCheck(${on ? "true" : "false"}); true;`);
     },
   }));
 

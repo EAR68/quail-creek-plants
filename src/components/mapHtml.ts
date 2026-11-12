@@ -1845,6 +1845,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       let lastTap = 0;
       let touchStart = null;
+      let fieldCheckOn = false;
+      let holdTimer = null;
+      let heldPin = false;
       function handleTap(point) {
         const now = Date.now();
         if (now - lastTap < 450) return;
@@ -1917,15 +1920,53 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       map.on("touchstart", function (event) {
         touchStart = event.point ? { x: event.point.x, y: event.point.y } : null;
+        heldPin = false;
+        if (holdTimer) clearTimeout(holdTimer);
+        if (!fieldCheckOn || !touchStart) return;
+        const point = touchStart;
+        holdTimer = setTimeout(function () {
+          holdTimer = null;
+          const hit = pinUnder(point);
+          if (!hit) return;
+          heldPin = true;
+          post({ type: "pin-hold", id: hit.id, spot: hit.spot || null });
+        }, 500);
       });
       map.on("touchend", function (event) {
+        if (holdTimer) clearTimeout(holdTimer);
+        holdTimer = null;
         if (!touchStart || !event.point) return;
         const dx = event.point.x - touchStart.x;
         const dy = event.point.y - touchStart.y;
         touchStart = null;
+        if (heldPin) return;
         if (dx * dx + dy * dy > 64) return;
         handleTap(event.point);
       });
+      function pinUnder(point) {
+        const layers = ["pin-body", "pin-icon", "pin-label", "spot-pin-body", "spot-pin-number", "selected-body"].filter(function (layer) {
+          return map.getLayer(layer);
+        });
+        if (!layers.length) return null;
+        const hits = map.queryRenderedFeatures(point, { layers: layers });
+        for (let index = 0; index < hits.length; index += 1) {
+          const props = hits[index].properties || {};
+          if (props.id) return { id: props.id, spot: props.number || null };
+        }
+        return null;
+      }
+      window.setFieldCheck = function (on) {
+        fieldCheckOn = !!on;
+        if (!map) return;
+        if (fieldCheckOn) {
+          if (map.dragRotate && map.dragRotate.disable) map.dragRotate.disable();
+          if (map.touchZoomRotate && map.touchZoomRotate.disableRotation) map.touchZoomRotate.disableRotation();
+          map.setBearing(0);
+        } else if (map.dragRotate && map.dragRotate.enable) {
+          map.dragRotate.enable();
+          if (map.touchZoomRotate && map.touchZoomRotate.enableRotation) map.touchZoomRotate.enableRotation();
+        }
+      };
       window.setUserLocation = function (lat, lon) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
         const source = map.getSource("user");

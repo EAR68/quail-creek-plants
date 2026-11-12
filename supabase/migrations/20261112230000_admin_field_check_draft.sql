@@ -1,8 +1,8 @@
--- DRAFT. Do not apply.
---
--- Not applied to qcw-staging (hygtvkiwgcqxmzxjvpwl) or qcw-production
--- (uagcaktdfuydmthawjig). Phase 1 design only. See
--- docs/admin-field-check-plan.md.
+-- Field check. Apply on qcw-staging only, after
+-- 20261102180000_photo_spots.sql, using docs/staging-field-check-runbook.md.
+-- Do not apply to qcw-production (uagcaktdfuydmthawjig) until Eric approves.
+-- This file does not insert an admin email. The staging seed is
+-- scripts/staging/seed-admin.sql. See docs/admin-field-check-plan.md.
 --
 -- Apply to staging only after that plan is approved. Apply to production
 -- only with Eric's separate approval. This file does not insert an admin
@@ -214,12 +214,22 @@ security invoker
 set search_path = ''
 as $function$
   select (
-    2 * 6371000 * pg_catalog.asin(pg_catalog.least(1::float8, pg_catalog.sqrt(
-      pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lat2 - lat1)::float8) / 2), 2)
-      + pg_catalog.cos(pg_catalog.radians(lat1::float8))
-        * pg_catalog.cos(pg_catalog.radians(lat2::float8))
-        * pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lon2 - lon1)::float8) / 2), 2)
-    )))
+    2 * 6371000 * pg_catalog.asin(
+      case
+        when pg_catalog.sqrt(
+          pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lat2 - lat1)::float8) / 2), 2)
+          + pg_catalog.cos(pg_catalog.radians(lat1::float8))
+            * pg_catalog.cos(pg_catalog.radians(lat2::float8))
+            * pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lon2 - lon1)::float8) / 2), 2)
+        ) > 1 then 1::float8
+        else pg_catalog.sqrt(
+          pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lat2 - lat1)::float8) / 2), 2)
+          + pg_catalog.cos(pg_catalog.radians(lat1::float8))
+            * pg_catalog.cos(pg_catalog.radians(lat2::float8))
+            * pg_catalog.power(pg_catalog.sin(pg_catalog.radians((lon2 - lon1)::float8) / 2), 2)
+        )
+      end
+    )
   )::numeric;
 $function$;
 

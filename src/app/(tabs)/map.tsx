@@ -10,6 +10,7 @@ import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { PlantMap } from "@/components/PlantMap";
+import { FieldCheckMode, type FieldCheckHandle } from "@/components/FieldCheckMode";
 import { SpotSheet } from "@/components/SpotSheet";
 import { PlantRow } from "@/components/PlantRow";
 import { calloutBody } from "@/components/calloutText";
@@ -23,6 +24,8 @@ import { closestMeters, distanceLabel } from "@/data/distance";
 import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
 import { useCatalog, useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
+import { setFieldCheckTabsHidden } from "@/state/fieldCheckChrome";
+import { useTeamAuth } from "@/state/TeamAuth";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { mapFailureCopy, mapFallbackLayout } from "@/components/mapFallback";
@@ -93,6 +96,16 @@ export default function MapScreen() {
   const yardPreview = __DEV__ && params.yard === "1" && Boolean(focusPlant);
   const { scrollRef: listScrollRef, onListLayout, onRowLayout } = usePlantListReturn();
   const catalog = useCatalog();
+  const team = useTeamAuth();
+  const [fieldOn, setFieldOn] = useState(false);
+  const fieldCheck = team.isAdmin && fieldOn;
+  const fieldRef = useRef<FieldCheckHandle>(null);
+  const [mapView, setMapView] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
+  useEffect(() => {
+    setFieldCheckTabsHidden(fieldCheck);
+    return () => setFieldCheckTabsHidden(false);
+  }, [fieldCheck]);
   const plants = useMemo(() => {
     const list = catalog.plants;
     if (!yardPreview || !focusPlant) return list;
@@ -558,7 +571,7 @@ export default function MapScreen() {
   }
 
   return (
-    <View ref={screenRef} style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+    <View ref={screenRef} style={[styles.screen, fieldCheck && styles.fieldBorder]} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
       <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
         Map
       </AppText>
@@ -582,7 +595,15 @@ export default function MapScreen() {
             : null
         }
         reduceMotion={reduceMotion}
+        fieldCheck={fieldCheck}
+        centerRequest={centerRequest}
+        onView={fieldCheck ? setMapView : undefined}
+        onPinHold={(id, spot) => fieldRef.current?.startMove(id, spot ?? 1)}
         onSelect={(id, spot) => {
+          if (fieldCheck) {
+            fieldRef.current?.selectSpot(id, spot ?? 1);
+            return;
+          }
           if (seeAll) {
             if (id === focusPlant && spot) {
               const next = spotSelection(spot);
@@ -726,6 +747,16 @@ export default function MapScreen() {
       >
         {browseHidden ? null : (
         <>
+        {team.isAdmin && !fieldCheck ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Field check"
+            onPress={() => setFieldOn(true)}
+            style={styles.fieldCheck}
+          >
+            <AppText kind="button" color={theme.colors.onColor}>Field check</AppText>
+          </Pressable>
+        ) : null}
         <AppButton
           label={busy ? "Finding you…" : "Center on me"}
           onPress={() => void showMe()}
@@ -1196,11 +1227,37 @@ export default function MapScreen() {
           <SavedPlantsNote />
         </View>
       ) : null}
+      {fieldCheck ? (
+        <FieldCheckMode
+          ref={fieldRef}
+          plants={plants}
+          userId={team.userId}
+          accessToken={team.accessToken}
+          fontScale={fontScale}
+          mapCenter={mapView}
+          onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}
+          onClose={() => setFieldOn(false)}
+          onRefreshCatalog={() => void catalog.refresh()}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fieldBorder: {
+    borderWidth: 4,
+    borderColor: theme.colors.sky,
+  },
+  fieldCheck: {
+    minHeight: 56,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.sky,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.md,
+    marginBottom: theme.space.sm,
+  },
   screen: {
     flex: 1,
     backgroundColor: theme.colors.sand,

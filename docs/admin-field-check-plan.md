@@ -1,6 +1,6 @@
 # Admin field check (v1 plan)
 
-Status: design only. This document and `supabase/migrations/20261112230000_admin_field_check_draft.sql` are the whole change. The migration is a draft. It has not been applied to qcw-staging (`hygtvkiwgcqxmzxjvpwl`) or qcw-production (`uagcaktdfuydmthawjig`). No app feature code is in this change. Do not run `supabase db push`, the Supabase SQL editor, or `apply_migration` for this file until Eric approves the open questions below and explicitly approves a staging apply.
+Status: implementation is in the app. The migration has not been applied to qcw-staging (`hygtvkiwgcqxmzxjvpwl`) or qcw-production (`uagcaktdfuydmthawjig`). Apply staging with `docs/staging-field-check-runbook.md`. Do not apply it to production until Eric says so.
 
 The screen design is Kai Moreno's UX spec of 12 Nov 2026 (12 screens, plus the overview board). Where that spec and the earlier field-check notes differ, the UX spec wins. Sign-in on that board is a placeholder. This plan fills it with a six-digit email code.
 
@@ -155,7 +155,7 @@ After a successful save, this phone calls the existing `catalog.refresh()` so it
 
 ## Field check on the map
 
-Pins are WebGL layers inside the map WebView (`src/components/mapHtml.ts`, hosted by `PlantMap` on `src/app/(tabs)/map.tsx`). The map file already records that DOM markers stick on this Android WebView and that writing `left`/`top` cancels drags. Field check does not use a DOM marker, and it does not use a long-press.
+Pins are WebGL layers inside the map WebView (`src/components/mapHtml.ts`, hosted by `PlantMap` on `src/app/(tabs)/map.tsx`). The map file already records that DOM markers stick on this Android WebView and that writing `left`/`top` cancels drags. Field check does not use a DOM marker. Move pin is a button. An admin can also long-press a pin, and that opens the same move flow. The pin exposes an accessibility hint and a long-press action.
 
 Residents never see this mode. The "Field check" button is the way in, and only for an admin.
 
@@ -273,10 +273,10 @@ These were open in the first draft. The 12 Nov 2026 screens decide them:
 - Undo is the 10-second toast, then "Undo last move" in the sheet until the admin leaves field check.
 - Offline edits queue and show a clock. They are not rejected for lack of a network.
 
-## Open questions for Eric
+## Decisions from Eric
 
-1. Which email should receive the sign-in code? The About screen lists `quailcreekwonder@gmail.com`. Confirm that address, or send a different one. It will be stored only in `field_admin.admin_emails` on the server, in a follow-up statement, not in this draft and not in the app.
-2. What display name should the sheet use in "Last checked Nov 12 by …"? The mockups say Eric. A blank name is shown as "Team member". The email is not shown there.
-3. Staging has no `photo_spots` view and no `photos.location_id`. Production does. Should the existing photo-spot migration be applied to staging before field-check testing? This draft does not do that.
-4. When `yard_spots_publishable` is turned on later, a field-check move of a yard pin keeps it approved and keeps owner consent. Direct edits and the importer still clear consent and set the spot back to pending. Is that the rule you want?
-5. Adding another admin later: is a private insert of their email and display name enough for v1, with no screen for it?
+- Move pin stays a button. In field check, an admin can also long-press a pin. That shortcut opens the same move flow. The pin has an accessibility hint and a long-press action, so it is not a hidden-only path.
+- The first admin email is `ericrosenberg@gmail.com`, display name `Eric`. It is seeded by `scripts/staging/seed-admin.sql`, not by the app and not by the migration.
+- Staging is the test project, including the photo-spot migration. Production is not changed from this branch.
+- A field-check move of a yard spot that is on the map keeps `status = approved` and leaves `owner_ok_at` and `owner_ok_by` as they were. The importer still clears consent.
+- v1 has no admin-management screen. `docs/add-admin.sql` is the private snippet for adding someone later.

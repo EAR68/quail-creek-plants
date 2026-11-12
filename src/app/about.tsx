@@ -1,15 +1,18 @@
 import * as Application from "expo-application";
-import { Platform, StyleSheet, View } from "react-native";
+import { router } from "expo-router";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { appVersionLabel, installedAppVersion } from "@/components/appVersion";
 import { openLink } from "@/components/FormattedText";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText, BackBar } from "@/components/ui";
+import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
 
 const EMAIL = "quailcreekwonder@gmail.com";
 
 export default function AboutScreen() {
+  const team = useTeamAuth();
   const installed = installedAppVersion(
     Application.nativeApplicationVersion,
     Application.nativeBuildVersion,
@@ -77,6 +80,35 @@ export default function AboutScreen() {
       <AppText kind="caption" color={theme.colors.inkMuted}>
         {appVersionLabel(installed.version, installed.build)}
       </AppText>
+      <View style={styles.teamDivider} />
+      {team.signedIn ? (
+        <View style={styles.teamRow}>
+          <AppText color={theme.colors.inkMuted}>Signed in as team member</AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Sign out"
+            onPress={() => {
+              Alert.alert("Sign out of team tools?", undefined, [
+                { text: "Cancel", style: "cancel" },
+                { text: "Sign out", onPress: () => void team.signOut() },
+              ]);
+            }}
+            style={styles.signOut}
+          >
+            <AppText kind="button" color={theme.colors.saguaro}>Sign out</AppText>
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Team sign-in"
+          onPress={() => router.push("/team-sign-in")}
+          style={styles.teamRow}
+        >
+          <AppText color={theme.colors.inkMuted}>Team sign-in</AppText>
+          <AppText color={theme.colors.inkMuted}>›</AppText>
+        </Pressable>
+      )}
     </Screen>
   );
 }
@@ -88,5 +120,22 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     ...theme.shadow.card,
+  },
+  teamDivider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+    marginTop: theme.space.lg,
+  },
+  teamRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  signOut: {
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: "center",
+    paddingHorizontal: theme.space.sm,
   },
 });

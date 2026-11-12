@@ -55,6 +55,10 @@ export function PlantMap({
   reduceMotion = false,
   chrome = null,
   announceList = false,
+  fieldCheck = false,
+  onPinHold,
+  onView,
+  centerRequest = null,
 }: {
   pins: MapPinInput[];
   userLocation?: LatLon | null;
@@ -82,6 +86,11 @@ export function PlantMap({
   chrome?: MapChromePayload | null;
   /** On the map tab, point screen readers at Show list. */
   announceList?: boolean;
+  /** Admins only. Long-press on a pin starts the same move flow as Move pin. */
+  fieldCheck?: boolean;
+  onPinHold?: (id: string, spot?: number) => void;
+  onView?: (point: { latitude: number; longitude: number }) => void;
+  centerRequest?: { latitude: number; longitude: number; token: number } | null;
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
   const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
@@ -357,6 +366,16 @@ export function PlantMap({
     else if (ready) onAvailability?.(true);
   }, [failed, onAvailability, ready]);
 
+  useEffect(() => {
+    if (!ready) return;
+    mapRef.current?.setFieldCheck(fieldCheck);
+  }, [fieldCheck, ready]);
+
+  useEffect(() => {
+    if (!ready || !centerRequest) return;
+    mapRef.current?.restoreView(centerRequest.longitude, centerRequest.latitude, viewZoom.current ?? 18);
+  }, [centerRequest, ready]);
+
   function onMessage(raw: string) {
     try {
       const message = JSON.parse(raw) as MapBridgeMessage & {
@@ -391,8 +410,16 @@ export function PlantMap({
         const lng = Number((message as { lng?: number }).lng);
         const lat = Number((message as { lat?: number }).lat);
         const zoom = Number((message as { zoom?: number }).zoom);
-        if (Number.isFinite(lng) && Number.isFinite(lat)) viewPoint.current = { longitude: lng, latitude: lat };
+        if (Number.isFinite(lng) && Number.isFinite(lat)) {
+          viewPoint.current = { longitude: lng, latitude: lat };
+          onView?.({ latitude: lat, longitude: lng });
+        }
         if (Number.isFinite(zoom)) viewZoom.current = zoom;
+      }
+      if (message.type === "pin-hold" && message.id) {
+        const spot = typeof message.spot === "number" ? message.spot : Number(message.spot);
+        onPinHold?.(message.id, Number.isFinite(spot) && spot > 0 ? spot : undefined);
+        return;
       }
       if (message.type === "webgl-lost") loseProcess("webgl-lost");
       if (message.type === "tiles-incomplete") {

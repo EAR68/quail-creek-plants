@@ -8,6 +8,7 @@ import { TAB_LABEL_FLOOR_PX, TAB_ROW_MIN_DP, TAB_SLOT_PAD, type TabBarLayout } f
 import { watchTabLabel } from "@/components/tabLabel";
 import { useTabBarLayout } from "@/components/useLargeType";
 import { theme } from "@/theme/theme";
+import { useFieldCheckTabsHidden } from "@/state/fieldCheckChrome";
 
 const noHyphen = { hyphens: "none" } as TextStyle;
 
@@ -21,6 +22,7 @@ const TABS = [
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const layout = useTabBarLayout(TABS.map((tab) => tab.label));
+  const hideTabs = useFieldCheckTabsHidden();
   return (
     <Tabs style={styles.tabs}>
       <TabSlot style={styles.slot} />
@@ -28,6 +30,7 @@ export default function TabLayout() {
         role="navigation"
         accessibilityLabel="Sections"
         style={{
+          display: hideTabs ? "none" : "flex",
           ...styles.bar,
           flexWrap: layout.rows === 2 ? "wrap" : "nowrap",
           paddingBottom: Math.max(insets.bottom, theme.space.sm),
