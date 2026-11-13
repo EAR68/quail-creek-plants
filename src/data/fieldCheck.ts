@@ -17,6 +17,8 @@ export const HOLD_HINT = "Tip: press and hold a pin to move it.";
 export const HOLD_HINT_VISITS = 3;
 export const HOLD_HINT_KEY = "quail-creek.field-check-hint-visits.v1";
 export const RESEND_WAIT_MS = 30_000;
+export const RESEND_READY = "You can send a new code now";
+export const RESEND_DISABLED_FILL = "#EADBC2";
 export const CODE_REJECTED = "That code didn't work. Check the email and try again.";
 export const CODE_EXPIRED = "Code expired. Send a new one.";
 
@@ -180,6 +182,35 @@ function paintHold(state: LongPressState, now: number, done: boolean): LongPress
     cancelledAsPan: false,
     dragOnRelease: false,
   };
+}
+
+export function resendButtonFace(enabled: boolean): {
+  backgroundColor: string;
+  borderColor: string;
+  borderWidth: number;
+  color: string;
+} {
+  if (!enabled) {
+    return {
+      backgroundColor: RESEND_DISABLED_FILL,
+      borderColor: "#1F1A17",
+      borderWidth: 1.5,
+      color: "rgba(31,26,23,0.7)",
+    };
+  }
+  return { backgroundColor: "#FFFFFF", borderColor: "#2F5D3A", borderWidth: 2, color: "#2F5D3A" };
+}
+
+/** Announce once, when the countdown reaches zero. Ticks stay silent. */
+export function resendReadyAnnouncement(wasEnabled: boolean, enabled: boolean): string | null {
+  if (!wasEnabled && enabled) return RESEND_READY;
+  return null;
+}
+
+export function signedInAs(displayName: string | null | undefined): string {
+  const name = displayName?.trim() ?? "";
+  if (!name || name === "Team member") return "Signed in as team member";
+  return `Signed in as ${name}`;
 }
 
 export function resendCodeLabel(sentAt: number, now: number): { enabled: boolean; label: string } {

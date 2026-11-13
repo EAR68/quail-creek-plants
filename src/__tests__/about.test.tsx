@@ -22,6 +22,7 @@ function host(name: string) {
 }
 
 vi.mock("react-native", () => ({
+  Modal: host("Modal"),
   Platform: { OS: "android", select: (options: { android?: unknown }) => options.android },
   Pressable: host("Pressable"),
   RefreshControl: host("RefreshControl"),

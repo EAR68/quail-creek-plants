@@ -1,12 +1,14 @@
 import * as Application from "expo-application";
 import { router } from "expo-router";
-import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { appVersionLabel, installedAppVersion } from "@/components/appVersion";
 import { emailLinkText } from "@/components/emailLink";
 import { openLink } from "@/components/FormattedText";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText, BackBar } from "@/components/ui";
+import { signedInAs } from "@/data/fieldCheck";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
 
@@ -14,6 +16,7 @@ const EMAIL = "quailcreekwonder@gmail.com";
 
 export default function AboutScreen() {
   const team = useTeamAuth();
+  const [askSignOut, setAskSignOut] = useState(false);
   const installed = installedAppVersion(
     Application.nativeApplicationVersion,
     Application.nativeBuildVersion,
@@ -91,19 +94,14 @@ export default function AboutScreen() {
       <View style={styles.teamDivider} />
       {team.signedIn ? (
         <View style={styles.signedIn}>
-          <AppText color={theme.colors.inkMuted}>Signed in as team member</AppText>
+          <AppText color={theme.colors.inkMuted}>{signedInAs(team.displayName)}</AppText>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Sign out"
-            onPress={() => {
-              Alert.alert("Sign out of team tools?", undefined, [
-                { text: "Cancel", style: "cancel" },
-                { text: "Sign out", onPress: () => void team.signOut() },
-              ]);
-            }}
+            onPress={() => setAskSignOut(true)}
             style={styles.signOut}
           >
-            <AppText kind="button" color={theme.colors.saguaro}>Sign out</AppText>
+            <AppText style={styles.signOutLabel} color={theme.colors.terracotta}>Sign out</AppText>
           </Pressable>
         </View>
       ) : (
@@ -117,6 +115,27 @@ export default function AboutScreen() {
           <AppText color={theme.colors.teamSignInLabel}>›</AppText>
         </Pressable>
       )}
+      <Modal visible={askSignOut} transparent animationType="fade" onRequestClose={() => setAskSignOut(false)}>
+        <View style={styles.modal}>
+          <View style={styles.dialog} accessibilityViewIsModal>
+            <AppText kind="title3">Sign out of team tools?</AppText>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => setAskSignOut(false)} style={styles.dialogButton}>
+              <AppText style={styles.dialogLabel}>Cancel</AppText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
+              onPress={() => {
+                setAskSignOut(false);
+                void team.signOut();
+              }}
+              style={styles.dialogButton}
+            >
+              <AppText style={styles.dialogLabel} color={theme.colors.terracotta}>Sign out</AppText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -153,5 +172,32 @@ const styles = StyleSheet.create({
     minHeight: 48,
     justifyContent: "center",
     paddingHorizontal: theme.space.lg,
+  },
+  signOutLabel: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  modal: {
+    flex: 1,
+    justifyContent: "center",
+    padding: theme.space.lg,
+    backgroundColor: "rgba(31,26,23,0.45)",
+  },
+  dialog: {
+    gap: theme.space.md,
+    padding: theme.space.lg,
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.colors.sand,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+  },
+  dialogButton: {
+    minHeight: 48,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  dialogLabel: {
+    fontSize: 16,
+    fontWeight: "700",
   },
 });

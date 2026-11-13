@@ -81,7 +81,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
 </head>
 <body>
   <div id="map" role="region" aria-label="${label}"></div>
-  <p class="map-credit" style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:700 16px/1.3 sans-serif;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
+  <p class="map-credit" style="position:absolute;left:8px;bottom:8px;margin:0;background:#FFF9F0;color:#1C140E;font:400 16px/1.3 sans-serif;font-weight:400;padding:8px 10px;border-radius:8px;z-index:2;">© OpenStreetMap contributors, via OpenFreeMap</p>
   <script>
     window.qcPost = function (message) {
       try {
@@ -1155,9 +1155,22 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
         const full = Math.max(1, Number(chrome.fontScale) || 1);
         const credit = document.querySelector(".map-credit");
-        if (credit) credit.style.fontSize = Math.round(16 * full) + "px";
+        if (credit) {
+          credit.style.fontSize = Math.round(16 * full) + "px";
+          credit.style.fontWeight = "400";
+          credit.style.display = full >= 1.5 ? "none" : "";
+        }
         const attrib = document.querySelector(".maplibregl-ctrl-attrib");
-        if (attrib) attrib.style.fontSize = Math.round(14 * full) + "px";
+        if (attrib) {
+          attrib.style.fontSize = Math.round(14 * full) + "px";
+          if (full >= 1.5) {
+            attrib.classList.add("maplibregl-compact");
+            attrib.removeAttribute("open");
+          } else {
+            attrib.classList.remove("maplibregl-compact", "maplibregl-compact-show");
+            attrib.setAttribute("open", "");
+          }
+        }
       }
       function applyFontScale() {
         paintZoomButtons();

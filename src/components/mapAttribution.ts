@@ -2,6 +2,12 @@
  * OpenStreetMap credit, in pixels from the bottom of the map.
  * An open plant card covers that many pixels, so the credit sits just above it.
  */
+/** At 1.5x and above the long credit collapses into MapLibre's info button. */
+export function attributionCompact(fontScale: number): boolean {
+  const scale = Number(fontScale);
+  return Number.isFinite(scale) && scale >= 1.5;
+}
+
 export function attributionBottom(sheetHeight: number): number {
   const sheet = Math.max(0, Math.round(Number(sheetHeight) || 0));
   return 8 + sheet;

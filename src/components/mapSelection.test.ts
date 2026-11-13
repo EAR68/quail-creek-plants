@@ -69,7 +69,7 @@ describe("selected map chrome", () => {
     expect(source).toContain("FOCUS_WHEN_CONTROLS_RETURN");
     expect(source).toContain("setAccessibilityFocus");
     expect(source).toContain("browseFadeDuration");
-    expect(source).toContain("browseControls: fieldCheck || selectedId || seeAll ? 0 : 1");
+    expect(source).toContain("browseControls: selectedId || seeAll ? 0 : 1");
     expect(source).toContain("styles.srOnly");
     expect(source).not.toContain("styles.titleChip");
     expect(source).toContain('accessibilityRole="header"');

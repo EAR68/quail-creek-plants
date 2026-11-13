@@ -69,6 +69,21 @@ describe("team sign-in email field", () => {
     expect(screen).toContain('{busy ? "Sending…" : "Send code"}');
     expect(screen.includes("ActivityIndicator")).toBe(false);
   });
+
+  it("centers Sign in and the resend button, and marks a wrong code", () => {
+    const screen = readFileSync("src/app/team-sign-in.tsx", "utf8");
+    expect(screen).toMatch(/signIn:\s*\{[^}]*alignItems:\s*"center"/);
+    expect(screen).toMatch(/signIn:\s*\{[^}]*justifyContent:\s*"center"/);
+    expect(screen).toContain("fontSize: 18");
+    expect(screen).toContain('fontWeight: "700"');
+    expect(screen).toContain("resendButtonFace(resend.enabled)");
+    expect(screen).toContain("announceForAccessibility(RESEND_READY)");
+    expect(screen).toContain("✓ Code sent. Check your email.");
+    expect(screen).toContain("#E3EDE5");
+    expect(screen).toContain("⚠");
+    expect(screen).toContain('setCode("")');
+    expect(screen).toContain("codeRef.current?.focus()");
+  });
 });
 
 describe("team sign-in row", () => {

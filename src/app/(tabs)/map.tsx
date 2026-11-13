@@ -342,12 +342,12 @@ export default function MapScreen() {
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
-      controlsRight: fieldCheck || selectedId || seeAll ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
-      browseControls: fieldCheck || selectedId || seeAll ? 0 : 1,
+      controlsRight: selectedId || seeAll ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
+      browseControls: selectedId || seeAll ? 0 : 1,
       zoomHeight: zoom.columnHeight,
       zoomButton: zoom.size,
       zoomFont: zoom.fontSize,
-      controlRects: fieldCheck || selectedId || seeAll ? [] : controlBoxes,
+      controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
@@ -745,9 +745,9 @@ export default function MapScreen() {
           />
         </View>
       )}
-      {mapAvailable && !fieldCheck ? (
+      {mapAvailable ? (
       <Animated.View
-        style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
+        style={[styles.controls, { top: fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8 : chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
         pointerEvents={selectedId ? "none" : "box-none"}
         accessibilityElementsHidden={Boolean(selectedId)}
         importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
@@ -767,7 +767,7 @@ export default function MapScreen() {
             }}
             style={styles.fieldCheck}
           >
-            <AppText kind="button" color={theme.colors.onColor}>Field check</AppText>
+            <AppText kind="button" color={theme.colors.onColor}>📋 Field check</AppText>
           </Pressable>
         ) : null}
         <AppButton
@@ -845,7 +845,7 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       ) : null}
-      {mapAvailable && showFilters && !fieldCheck ? (
+      {mapAvailable && showFilters ? (
         <View ref={bindPanel} onLayout={syncControlBoxes} style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
@@ -853,7 +853,7 @@ export default function MapScreen() {
           ) : null}
         </View>
       ) : null}
-      {showList && !fieldCheck ? (
+      {showList ? (
         <View ref={bindListSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <AppText kind="title3" accessibilityRole="header">
@@ -895,7 +895,7 @@ export default function MapScreen() {
           </ScrollView>
         </View>
       ) : null}
-      {clusterPlants.length > 0 && !fieldCheck ? (
+      {clusterPlants.length > 0 ? (
         <View ref={bindClusterSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <View style={styles.grow}>

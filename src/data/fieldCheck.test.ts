@@ -34,7 +34,11 @@ import {
   nudgeCoordinate,
   pinMoveAccessibility,
   reduceLongPress,
+  RESEND_READY,
+  resendButtonFace,
   resendCodeLabel,
+  resendReadyAnnouncement,
+  signedInAs,
   fieldCheckBarHeight,
   saveTimedOut,
   stepAccessibilityLabel,
@@ -178,15 +182,28 @@ describe("field check move rules", () => {
     expect(mode).toContain("maxFontSizeMultiplier={1.5}");
     expect(mode).toContain('flexShrink: 0');
     const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
-    expect(map).toContain("mapAvailable && !fieldCheck");
-    expect(map).toContain("fieldCheckBarHeight(fontScale)");
-    expect(map).toContain("browseControls: fieldCheck || selectedId || seeAll ? 0 : 1");
+    expect(map).toContain("fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8");
+    expect(map).toContain("team.isAdmin && !fieldCheck");
+    expect(map).not.toContain("mapAvailable && !fieldCheck");
+    expect(map).toContain("📋 Field check");
     const about = readFileSync("src/app/about.tsx", "utf8");
     const signedAt = about.indexOf("team.signedIn");
     const signed = about.slice(signedAt, about.indexOf("router.push", signedAt));
     expect(signed).toContain("styles.signedIn");
     expect(about).toMatch(/signedIn:\s*\{[^}]*flexDirection:\s*"column"/);
     expect(about).toMatch(/signOut:\s*\{[^}]*minHeight:\s*48/);
+    expect(about).toContain("signedInAs(team.displayName)");
+    expect(about).not.toContain("Alert.alert");
+    expect(about).toContain("Sign out of team tools?");
+    expect(signedInAs("Eric")).toBe("Signed in as Eric");
+    expect(signedInAs(null)).toBe("Signed in as team member");
+    expect(signedInAs("Team member")).toBe("Signed in as team member");
+    expect(resendButtonFace(false)).toMatchObject({ backgroundColor: "#EADBC2", borderWidth: 1.5, color: "rgba(31,26,23,0.7)" });
+    expect(resendButtonFace(true).borderColor).toBe("#2F5D3A");
+    expect(resendReadyAnnouncement(false, false)).toBeNull();
+    expect(resendReadyAnnouncement(true, true)).toBeNull();
+    expect(resendReadyAnnouncement(false, true)).toBe(RESEND_READY);
+    expect(RESEND_READY).toBe("You can send a new code now");
   });
 
   it("turns a save into an error after 15 seconds", () => {

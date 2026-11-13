@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
 
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar } from "@/components/ui";
-import { CODE_SEND_TIMEOUT, CODE_SEND_TIMEOUT_MS, resendCodeLabel } from "@/data/fieldCheck";
+import { CODE_SEND_TIMEOUT, CODE_SEND_TIMEOUT_MS, RESEND_READY, resendButtonFace, resendCodeLabel, resendReadyAnnouncement } from "@/data/fieldCheck";
 import { TEAM_SIGN_IN_INTRO, emailLooksValid, teamSignInStage } from "@/data/teamSignIn";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
@@ -17,14 +17,26 @@ export default function TeamSignInScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const codeRef = useRef<TextInput>(null);
+  const resendWasEnabled = useRef(false);
   const resend = sentAt == null ? { enabled: false, label: "Send a new code" } : resendCodeLabel(sentAt, now);
+  const resendFace = resendButtonFace(resend.enabled);
   const stage = teamSignInStage(sentAt != null);
 
   useEffect(() => {
-    if (sentAt == null) return;
+    if (sentAt == null) {
+      resendWasEnabled.current = false;
+      return;
+    }
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, [sentAt]);
+
+  useEffect(() => {
+    const announcement = resendReadyAnnouncement(resendWasEnabled.current, resend.enabled);
+    resendWasEnabled.current = resend.enabled;
+    if (announcement) AccessibilityInfo.announceForAccessibility(RESEND_READY);
+  }, [resend.enabled]);
 
   function submitEmail() {
     if (!emailLooksValid(email) || busy) return;
@@ -54,8 +66,11 @@ export default function TeamSignInScreen() {
     setError(null);
     const message = await team.verifyCode(email, code);
     setBusy(false);
-    if (message) setError(message);
-    else router.back();
+    if (message) {
+      setError(message);
+      setCode("");
+      codeRef.current?.focus();
+    } else router.back();
   }
 
   return (
@@ -80,11 +95,16 @@ export default function TeamSignInScreen() {
           />
         </>
       ) : null}
-      {stage.sentLine ? <AppText style={styles.sent}>Code sent. Check your email.</AppText> : null}
+      {stage.sentLine ? (
+        <View style={styles.sent}>
+          <AppText>✓ Code sent. Check your email.</AppText>
+        </View>
+      ) : null}
       {stage.codeField ? (
         <>
           <AppText kind="title3">6-digit code</AppText>
           <TextInput
+            ref={codeRef}
             value={code}
             onChangeText={setCode}
             keyboardType="number-pad"
@@ -93,13 +113,13 @@ export default function TeamSignInScreen() {
             autoFocus
             accessibilityLabel="6-digit code"
             maxLength={6}
-            style={styles.field}
+            style={[styles.field, error ? styles.fieldError : null]}
           />
         </>
       ) : null}
       {error ? (
         <View accessibilityRole="alert" style={styles.error}>
-          <AppText>{error}</AppText>
+          <AppText>⚠ {error}</AppText>
         </View>
       ) : null}
       {stage.sendCode ? (
@@ -109,21 +129,21 @@ export default function TeamSignInScreen() {
       ) : null}
       {stage.signIn ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Sign in" disabled={busy} onPress={() => void verify()} style={styles.signIn}>
-          <AppText kind="button" color={theme.colors.onColor}>Sign in</AppText>
+          <AppText style={styles.actionLabel} color={theme.colors.onColor}>Sign in</AppText>
         </Pressable>
       ) : null}
       {stage.resend ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={resend.label}
+          accessibilityLabel="Send a new code"
           disabled={!resend.enabled || busy}
           onPress={() => {
             if (!resend.enabled) return;
             void send();
           }}
-          style={styles.secondary}
+          style={[styles.secondary, resendButtonFace(resend.enabled)]}
         >
-          <AppText kind="button" color={resend.enabled ? theme.colors.saguaro : theme.colors.inkMuted}>{resend.label}</AppText>
+          <AppText style={styles.actionLabel} color={resendFace.color}>{resend.label}</AppText>
         </Pressable>
       ) : null}
     </Screen>
@@ -141,7 +161,17 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     color: theme.colors.ink,
   },
-  sent: { color: theme.colors.saguaro },
+  sent: {
+    backgroundColor: "#E3EDE5",
+    borderRadius: theme.radius.md,
+    padding: theme.space.md,
+  },
+  fieldError: { borderColor: theme.colors.terracotta },
+  actionLabel: {
+    fontSize: 18,
+    fontWeight: "700",
+    textAlign: "center",
+  },
   error: {
     borderWidth: 2,
     borderColor: theme.colors.terracotta,
@@ -159,20 +189,15 @@ const styles = StyleSheet.create({
     minHeight: 60,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.saguaro,
-    color: theme.colors.onColor,
-    textAlign: "center",
-    lineHeight: 60,
-    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
   secondary: {
     minHeight: 56,
     borderRadius: theme.radius.md,
-    borderWidth: 2,
-    borderColor: theme.colors.saguaro,
-    color: theme.colors.saguaro,
-    textAlign: "center",
-    lineHeight: 56,
-    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.md,
   },
   busy: { opacity: 0.6 },
 });
