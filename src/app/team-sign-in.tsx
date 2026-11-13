@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
 
 import { Screen } from "@/components/Screen";
@@ -15,24 +15,26 @@ export default function TeamSignInScreen() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sentAt, setSentAt] = useState<number | null>(null);
+  const [countdownFrom, setCountdownFrom] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<"slow" | "sent" | null>(null);
   const [busy, setBusy] = useState(false);
   const codeRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const resendWasEnabled = useRef(false);
-  const resend = sentAt == null ? { enabled: false, label: "Send a new code" } : resendCodeLabel(sentAt, now);
+  const resend = notice === "sent" && countdownFrom != null ? resendCodeLabel(countdownFrom, now) : { enabled: false, label: busy ? "Sending…" : "Send a new code" };
   const resendFace = resendButtonFace(resend.enabled);
   const stage = teamSignInStage(sentAt != null);
 
   useEffect(() => {
-    if (sentAt == null) {
+    if (countdownFrom == null) {
       resendWasEnabled.current = false;
       return;
     }
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
-  }, [sentAt]);
+  }, [countdownFrom]);
 
   useEffect(() => {
     const announcement = resendReadyAnnouncement(resendWasEnabled.current, resend.enabled);
@@ -57,6 +59,7 @@ export default function TeamSignInScreen() {
     setBusy(waiting.busy);
     setError(null);
     setNotice(null);
+    setCountdownFrom(null);
     const timer = setTimeout(() => {
       const slow = codeSendView({ elapsedMs: CODE_SEND_TIMEOUT_MS, settled: undefined });
       setBusy(slow.busy);
@@ -70,6 +73,7 @@ export default function TeamSignInScreen() {
     setError(settled.error);
     setNotice(settled.notice);
     if (settled.codeStep) setSentAt((current) => current ?? Date.now());
+    if (settled.notice === "sent") setCountdownFrom(Date.now());
   }
 
   async function verify() {
@@ -85,7 +89,7 @@ export default function TeamSignInScreen() {
   }
 
   return (
-    <Screen header={<BackBar label="Back" />} landmark="Team sign-in">
+    <Screen avoidKeyboard scrollRef={scrollRef} header={<BackBar label="Back" />} landmark="Team sign-in">
       <AppText kind="title1" accessibilityRole="header">Team sign-in</AppText>
       <AppText>{TEAM_SIGN_IN_INTRO}</AppText>
       {stage.email ? (
@@ -120,9 +124,11 @@ export default function TeamSignInScreen() {
             value={code}
             onChangeText={setCode}
             keyboardType="number-pad"
+            inputMode="numeric"
             textContentType="oneTimeCode"
             autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
             autoFocus
+            onFocus={() => scrollRef.current?.scrollToEnd({ animated: true })}
             accessibilityLabel="6-digit code"
             maxLength={6}
             style={[styles.field, error ? styles.fieldError : null]}

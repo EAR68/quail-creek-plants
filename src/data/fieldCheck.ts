@@ -42,6 +42,8 @@ export const RESEND_READY = "You can send a new code now";
 export const RESEND_DISABLED_FILL = "#EADBC2";
 export const CODE_REJECTED = "That code didn't work. Check the email and try again.";
 export const CODE_EXPIRED = "Code expired. Send a new one.";
+/** GoTrue uses one error for a wrong code and an expired code. */
+export const CODE_UNCLEAR = "That code didn't work or has expired. Check the email or send a new code.";
 
 export const PIN_MOVE_HINT = "Double-tap to open. Actions available: move pin.";
 export const PIN_MOVE_ACTION = { name: "move", label: "Move pin" } as const;
@@ -253,7 +255,19 @@ export const CODE_WINDOW_MS = 10 * 60 * 1000;
 export function verifyErrorCopy(message: string, elapsedMs?: number): string {
   const windowPassed = typeof elapsedMs === "number" && elapsedMs >= CODE_WINDOW_MS;
   if (windowPassed && /expired/i.test(message)) return CODE_EXPIRED;
-  return CODE_REJECTED;
+  return CODE_UNCLEAR;
+}
+
+export function bigMoveCopy(plant: string, spot: number, meters: number): string {
+  return `This moves ${plant} · Spot ${spot} about ${meters} m. That's farther than usual. Save anyway?`;
+}
+
+export function queuedSaveToast(spot: number): string {
+  return `Spot ${spot} will save when you're online.`;
+}
+
+export function waitingRowCopy(online: boolean): string {
+  return online ? "Waiting to save. Trying again…" : "Waiting to save (offline)";
 }
 
 export function lastCheckedLine(iso: string | null, name: string | null): string {

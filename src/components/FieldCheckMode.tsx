@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import * as Network from "expo-network";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, BackHandler, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, BackHandler, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
 
 import {
   HOLD_HINT,
@@ -11,14 +11,17 @@ import {
   arrowAccessibilityLabel,
   arrowDirectionFor,
   checkedSpotToday,
+  bigMoveCopy,
   fieldCheckLeave,
   freshSaveToken,
   metersPerPixel,
   moveDraftAfterMapMove,
   newRequestId,
+  queuedSaveToast,
   savedMoveToast,
   showWasHereMarker,
   spotWaitingToSave,
+  waitingRowCopy,
   gpsAccuracyCopy,
   holdHintVisible,
   lastCheckedLine,
@@ -74,6 +77,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   onMoveChange?: (moving: boolean) => void;
   onPanelHeight?: (height: number) => void;
   onCheckedToday?: (locationIds: readonly string[]) => void;
+  onQueued?: (items: readonly { spotId: string; latitude: number; longitude: number }[]) => void;
   onOfflineChange?: (offline: boolean) => void;
   refreshAccessToken: () => Promise<string | null>;
   onClose: () => void;
@@ -91,7 +95,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [errorCode, setErrorCode] = useState("");
   const [askLarge, setAskLarge] = useState(false);
   const [askLeave, setAskLeave] = useState<"move" | "queue" | null>(null);
-  const [toast, setToast] = useState<{ spot: number; at: number; requestId: string } | null>(null);
+  const [toast, setToast] = useState<{ spot: number; at: number; requestId: string; queued?: boolean } | null>(null);
   const [screenReader, setScreenReader] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [queue, setQueue] = useState<FieldQueueItem[]>([]);
@@ -232,6 +236,16 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   }, [draft, moving, phase, props.mapCenter, props.mapGesture, props.onCenter]);
 
   const mine = props.userId ? queueForUser(queue, props.userId) : [];
+  useEffect(() => {
+    props.onQueued?.(
+      mine
+        .filter((item) => item.status === "pending" || item.status === "saving")
+        .map((item) => ({ spotId: item.spotId, latitude: item.lat, longitude: item.lon })),
+    );
+  }, [mine, props.onQueued]);
+  useEffect(() => {
+    if (!moving && !selected) props.onPanelHeight?.(0);
+  }, [moving, selected, props.onPanelHeight]);
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
   const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
 
@@ -247,6 +261,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         accessibilityRole="button"
         accessibilityLabel={arrowAccessibilityLabel(direction, step)}
         disabled={phase === "saving"}
+        accessibilityState={{ disabled: phase === "saving" }}
         onPress={() => nudge(direction)}
         onPressIn={() => {
           const timer = setInterval(() => nudge(direction), HOLD_REPEAT_MS);
@@ -257,9 +272,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           if (timer) clearInterval(timer);
           holdTimers.delete(control);
         }}
-        style={styles.arrow}
+        style={[styles.arrow, phase === "saving" && styles.controlOff]}
       >
-        <AppText kind="button" maxFontSizeMultiplier={1.5} numberOfLines={1} color={theme.colors.onColor}>
+        <AppText kind="button" maxFontSizeMultiplier={1.5} numberOfLines={1} color={phase === "saving" ? "#544A42" : theme.colors.onColor}>
           {control === "up" ? "Up" : control === "down" ? "Down" : control === "left" ? "Left" : "Right"}
         </AppText>
       </Pressable>
@@ -354,7 +369,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     if (!online) {
       setPhase("edit");
       setError("");
-      setWaiting(true);
+      setMoving(false);
+      setToast({ spot: selected.number, at: Date.now(), requestId: item.requestId, queued: true });
+      AccessibilityInfo.announceForAccessibility(queuedSaveToast(selected.number));
       return;
     }
     const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
@@ -538,7 +555,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       {!online ? (
         <View style={styles.offline}>
           <View style={styles.cloud}>
-            <AppText style={styles.cloudMark}>☁</AppText>
+            <View style={styles.cloudPuff} />
+            <View style={styles.cloudPuffSmall} />
             <View style={styles.cloudSlash} />
           </View>
           <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"You're offline. Changes will save when you're back online."}</AppText>
@@ -546,7 +564,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       ) : null}
       </View>
       {moving && draft && origin ? (
-        <View pointerEvents="none" style={styles.hud}>
+        <View pointerEvents={phase === "saving" ? "auto" : "none"} style={styles.hud}>
           <View style={styles.crosshair} accessibilityElementsHidden>
             <View style={styles.crosshairArm} />
             <View style={[styles.crosshairArm, styles.crosshairArmAcross]} />
@@ -562,7 +580,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           </View>
         </View>
       ) : (
-        <View style={styles.hud} />
+        <View style={[styles.hud, selected ? styles.hudSheet : null]} />
       )}
       {moving && draft && origin ? (
         <View
@@ -576,8 +594,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             if (movedMeters(origin, draft) < 1) props.onCenter(origin.latitude, origin.longitude);
           }}
         >
+        <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
         <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panel}>
-          <AppText maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
           {gpsLine ? <AppText>{gpsLine}</AppText> : null}
           {gpsWeak ? <AppText>GPS is weak here. Check the pin before saving.</AppText> : null}
@@ -596,27 +614,30 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 key={size}
                 accessibilityRole="button"
                 accessibilityLabel={stepAccessibilityLabel(size, step === size)}
-                accessibilityState={{ selected: step === size }}
                 onPress={() => chooseStep(size)}
                 disabled={phase === "saving"}
-                style={[styles.step, styles.stepEqual, step === size && styles.stepOn, props.fontScale >= 1.5 && step === size && styles.stepUnderline]}
+                accessibilityState={{ disabled: phase === "saving", selected: step === size }}
+                style={[styles.step, styles.stepEqual, step === size && styles.stepOn, phase === "saving" && styles.controlOff]}
               >
-                <AppText kind="button" maxFontSizeMultiplier={1.5} color={step === size ? theme.colors.onColor : theme.colors.ink}>
-                  {props.fontScale < 1.5 && step === size ? `✓ ${size} m` : `${size} m`}
-                </AppText>
+                <View style={styles.stepLabel}>
+                  <AppText kind="button" maxFontSizeMultiplier={1.5} color={phase === "saving" ? "#544A42" : step === size ? theme.colors.onColor : theme.colors.ink}>
+                    {props.fontScale < 1.5 && step === size ? `✓ ${size} m` : `${size} m`}
+                  </AppText>
+                  {props.fontScale >= 1.5 && step === size && phase !== "saving" ? <View style={styles.stepUnderline} /> : null}
+                </View>
               </Pressable>
             ))}
           </View>
+        </ScrollView>
           {phase === "error" ? (
             <View accessibilityRole="alert" style={styles.error}>
               <AppText style={styles.warnIcon}>⚠</AppText>
-              <AppText>{error}</AppText>
+              <AppText style={styles.errorText}>{error}</AppText>
             </View>
           ) : null}
-        </ScrollView>
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} onPress={cancelMove} style={styles.cancel}>
-              <AppText kind="button">Cancel</AppText>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} accessibilityState={{ disabled: phase === "saving" }} onPress={cancelMove} style={[styles.cancel, phase === "saving" && styles.controlOff]}>
+              <AppText kind="button" color={phase === "saving" ? "#544A42" : theme.colors.ink}>Cancel</AppText>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -625,42 +646,59 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               onPress={() => (phase === "error" ? tryAgain() : void save(false))}
               style={[styles.save, (waiting || (moved === 0 && phase !== "error")) && styles.saveOff, phase === "saving" && styles.saving, phase === "error" && styles.tryAgain]}
             >
-              {phase === "saving" ? <ActivityIndicator color={theme.colors.ink} /> : null}
+              {phase === "saving" ? <View style={styles.spinner} /> : null}
               <AppText kind="button" color={phase === "saving" || waiting || (moved === 0 && phase !== "error") ? "#544A42" : theme.colors.onColor}>
                 {waiting ? "Waiting to save" : phase === "saving" ? "Saving…" : phase === "error" ? (errorCode === "not_admin" ? "Sign in" : "Try again") : "Save"}
               </AppText>
             </Pressable>
           </View>
         </View>
+      ) : selected ? (
+        <View
+          style={styles.sheetWrap}
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            if (height <= 0) return;
+            props.onPanelHeight?.(height);
+            props.onCenter(selected.latitude, selected.longitude);
+          }}
+        >
+          <ScrollView contentContainerStyle={styles.sheet}>
+            <AppText kind="title3">{`${selected.name} · Spot ${selected.number}`}</AppText>
+            <AppText>{lastCheckedLine(checks[selected.locationId]?.at ?? null, checks[selected.locationId]?.by ?? null)}</AppText>
+            {spotWaitingToSave(mine, selected.locationId) ? (
+              <View style={styles.waitingRow}>
+                <AppText style={styles.sheetIcon}>◷</AppText>
+                <AppText style={styles.errorText}>{waitingRowCopy(online)}</AppText>
+              </View>
+            ) : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => void confirmSpot()} style={styles.sheetButton}>
+              <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>✓</AppText>
+              <AppText kind="button" color={theme.colors.onColor}>Position confirmed</AppText>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Move pin" onPress={() => beginMove(selected, selected, "drag", null, false)} style={[styles.sheetButton, styles.sheetSky]}>
+              <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>✛</AppText>
+              <AppText kind="button" color={theme.colors.onColor}>Move pin</AppText>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Use my current location" onPress={() => void applyCurrentLocation()} style={[styles.sheetButton, styles.sheetPlain]}>
+              <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>◎</AppText>
+              <AppText kind="button" color={theme.colors.sky}>Use my current location</AppText>
+            </Pressable>
+            {toast && toast.spot === selected.number ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Undo last move" onPress={() => void undoLast()} style={[styles.sheetButton, styles.sheetPlain]}>
+                <AppText kind="button">Undo last move</AppText>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setSelected(null); props.onPanelHeight?.(0); }} style={[styles.sheetButton, styles.sheetClose]}>
+              <AppText kind="button">Close</AppText>
+            </Pressable>
+          </ScrollView>
+        </View>
       ) : (
         <View style={styles.idle}>
           <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
           {showHint ? <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText> : null}
           <AppText maxFontSizeMultiplier={1.5} numberOfLines={2}>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
-          {selected ? (
-            <View style={styles.sheet}>
-              <AppText kind="title3">{`${selected.name} · Spot ${selected.number}`}</AppText>
-              <AppText>{lastCheckedLine(checks[selected.locationId]?.at ?? null, checks[selected.locationId]?.by ?? null)}</AppText>
-              {spotWaitingToSave(mine, selected.locationId) ? <AppText>Waiting to save (offline)</AppText> : null}
-              <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => void confirmSpot()} style={styles.save}>
-                <AppText kind="button" color={theme.colors.onColor}>Position confirmed</AppText>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Move pin" onPress={() => beginMove(selected, selected, "drag", null, false)} style={styles.arrow}>
-                <AppText kind="button" color={theme.colors.onColor}>Move pin</AppText>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Use my current location" onPress={() => void applyCurrentLocation()} style={styles.cancel}>
-                <AppText kind="button" color={theme.colors.sky}>Use my current location</AppText>
-              </Pressable>
-              {toast && toast.spot === selected.number ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Undo last move" onPress={() => void undoLast()} style={styles.cancel}>
-                  <AppText kind="button">Undo last move</AppText>
-                </Pressable>
-              ) : null}
-              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setSelected(null)} style={styles.cancel}>
-                <AppText kind="button">Close</AppText>
-              </Pressable>
-            </View>
-          ) : null}
         </View>
       )}
       <View style={styles.srOnly} accessibilityElementsHidden={false}>
@@ -696,7 +734,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       </View>
       {toastOpen && toast ? (
         <View style={styles.toast}>
-          <AppText color={theme.colors.onColor}>{`Spot ${toast.spot} moved.`}</AppText>
+          <AppText color={theme.colors.onColor}>{toast.queued ? queuedSaveToast(toast.spot) : `Spot ${toast.spot} moved.`}</AppText>
           <AppText color={theme.colors.onColor}>Undo for 10 sec</AppText>
           <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={() => void undoLast()} style={styles.done}>
             <AppText kind="button">Undo</AppText>
@@ -706,12 +744,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       <Modal visible={askLarge} transparent animationType="fade" onRequestClose={() => setAskLarge(false)}>
         <View style={styles.modal}>
           <View style={styles.dialog}>
-            <AppText kind="title3">Big move</AppText>
-            <AppText>{`This moves Spot ${selected?.number ?? ""} about ${moved} m. That is farther than usual. Save anyway?`}</AppText>
+            <AppText kind="title3">⚠ Big move</AppText>
+            <AppText>{bigMoveCopy(selected?.name ?? "this plant", selected?.number ?? 0, moved)}</AppText>
             <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => setAskLarge(false)} style={styles.arrow}>
               <AppText kind="button" color={theme.colors.onColor}>Go back</AppText>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Save move" onPress={() => { setAskLarge(false); void save(true); }} style={styles.cancel}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Save move" onPress={() => { setAskLarge(false); void save(true); }} style={styles.saveMove}>
               <AppText kind="button" color={theme.colors.terracotta}>Save move</AppText>
             </Pressable>
           </View>
@@ -837,8 +875,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  cloud: { width: 28, height: 24, alignItems: "center", justifyContent: "center" },
-  cloudMark: { fontSize: 22, color: theme.colors.ink },
+  cloud: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
+  cloudPuff: { position: "absolute", width: 16, height: 10, borderRadius: 8, backgroundColor: theme.colors.ink, bottom: 3, left: 1 },
+  cloudPuffSmall: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: theme.colors.ink, top: 2, left: 8 },
   cloudSlash: {
     position: "absolute",
     width: 26,
@@ -879,6 +918,30 @@ const styles = StyleSheet.create({
   crossRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: theme.space.sm },
   moved: { minWidth: 96, textAlign: "center" },
   hud: { flex: 1, alignItems: "center", justifyContent: "center" },
+  hudSheet: { minHeight: 180 },
+  sheetWrap: { flexShrink: 1, maxHeight: "70%", backgroundColor: theme.colors.sand },
+  sheetButton: {
+    minHeight: 60,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.saguaro,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.space.sm,
+  },
+  sheetSky: { backgroundColor: theme.colors.sky },
+  sheetPlain: { backgroundColor: theme.colors.surface, borderWidth: 2, borderColor: theme.colors.ink },
+  sheetClose: { backgroundColor: "#EADBC2", borderWidth: 0 },
+  sheetIcon: { fontSize: 24, lineHeight: 28 },
+  waitingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+    borderRadius: theme.radius.md,
+    padding: theme.space.sm,
+  },
   crosshair: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
   crosshairArm: { position: "absolute", width: 28, height: 2, backgroundColor: theme.colors.ink },
   crosshairArmAcross: { width: 2, height: 28 },
@@ -915,7 +978,11 @@ const styles = StyleSheet.create({
   },
   stepEqual: { flex: 1 },
   stepOn: { backgroundColor: theme.colors.ink },
-  stepUnderline: { borderBottomWidth: 3, borderBottomColor: theme.colors.sky },
+  stepLabel: { alignItems: "center" },
+  stepUnderline: { height: 3, alignSelf: "stretch", backgroundColor: "#FFFFFF", marginTop: 2 },
+  controlOff: { backgroundColor: "#EADBC2" },
+  spinner: { width: 24, height: 24, borderRadius: 12, borderWidth: 3, borderColor: "#CDBFA8", borderTopColor: "#544A42" },
+  movingTitle: { fontSize: 18, fontWeight: "700", color: theme.colors.ink, paddingHorizontal: theme.space.md, paddingTop: theme.space.md },
   actions: {
     flexDirection: "row",
     gap: theme.space.sm,
@@ -945,13 +1012,26 @@ const styles = StyleSheet.create({
   saveOff: { backgroundColor: "#EADBC2" },
   saving: { backgroundColor: "#EADBC2", flexDirection: "row", gap: theme.space.sm },
   error: {
+    alignSelf: "stretch",
+    marginHorizontal: 16,
+    marginBottom: theme.space.sm,
     borderWidth: 4,
     borderColor: theme.colors.terracotta,
     backgroundColor: theme.colors.surface,
     padding: theme.space.md,
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: theme.space.sm,
+  },
+  errorText: { flex: 1, flexShrink: 1 },
+  saveMove: {
+    minHeight: 60,
+    borderWidth: 2,
+    borderColor: "#A3402A",
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
   },
   warnIcon: { fontSize: 24, color: theme.colors.terracotta },
   toast: {

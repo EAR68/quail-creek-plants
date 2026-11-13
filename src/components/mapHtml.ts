@@ -43,6 +43,12 @@ export type MapPinInput = {
   accessLabel?: string;
   /** A spot checked today wears a check badge once clustering is off. */
   checked?: boolean;
+  /** Field-check name chip, "Plant N". */
+  chip?: string;
+  /** Queued offline edit. Draws a clock badge and a waiting chip. */
+  waiting?: boolean;
+  /** Shifts a chip when another spot shares this coordinate. */
+  chipShift?: number;
 };
 
 /**
@@ -967,7 +973,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             strokeWidth: pin.strokeWidth || 3,
             stroke: pin.stroke || "#FFFFFF",
             zoomIn: pin.zoomIn ? 1 : 0,
-            checked: pin.checked ? 1 : 0
+            checked: pin.checked ? 1 : 0,
+            chip: pin.chip || "",
+            waiting: pin.waiting ? 1 : 0,
+            chipShift: pin.chipShift || 0
           }
         };
       }
@@ -1125,6 +1134,32 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         g.fill();
         g.stroke();
         const image = g.getImageData(0, 0, canvas.width, canvas.height);
+        if (!map.hasImage("field-chip")) {
+          const ink = document.createElement("canvas");
+          ink.width = canvas.width;
+          ink.height = canvas.height;
+          const inkPen = ink.getContext("2d");
+          if (inkPen) {
+            inkPen.beginPath();
+            inkPen.moveTo(x + radius, y);
+            inkPen.arcTo(x + w, y, x + w, y + h, radius);
+            inkPen.arcTo(x + w, y + h, x, y + h, radius);
+            inkPen.arcTo(x, y + h, x, y, radius);
+            inkPen.arcTo(x, y, x + w, y, radius);
+            inkPen.closePath();
+            inkPen.fillStyle = "#FFFFFF";
+            inkPen.strokeStyle = "#1F1A17";
+            inkPen.lineWidth = 4;
+            inkPen.fill();
+            inkPen.stroke();
+            map.addImage("field-chip", inkPen.getImageData(0, 0, ink.width, ink.height), {
+              pixelRatio: ratio,
+              stretchX: [[24, 72]],
+              stretchY: [[24, 72]],
+              content: [16, 16, 80, 80]
+            });
+          }
+        }
         if (!map.hasImage("label-chip")) {
           map.addImage("label-chip", image, {
             pixelRatio: ratio,
@@ -1217,6 +1252,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const radial = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / size;
         ["pin-label", "nearby-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
+          if (${options?.fieldCheck ? "true" : "false"} && layer === "pin-label") {
+            map.setLayoutProperty(layer, "text-size", 14);
+            return;
+          }
           map.setLayoutProperty(layer, "text-size", size);
           map.setLayoutProperty(layer, "text-radial-offset", ["coalesce", ["get", "radial"], radial]);
         });
@@ -1270,6 +1309,23 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const anchor = anchored ? place.anchor : focusedAnchor;
         map.setLayoutProperty("selected-label", "text-size", textSize);
         map.setLayoutProperty("selected-label", "text-variable-anchor", [anchor]);
+      }
+      function fieldChipLayout() {
+        return {
+          "text-field": ["get", "chip"],
+          "text-font": LABEL_FONT,
+          "text-size": 14,
+          "text-max-width": 10,
+          "text-anchor": "top",
+          "text-offset": ["match", ["get", "chipShift"], 1, ["literal", [2.4, 1.8]], 2, ["literal", [-2.4, 1.8]], ["literal", [0, 1.8]]],
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+          "icon-image": "field-chip",
+          "icon-text-fit": "both",
+          "icon-text-fit-padding": [4, 8, 4, 8],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true
+        };
       }
       function labelLayout(overlap, sortKey) {
         const layout = {
@@ -1606,6 +1662,18 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           paint: { "text-color": "#FFFFFF" }
         });
         map.addLayer({
+          id: "pin-checked-badge",
+          type: "circle",
+          source: "plants",
+          minzoom: LABEL_ZOOM,
+          filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "checked"], 1]],
+          paint: {
+            "circle-radius": 12,
+            "circle-color": "#2F5D3A",
+            "circle-translate": [18, -18]
+          }
+        });
+        map.addLayer({
           id: "pin-checked",
           type: "symbol",
           source: "plants",
@@ -1618,7 +1686,55 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             "text-allow-overlap": true,
             "text-ignore-placement": true
           },
-          paint: { "text-color": "#2F5D3A", "text-halo-color": "#FFFFFF", "text-halo-width": 2 }
+          paint: { "text-color": "#FFFFFF", "text-halo-color": "#2F5D3A", "text-halo-width": 3 }
+        });
+        map.addLayer({
+          id: "pin-wait-badge",
+          type: "circle",
+          source: "plants",
+          minzoom: LABEL_ZOOM,
+          filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "waiting"], 1]],
+          paint: {
+            "circle-radius": 12,
+            "circle-color": "#1F1A17",
+            "circle-translate": [18, -18]
+          }
+        });
+        map.addLayer({
+          id: "pin-wait-mark",
+          type: "symbol",
+          source: "plants",
+          minzoom: LABEL_ZOOM,
+          filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "waiting"], 1]],
+          layout: {
+            "text-field": "◷",
+            "text-size": 14,
+            "text-offset": [1.15, -1.25],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true
+          },
+          paint: { "text-color": "#FFFFFF" }
+        });
+        map.addLayer({
+          id: "pin-waiting",
+          type: "symbol",
+          source: "plants",
+          minzoom: LABEL_ZOOM,
+          filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "waiting"], 1]],
+          layout: {
+            "text-field": "Waiting to save",
+            "text-font": LABEL_FONT,
+            "text-size": 14,
+            "text-anchor": "top",
+            "text-offset": ["match", ["get", "chipShift"], 1, ["literal", [2.4, 3.4]], 2, ["literal", [-2.4, 3.4]], ["literal", [0, 3.4]]],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true,
+            "icon-image": "field-chip",
+            "icon-text-fit": "both",
+            "icon-text-fit-padding": [4, 8, 4, 8],
+            "icon-allow-overlap": true
+          },
+          paint: { "text-color": "#1F1A17", "text-halo-color": "#FFFFFF", "text-halo-width": 2 }
         });
         map.addLayer({
           id: "pin-label",
@@ -1626,7 +1742,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           source: "plants",
           minzoom: LABEL_ZOOM,
           filter: ["!", ["has", "point_count"]],
-          layout: labelLayout(false),
+          layout: ${options?.fieldCheck ? "fieldChipLayout()" : "labelLayout(false)"},
           paint: pinLabelPaint
         });
         map.addLayer({

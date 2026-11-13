@@ -7,6 +7,7 @@ import {
   CODE_EXPIRED,
   CODE_WINDOW_MS,
   CODE_REJECTED,
+  CODE_UNCLEAR,
   HOLD_HINT,
   HOLD_HINT_VISITS,
   HOLD_REPEAT_MS,
@@ -62,6 +63,9 @@ import {
   saveTimedOut,
   stepAccessibilityLabel,
   undoToastVisible,
+  bigMoveCopy,
+  queuedSaveToast,
+  waitingRowCopy,
   verifyErrorCopy,
 } from "@/data/fieldCheck";
 import { distanceMeters } from "@/data/distance";
@@ -168,12 +172,17 @@ describe("field check move rules", () => {
     const sentAt = 10_000;
     expect(resendCodeLabel(sentAt, sentAt + 6_000)).toEqual({ enabled: false, label: "Send a new code in 0:24" });
     expect(resendCodeLabel(sentAt, sentAt + 30_000)).toEqual({ enabled: true, label: "Send a new code" });
-    expect(verifyErrorCopy("Token has expired or is invalid", 6 * 60 * 1000)).toBe(CODE_REJECTED);
-    expect(verifyErrorCopy("otp_expired", 6 * 60 * 1000)).toBe(CODE_REJECTED);
-    expect(verifyErrorCopy("otp_expired")).toBe(CODE_REJECTED);
+    expect(verifyErrorCopy("Token has expired or is invalid", 6 * 60 * 1000)).toBe(CODE_UNCLEAR);
+    expect(verifyErrorCopy("otp_expired", 6 * 60 * 1000)).toBe(CODE_UNCLEAR);
+    expect(verifyErrorCopy("otp_expired")).toBe(CODE_UNCLEAR);
     expect(verifyErrorCopy("otp_expired", CODE_WINDOW_MS)).toBe(CODE_EXPIRED);
     expect(verifyErrorCopy("Token has expired or is invalid", sentAt + CODE_WINDOW_MS)).toBe(CODE_EXPIRED);
-    expect(verifyErrorCopy("Invalid login")).toBe(CODE_REJECTED);
+    expect(verifyErrorCopy("Invalid login")).toBe(CODE_UNCLEAR);
+    expect(CODE_UNCLEAR).toBe("That code didn't work or has expired. Check the email or send a new code.");
+    expect(bigMoveCopy("Red Yucca", 1, 60)).toBe("This moves Red Yucca · Spot 1 about 60 m. That's farther than usual. Save anyway?");
+    expect(queuedSaveToast(1)).toBe("Spot 1 will save when you're online.");
+    expect(waitingRowCopy(false)).toBe("Waiting to save (offline)");
+    expect(waitingRowCopy(true)).toBe("Waiting to save. Trying again…");
     expect(CODE_REJECTED).toBe("That code didn't work. Check the email and try again.");
     expect(CODE_EXPIRED).toBe("Code expired. Send a new one.");
     expect(lastCheckedLine("2026-11-12T19:00:00.000Z", "Eric")).toBe("Last checked Nov 12 by Eric");
@@ -262,7 +271,8 @@ describe("field check move rules", () => {
   it("queues an offline save and sends it when the connection returns", () => {
     const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
     const offline = mode.slice(mode.indexOf("if (!online)"), mode.indexOf("const token = freshSaveToken"));
-    expect(offline).toContain("setWaiting(true)");
+    expect(offline).toContain("setMoving(false)");
+    expect(offline).toContain("queued: true");
     expect(offline).not.toContain("could_not_save");
     expect(mode).toContain("Waiting to save");
     expect(mode).toContain("wasOffline");
@@ -273,7 +283,7 @@ describe("field check move rules", () => {
     const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
     expect(map).toContain('barStyle="light-content"');
     expect(map).toContain("backgroundColor={theme.colors.sky}");
-    expect(map).toContain("centerPadded={fieldMoving}");
+    expect(map).toContain("centerPadded={fieldMoving || movePanel > 0}");
     expect(map).toContain("fieldMoving ? null");
     const screen = readFileSync("src/app/team-sign-in.tsx", "utf8");
     expect(screen).toContain("codeRef.current?.focus()");

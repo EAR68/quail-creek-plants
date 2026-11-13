@@ -107,11 +107,26 @@ export default function MapScreen() {
   const [fieldMoving, setFieldMoving] = useState(false);
   const [movePanel, setMovePanel] = useState(0);
   const [checkedToday, setCheckedToday] = useState<ReadonlySet<string>>(new Set());
+  const [queuedPins, setQueuedPins] = useState<Record<string, { latitude: number; longitude: number }>>({});
   const [fieldOffline, setFieldOffline] = useState(false);
   const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
   useEffect(() => {
     setFieldCheckTabsHidden(fieldCheck);
     return () => setFieldCheckTabsHidden(false);
+  }, [fieldCheck]);
+  useEffect(() => {
+    if (!fieldCheck) {
+      setMovePanel(0);
+      return;
+    }
+    StatusBar.setBarStyle("light-content", true);
+    StatusBar.setBackgroundColor(theme.colors.sky, true);
+    StatusBar.setTranslucent(false);
+    return () => {
+      StatusBar.setBarStyle("dark-content", true);
+      StatusBar.setBackgroundColor("transparent", true);
+      StatusBar.setTranslucent(true);
+    };
   }, [fieldCheck]);
   const plants = useMemo(() => {
     const list = catalog.plants;
@@ -352,7 +367,7 @@ export default function MapScreen() {
       zoomHeight: zoom.columnHeight,
       zoomButton: zoom.size,
       zoomFont: zoom.fontSize,
-      movePanel: fieldMoving ? movePanel : 0,
+      movePanel,
       moveTop: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : 0,
       controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
@@ -410,16 +425,26 @@ export default function MapScreen() {
         id: plant.id,
         name: privateYardPinName(plant.commonName, spot.privateYard),
         number: index + 1,
-        latitude: spot.latitude,
-        longitude: spot.longitude,
+        latitude: (spot.id && queuedPins[spot.id]?.latitude) || spot.latitude,
+        longitude: (spot.id && queuedPins[spot.id]?.longitude) || spot.longitude,
         color: theme.colors.saguaro,
         glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
         opacity: 1,
         numbered: false,
         accessLabel: spotAccessLabel(plant.commonName, index + 1),
         checked: Boolean(spot.id && checkedToday.has(spot.id)),
+        chip: `${privateYardPinName(plant.commonName, spot.privateYard)} ${index + 1}`,
+        waiting: Boolean(spot.id && queuedPins[spot.id]),
+        chipShift: 0,
       })),
     );
+    const seen = new Map<string, number>();
+    for (const pin of drawn) {
+      const key = `${pin.latitude.toFixed(5)},${pin.longitude.toFixed(5)}`;
+      const shift = seen.get(key) ?? 0;
+      pin.chipShift = shift > 2 ? 2 : shift;
+      seen.set(key, shift + 1);
+    }
     if (__DEV__ && fixtureOn) {
       const source = drawn.length >= 3 ? drawn : plants.flatMap((plant) =>
         visibleSpots(plant.locations).slice(0, 1).map((spot, index) => ({
@@ -449,7 +474,7 @@ export default function MapScreen() {
       });
     }
     return drawn;
-  }, [checkedToday, filtered, fixtureOn, focusPlant, plants, seeAll, seeAllSpots, spotPick]);
+  }, [checkedToday, filtered, fixtureOn, focusPlant, plants, queuedPins, seeAll, seeAllSpots, spotPick]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -589,6 +614,7 @@ export default function MapScreen() {
   return (
     <View ref={screenRef} style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
       {fieldCheck ? <StatusBar barStyle="light-content" backgroundColor={theme.colors.sky} /> : null}
+      {fieldCheck ? <View pointerEvents="none" style={[styles.statusFill, { height: safeTop }]} /> : null}
       <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
         Map
       </AppText>
@@ -614,7 +640,7 @@ export default function MapScreen() {
         reduceMotion={reduceMotion}
         fieldCheck={fieldCheck}
         centerRequest={centerRequest}
-        centerPadded={fieldMoving}
+        centerPadded={fieldMoving || movePanel > 0}
         onView={fieldCheck ? (point) => {
           setMapGesture(point.gesture === true);
           setMapView({ latitude: point.latitude, longitude: point.longitude });
@@ -1271,6 +1297,15 @@ export default function MapScreen() {
           onMoveChange={setFieldMoving}
           onPanelHeight={setMovePanel}
           onCheckedToday={(ids) => setCheckedToday(new Set(ids))}
+          onQueued={(items) => {
+            setQueuedPins((current) => {
+              const next: Record<string, { latitude: number; longitude: number }> = {};
+              for (const item of items) next[item.spotId] = { latitude: item.latitude, longitude: item.longitude };
+              const keys = Object.keys(next);
+              const same = keys.length === Object.keys(current).length && keys.every((id) => current[id]?.latitude === next[id].latitude && current[id]?.longitude === next[id].longitude);
+              return same ? current : next;
+            });
+          }}
           onOfflineChange={setFieldOffline}
           refreshAccessToken={team.refreshAccessToken}
           onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}
@@ -1284,6 +1319,14 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
+  statusFill: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: theme.colors.sky,
+    zIndex: 40,
+  },
   modeFrame: {
     ...StyleSheet.absoluteFill,
     borderWidth: 4,

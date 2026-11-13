@@ -1,6 +1,7 @@
 import { ReactNode, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 import {
   Platform,
+  KeyboardAvoidingView,
   RefreshControl,
   ScrollView,
   StatusBar,
@@ -49,6 +50,7 @@ export function Screen({
   onRefresh,
   scrollRef,
   onScroll,
+  avoidKeyboard = false,
 }: {
   children: ReactNode;
   header?: ReactNode;
@@ -60,6 +62,8 @@ export function Screen({
   onRefresh?: () => void;
   scrollRef?: RefObject<ScrollView | null>;
   onScroll?: (offsetY: number) => void;
+  /** Shrinks the screen while the keyboard is open so the focused field stays visible. */
+  avoidKeyboard?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const topPad = (topInset ? topInsetPx(insets.top) : 0) + theme.space.md;
@@ -71,7 +75,7 @@ export function Screen({
     setHeaderHeight((current) => (current === next ? current : next));
   }
 
-  return (
+  const screen = (
     <View
       role="main"
       accessibilityLabel={landmark}
@@ -92,6 +96,7 @@ export function Screen({
             },
           ]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={avoidKeyboard}
           scrollEventThrottle={16}
           onScroll={onScroll ? (event) => onScroll(event.nativeEvent.contentOffset.y) : undefined}
           refreshControl={
@@ -131,6 +136,12 @@ export function Screen({
         </View>
       ) : null}
     </View>
+  );
+  if (!avoidKeyboard) return screen;
+  return (
+    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={16}>
+      {screen}
+    </KeyboardAvoidingView>
   );
 }
 
