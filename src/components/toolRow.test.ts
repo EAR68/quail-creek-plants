@@ -20,7 +20,7 @@ describe("map tool row", () => {
     expect(toolLabelWidth("Show list", 1)).toBeLessThanOrEqual(toolButtonWidth("Show list", 1) - 8);
     const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
     expect(source).toContain("useWindowDimensions");
-    expect(source).toContain("toolRowLayout(fontScale, windowSize.width)");
+    expect(source).toContain("toolRowLayout(fontScale, windowSize.width, zoom.columnWidth)");
     expect(source).toContain('alignSelf: "flex-start"');
     expect(source).toContain('flexBasis: tools.stacked ? "100%" : 0');
     expect(source).not.toContain("width: 200");

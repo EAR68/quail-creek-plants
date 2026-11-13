@@ -116,6 +116,8 @@ export const MapCanvas = forwardRef<
     },
     onRenderProcessGone: () => onProcessGone?.("android"),
     onContentProcessDidTerminate: () => onProcessGone?.("ios"),
+    // CSS pixels stay CSS pixels. The zoom glyphs size themselves from fontScale.
+    textZoom: 100,
     javaScriptEnabled: true,
     domStorageEnabled: true,
     setSupportMultipleWindows: false,

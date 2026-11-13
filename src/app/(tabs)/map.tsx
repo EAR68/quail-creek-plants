@@ -38,6 +38,7 @@ import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETUR
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
+import { mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 import {
@@ -188,7 +189,11 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const windowSize = useWindowDimensions();
   const fontScale = readFontScale();
-  const tools = toolRowLayout(fontScale, windowSize.width);
+  const zoom = useMemo(
+    () => mapZoomButtonBox(fontScale, windowSize.width),
+    [fontScale, windowSize.width],
+  );
+  const tools = toolRowLayout(fontScale, windowSize.width, zoom.columnWidth);
   const header = cardHeaderLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
   const cardCap = plantCardMaxHeight(mapHeight);
@@ -338,12 +343,14 @@ export default function MapScreen() {
       fontScale,
       controlsRight: selectedId || seeAll ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
       browseControls: selectedId || seeAll ? 0 : 1,
-      zoomHeight: 96,
+      zoomHeight: zoom.columnHeight,
+      zoomButton: zoom.size,
+      zoomFont: zoom.fontSize,
       controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width]);
+  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,

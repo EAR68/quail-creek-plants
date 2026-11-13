@@ -67,7 +67,8 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var labelHeight = ${LABEL_HEIGHT} * fontScale;
   var gap = 8;
   var edge = ${CHIP_EDGE_MARGIN};
-  var zoomStack = 96;
+  var zoomWidth = Math.max(48, Math.round(Number(chrome.zoomButton) || 48));
+  var zoomStack = zoomWidth * 2;
   var controlsRight = Math.max(0, Math.round(Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT}));
   var textSize = ${LABEL_TEXT_SIZE} * fontScale;
   var drop = (1.35 * 24 - 7) * textSize / 24;
@@ -80,7 +81,7 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   return {
     top: Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
     left: controlsRight,
-    right: rightInset + 48 + pinRadius + gap,
+    right: rightInset + zoomWidth + pinRadius + gap,
     bottom: focused ? Math.max(tabClearance, aboveCard) : tabClearance
   };
 }`;

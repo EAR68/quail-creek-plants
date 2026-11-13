@@ -41,8 +41,9 @@ export function toolButtonWidth(label: string, fontScale: number): number {
  * At large text the row may become two rows, and each label still fits on one line.
  * 48dp is the shortest target.
  */
-export function toolRowLayout(fontScale: number, viewportWidth = 390) {
-  const maxWidth = Math.max(MIN_TAP, Math.round(viewportWidth) - COLUMN_LEFT - 48 - 16);
+export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth = 48) {
+  const reserve = Math.max(MIN_TAP, Math.round(Number(zoomWidth) || MIN_TAP));
+  const maxWidth = Math.max(MIN_TAP, Math.round(viewportWidth) - COLUMN_LEFT - reserve - 16);
   const widths = MAP_TOOL_LABELS.map((label) => toolButtonWidth(label, fontScale));
   const longest = Math.max(...widths);
   const sideBySide = Math.max(

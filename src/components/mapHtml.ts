@@ -72,7 +72,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
     .maplibregl-ctrl-group button {
       width: 48px !important;
       height: 48px !important;
-      font: 700 16px/48px sans-serif !important;
+      font: 700 30px/48px sans-serif !important;
+      padding: 0 !important;
+      text-size-adjust: 100% !important;
+      -webkit-text-size-adjust: 100% !important;
     }
   </style>
 </head>
@@ -295,10 +298,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       window.__qcMap = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-      const zoomIn = document.querySelector(".maplibregl-ctrl-zoom-in");
-      const zoomOut = document.querySelector(".maplibregl-ctrl-zoom-out");
-      if (zoomIn) zoomIn.textContent = "In";
-      if (zoomOut) zoomOut.textContent = "Out";
+      paintZoomButtons();
       const bounds = new maplibregl.LngLatBounds();
       data.pins.forEach(function (pin) {
         bounds.extend([pin.longitude, pin.latitude]);
@@ -567,8 +567,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         const reportedTools = Number(chrome.toolsTop) || 0;
         const toolsBottom = Math.max(reportedTools, titleTop + 236);
         const browse = chrome.browseControls !== 0;
+        const zoomWidth = Math.max(48, Math.round(Number(chrome.zoomButton) || 48));
         const rects = [
-          { left: size.width - rightInset - 48, top: zoomTop, right: size.width - rightInset, bottom: zoomTop + zoomHeight }
+          { left: size.width - rightInset - zoomWidth, top: zoomTop, right: size.width - rightInset, bottom: zoomTop + zoomHeight }
         ];
         if (browse) rects.unshift({ left: columnLeft, top: titleTop, right: columnRight, bottom: toolsBottom });
         if (sheet > 0) rects.push({ left: 0, top: size.height - sheet, right: size.width, bottom: size.height });
@@ -1127,7 +1128,39 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "visibility": "none"
         };
       }
+      function paintZoomButtons() {
+        const chrome = window.__chrome || {};
+        const size = Math.max(48, Math.round(Number(chrome.zoomButton) || 48));
+        let fontSize = Math.round(Number(chrome.zoomFont) || Math.round(size * 0.62));
+        if (fontSize > size - 4) fontSize = size - 4;
+        const zoomIn = document.querySelector(".maplibregl-ctrl-zoom-in");
+        const zoomOut = document.querySelector(".maplibregl-ctrl-zoom-out");
+        if (zoomIn) {
+          zoomIn.textContent = "+";
+          zoomIn.setAttribute("aria-label", "Zoom in");
+          zoomIn.style.setProperty("width", size + "px", "important");
+          zoomIn.style.setProperty("height", size + "px", "important");
+          zoomIn.style.setProperty("font-size", fontSize + "px", "important");
+          zoomIn.style.setProperty("line-height", size + "px", "important");
+          zoomIn.style.setProperty("background-image", "none", "important");
+        }
+        if (zoomOut) {
+          zoomOut.textContent = "\u2212";
+          zoomOut.setAttribute("aria-label", "Zoom out");
+          zoomOut.style.setProperty("width", size + "px", "important");
+          zoomOut.style.setProperty("height", size + "px", "important");
+          zoomOut.style.setProperty("font-size", fontSize + "px", "important");
+          zoomOut.style.setProperty("line-height", size + "px", "important");
+          zoomOut.style.setProperty("background-image", "none", "important");
+        }
+        const full = Math.max(1, Number(chrome.fontScale) || 1);
+        const credit = document.querySelector(".map-credit");
+        if (credit) credit.style.fontSize = Math.round(16 * full) + "px";
+        const attrib = document.querySelector(".maplibregl-ctrl-attrib");
+        if (attrib) attrib.style.fontSize = Math.round(14 * full) + "px";
+      }
       function applyFontScale() {
+        paintZoomButtons();
         const scale = Math.max(1, Number(window.__chrome && window.__chrome.fontScale) || 1);
         const size = 16 * scale;
         const radial = (LABEL_ICON_RADIUS + LABEL_SIDE_GAP) / size;

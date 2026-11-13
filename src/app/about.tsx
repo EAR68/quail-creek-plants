@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { appVersionLabel, installedAppVersion } from "@/components/appVersion";
+import { emailLinkText } from "@/components/emailLink";
 import { openLink } from "@/components/FormattedText";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText, BackBar } from "@/components/ui";
@@ -71,9 +72,16 @@ export default function AboutScreen() {
         accessibilityLabel="Send feedback"
         onPress={() => void openLink(`mailto:${EMAIL}`)}
       />
-      <AppText selectable kind="body">
-        {EMAIL}
-      </AppText>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={EMAIL}
+        onPress={() => void openLink(`mailto:${EMAIL}`)}
+        style={styles.email}
+      >
+        <AppText selectable kind="body">
+          {emailLinkText(EMAIL)}
+        </AppText>
+      </Pressable>
       <AppText kind="caption" color={theme.colors.inkMuted}>
         Street map © OpenStreetMap contributors, via OpenFreeMap.
       </AppText>
@@ -120,6 +128,10 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     ...theme.shadow.card,
+  },
+  email: {
+    minHeight: 48,
+    justifyContent: "center",
   },
   teamDivider: {
     height: 1,
