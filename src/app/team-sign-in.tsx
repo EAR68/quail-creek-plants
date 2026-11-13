@@ -4,7 +4,7 @@ import { router } from "expo-router";
 
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar } from "@/components/ui";
-import { resendCodeLabel } from "@/data/fieldCheck";
+import { CODE_SEND_TIMEOUT, CODE_SEND_TIMEOUT_MS, resendCodeLabel } from "@/data/fieldCheck";
 import { TEAM_SIGN_IN_INTRO, emailLooksValid, teamSignInStage } from "@/data/teamSignIn";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
@@ -34,10 +34,19 @@ export default function TeamSignInScreen() {
   async function send() {
     setBusy(true);
     setError(null);
+    const wait = CODE_SEND_TIMEOUT_MS;
+    const timer = setTimeout(() => {
+      setBusy(false);
+      setError(CODE_SEND_TIMEOUT);
+    }, wait);
     const message = await team.sendCode(email);
+    clearTimeout(timer);
     setBusy(false);
     if (message) setError(message);
-    else setSentAt(Date.now());
+    else {
+      setError(null);
+      setSentAt(Date.now());
+    }
   }
 
   async function verify() {

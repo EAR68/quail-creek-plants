@@ -17,6 +17,8 @@ import {
   PIN_HIT_DP,
   PIN_MOVE_ACTION,
   PIN_MOVE_HINT,
+  CODE_SEND_TIMEOUT,
+  CODE_SEND_TIMEOUT_MS,
   SAVE_TIMEOUT_MS,
   UNDO_TOAST_MS,
   arrowAccessibilityLabel,
@@ -33,6 +35,7 @@ import {
   pinMoveAccessibility,
   reduceLongPress,
   resendCodeLabel,
+  fieldCheckBarHeight,
   saveTimedOut,
   stepAccessibilityLabel,
   undoToastVisible,
@@ -148,6 +151,42 @@ describe("field check move rules", () => {
     expect(CODE_REJECTED).toBe("That code didn't work. Check the email and try again.");
     expect(CODE_EXPIRED).toBe("Code expired. Send a new one.");
     expect(lastCheckedLine("2026-11-12T19:00:00.000Z", "Eric")).toBe("Last checked Nov 12 by Eric");
+  });
+
+  it("turns a code send into an error after 15 seconds", () => {
+    expect(CODE_SEND_TIMEOUT_MS).toBe(15_000);
+    expect(CODE_SEND_TIMEOUT).toBe("Couldn't send the code. Check your connection and try again.");
+    const started = 1_000;
+    expect(saveTimedOut(started, started + 14_999)).toBe(false);
+    const screen = readFileSync("src/app/team-sign-in.tsx", "utf8");
+    expect(screen).toContain("CODE_SEND_TIMEOUT_MS");
+    expect(screen).toContain("setTimeout(() => {");
+    const sendAt = screen.indexOf("async function send()");
+    const timeoutAt = screen.indexOf("CODE_SEND_TIMEOUT_MS", sendAt);
+    const awaitAt = screen.indexOf("await team.sendCode", sendAt);
+    expect(timeoutAt).toBeGreaterThan(sendAt);
+    expect(timeoutAt).toBeLessThan(awaitAt);
+    expect(screen.slice(timeoutAt, awaitAt)).toContain("setBusy(false)");
+    expect(screen.slice(awaitAt, awaitAt + 280)).toContain("setSentAt");
+  });
+
+  it("keeps the field-check bar readable and the zoom below it", () => {
+    expect(cappedFontScale(2, 1.5)).toBe(1.5);
+    expect(fieldCheckBarHeight(1)).toBeGreaterThanOrEqual(56);
+    expect(fieldCheckBarHeight(2)).toBeGreaterThan(fieldCheckBarHeight(1));
+    const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+    expect(mode).toContain("maxFontSizeMultiplier={1.5}");
+    expect(mode).toContain('flexShrink: 0');
+    const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(map).toContain("mapAvailable && !fieldCheck");
+    expect(map).toContain("fieldCheckBarHeight(fontScale)");
+    expect(map).toContain("browseControls: fieldCheck || selectedId || seeAll ? 0 : 1");
+    const about = readFileSync("src/app/about.tsx", "utf8");
+    const signedAt = about.indexOf("team.signedIn");
+    const signed = about.slice(signedAt, about.indexOf("router.push", signedAt));
+    expect(signed).toContain("styles.signedIn");
+    expect(about).toMatch(/signedIn:\s*\{[^}]*flexDirection:\s*"column"/);
+    expect(about).toMatch(/signOut:\s*\{[^}]*minHeight:\s*48/);
   });
 
   it("turns a save into an error after 15 seconds", () => {

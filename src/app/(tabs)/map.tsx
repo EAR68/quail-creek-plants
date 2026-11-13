@@ -37,6 +37,7 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
+import { fieldCheckBarHeight } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -337,20 +338,20 @@ export default function MapScreen() {
     return {
       ...base,
       titleTop: banner.controlsTop + spotPad,
-      zoomTop: banner.zoomTop + spotPad,
+      zoomTop: fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8 : banner.zoomTop + spotPad,
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
-      controlsRight: selectedId || seeAll ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
-      browseControls: selectedId || seeAll ? 0 : 1,
+      controlsRight: fieldCheck || selectedId || seeAll ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
+      browseControls: fieldCheck || selectedId || seeAll ? 0 : 1,
       zoomHeight: zoom.columnHeight,
       zoomButton: zoom.size,
       zoomFont: zoom.fontSize,
-      controlRects: selectedId || seeAll ? [] : controlBoxes,
+      controlRects: fieldCheck || selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
+  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,
@@ -744,7 +745,7 @@ export default function MapScreen() {
           />
         </View>
       )}
-      {mapAvailable ? (
+      {mapAvailable && !fieldCheck ? (
       <Animated.View
         style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
         pointerEvents={selectedId ? "none" : "box-none"}
@@ -758,7 +759,12 @@ export default function MapScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Field check"
-            onPress={() => setFieldOn(true)}
+            onPress={() => {
+              setShowList(false);
+              setShowFilters(false);
+              setClusterIds([]);
+              setFieldOn(true);
+            }}
             style={styles.fieldCheck}
           >
             <AppText kind="button" color={theme.colors.onColor}>Field check</AppText>
@@ -839,7 +845,7 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       ) : null}
-      {mapAvailable && showFilters ? (
+      {mapAvailable && showFilters && !fieldCheck ? (
         <View ref={bindPanel} onLayout={syncControlBoxes} style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
@@ -847,7 +853,7 @@ export default function MapScreen() {
           ) : null}
         </View>
       ) : null}
-      {showList ? (
+      {showList && !fieldCheck ? (
         <View ref={bindListSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <AppText kind="title3" accessibilityRole="header">
@@ -889,7 +895,7 @@ export default function MapScreen() {
           </ScrollView>
         </View>
       ) : null}
-      {clusterPlants.length > 0 ? (
+      {clusterPlants.length > 0 && !fieldCheck ? (
         <View ref={bindClusterSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <View style={styles.grow}>
@@ -1242,6 +1248,7 @@ export default function MapScreen() {
           accessToken={team.accessToken}
           checkerName={team.displayName ?? "Eric"}
           fontScale={fontScale}
+          safeTop={safeTop}
           mapCenter={mapView}
           onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}
           onClose={() => setFieldOn(false)}

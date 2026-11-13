@@ -10,7 +10,6 @@ import {
   HOLD_REPEAT_MS,
   arrowAccessibilityLabel,
   arrowDirectionFor,
-  cappedFontScale,
   checkedToday,
   gpsAccuracyCopy,
   holdHintVisible,
@@ -61,6 +60,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   userId: string | null;
   accessToken: string | null;
   fontScale: number;
+  safeTop: number;
   mapCenter: { latitude: number; longitude: number } | null;
   onCenter: (latitude: number, longitude: number) => void;
   onClose: () => void;
@@ -181,7 +181,6 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const mine = props.userId ? queueForUser(queue, props.userId) : [];
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
   const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
-  const barScale = cappedFontScale(props.fontScale, 1.5);
 
   function chooseStep(next: Step) {
     rememberedStep = next;
@@ -374,15 +373,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   return (
     <View style={styles.wrap} pointerEvents="box-none">
       <StatusBar style="light" />
-      <View style={[styles.bar, { minHeight: 56 * barScale }]}>
-        <AppText kind="button" color={theme.colors.onColor} style={{ fontSize: 18 * barScale }} accessibilityRole="header">
-          FIELD CHECK MODE
-        </AppText>
-        {moving ? null : (
-          <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={requestClose} style={styles.done}>
-            <AppText kind="button" color={theme.colors.sky}>Done</AppText>
-          </Pressable>
-        )}
+      <View style={{ paddingTop: props.safeTop }}>
+        <View style={styles.bar}>
+          <AppText kind="button" color={theme.colors.onColor} maxFontSizeMultiplier={1.5} style={styles.barTitle} accessibilityRole="header">
+            FIELD CHECK MODE
+          </AppText>
+          {moving ? null : (
+            <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={requestClose} style={styles.done}>
+              <AppText kind="button" color={theme.colors.sky} maxFontSizeMultiplier={1.5}>Done</AppText>
+            </Pressable>
+          )}
+        </View>
       </View>
       {!online ? (
         <View style={styles.offline}>
@@ -634,15 +635,20 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: theme.space.sm,
     backgroundColor: theme.colors.sky,
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
     borderBottomWidth: 4,
     borderColor: theme.colors.sky,
   },
+  barTitle: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
   done: {
+    flexShrink: 0,
     minHeight: 56,
-    minWidth: 88,
     paddingHorizontal: theme.space.md,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,

@@ -90,7 +90,7 @@ export default function AboutScreen() {
       </AppText>
       <View style={styles.teamDivider} />
       {team.signedIn ? (
-        <View style={styles.teamRow}>
+        <View style={styles.signedIn}>
           <AppText color={theme.colors.inkMuted}>Signed in as team member</AppText>
           <Pressable
             accessibilityRole="button"
@@ -138,6 +138,11 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.border,
     marginTop: theme.space.lg,
   },
+  signedIn: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: theme.space.sm,
+  },
   teamRow: {
     minHeight: 48,
     flexDirection: "row",
@@ -146,8 +151,7 @@ const styles = StyleSheet.create({
   },
   signOut: {
     minHeight: 48,
-    minWidth: 48,
     justifyContent: "center",
-    paddingHorizontal: theme.space.sm,
+    paddingHorizontal: theme.space.lg,
   },
 });

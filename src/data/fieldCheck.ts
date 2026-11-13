@@ -2,6 +2,8 @@ import { distanceMeters, type LatLon } from "@/data/distance";
 
 export const LARGE_MOVE_METERS = 50;
 export const SAVE_TIMEOUT_MS = 15_000;
+export const CODE_SEND_TIMEOUT_MS = SAVE_TIMEOUT_MS;
+export const CODE_SEND_TIMEOUT = "Couldn't send the code. Check your connection and try again.";
 export const UNDO_TOAST_MS = 10_000;
 export const HOLD_REPEAT_MS = 400;
 export const WEAK_GPS_METERS = 15;
@@ -220,6 +222,14 @@ export function undoToastVisible(input: {
 
 export function cappedFontScale(fontScale: number, cap: number): number {
   return Math.min(Math.max(fontScale, 1), cap);
+}
+
+/** Sky bar under the status bar. Two title lines at the 1.5x cap, so zoom starts below it. */
+export function fieldCheckBarHeight(fontScale: number): number {
+  const scale = cappedFontScale(fontScale, 1.5);
+  const line = Math.ceil(30 * scale);
+  const done = Math.max(56, Math.ceil(56 * scale));
+  return Math.max(line * 2, done) + 16;
 }
 
 export function moveInstruction(fontScale: number): string {
