@@ -17,8 +17,9 @@ import {
   PIN_HIT_DP,
   PIN_MOVE_ACTION,
   PIN_MOVE_HINT,
-  CODE_SEND_TIMEOUT,
+  CODE_SEND_SLOW,
   CODE_SEND_TIMEOUT_MS,
+  codeSendView,
   SAVE_TIMEOUT_MS,
   UNDO_TOAST_MS,
   arrowAccessibilityLabel,
@@ -157,21 +158,49 @@ describe("field check move rules", () => {
     expect(lastCheckedLine("2026-11-12T19:00:00.000Z", "Eric")).toBe("Last checked Nov 12 by Eric");
   });
 
-  it("turns a code send into an error after 15 seconds", () => {
+  it("opens the code step after 15 seconds without calling the send a failure", () => {
     expect(CODE_SEND_TIMEOUT_MS).toBe(15_000);
-    expect(CODE_SEND_TIMEOUT).toBe("Couldn't send the code. Check your connection and try again.");
-    const started = 1_000;
-    expect(saveTimedOut(started, started + 14_999)).toBe(false);
+    expect(CODE_SEND_SLOW).toBe("This is taking longer than usual. If the email arrived, enter the code. If not, send a new one.");
+    expect(codeSendView({ elapsedMs: 2_000, settled: undefined })).toEqual({
+      busy: true,
+      notice: null,
+      error: null,
+      codeStep: false,
+    });
+    expect(codeSendView({ elapsedMs: 15_000, settled: undefined })).toEqual({
+      busy: false,
+      notice: "slow",
+      error: null,
+      codeStep: true,
+    });
+    expect(codeSendView({ elapsedMs: 2_000, settled: null })).toEqual({
+      busy: false,
+      notice: "sent",
+      error: null,
+      codeStep: true,
+    });
+    expect(codeSendView({ elapsedMs: 40_000, settled: null })).toEqual({
+      busy: false,
+      notice: "sent",
+      error: null,
+      codeStep: true,
+    });
+    expect(codeSendView({ elapsedMs: 20_000, settled: "Too many requests" })).toEqual({
+      busy: false,
+      notice: null,
+      error: "Too many requests",
+      codeStep: true,
+    });
+    expect(codeSendView({ elapsedMs: 3_000, settled: "Network request failed" })).toEqual({
+      busy: false,
+      notice: null,
+      error: "Network request failed",
+      codeStep: false,
+    });
     const screen = readFileSync("src/app/team-sign-in.tsx", "utf8");
-    expect(screen).toContain("CODE_SEND_TIMEOUT_MS");
-    expect(screen).toContain("setTimeout(() => {");
-    const sendAt = screen.indexOf("async function send()");
-    const timeoutAt = screen.indexOf("CODE_SEND_TIMEOUT_MS", sendAt);
-    const awaitAt = screen.indexOf("await team.sendCode", sendAt);
-    expect(timeoutAt).toBeGreaterThan(sendAt);
-    expect(timeoutAt).toBeLessThan(awaitAt);
-    expect(screen.slice(timeoutAt, awaitAt)).toContain("setBusy(false)");
-    expect(screen.slice(awaitAt, awaitAt + 280)).toContain("setSentAt");
+    expect(screen).toContain("CODE_SEND_SLOW");
+    expect(screen).toContain("codeSendView(");
+    expect(screen).not.toContain("Couldn't send the code");
   });
 
   it("keeps the field-check bar readable and the zoom below it", () => {

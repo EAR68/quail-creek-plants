@@ -4,7 +4,7 @@ import { router } from "expo-router";
 
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar } from "@/components/ui";
-import { CODE_SEND_TIMEOUT, CODE_SEND_TIMEOUT_MS, RESEND_READY, resendButtonFace, resendCodeLabel, resendReadyAnnouncement } from "@/data/fieldCheck";
+import { CODE_SEND_SLOW, CODE_SEND_TIMEOUT_MS, RESEND_READY, codeSendView, resendButtonFace, resendCodeLabel, resendReadyAnnouncement } from "@/data/fieldCheck";
 import { TEAM_SIGN_IN_INTRO, emailLooksValid, teamSignInStage } from "@/data/teamSignIn";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
@@ -16,6 +16,7 @@ export default function TeamSignInScreen() {
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<"slow" | "sent" | null>(null);
   const [busy, setBusy] = useState(false);
   const codeRef = useRef<TextInput>(null);
   const resendWasEnabled = useRef(false);
@@ -44,21 +45,24 @@ export default function TeamSignInScreen() {
   }
 
   async function send() {
-    setBusy(true);
+    const started = Date.now();
+    const waiting = codeSendView({ elapsedMs: 0, settled: undefined });
+    setBusy(waiting.busy);
     setError(null);
-    const wait = CODE_SEND_TIMEOUT_MS;
+    setNotice(null);
     const timer = setTimeout(() => {
-      setBusy(false);
-      setError(CODE_SEND_TIMEOUT);
-    }, wait);
+      const slow = codeSendView({ elapsedMs: CODE_SEND_TIMEOUT_MS, settled: undefined });
+      setBusy(slow.busy);
+      setNotice((current) => (current === "sent" ? current : slow.notice));
+      setSentAt((current) => current ?? Date.now());
+    }, CODE_SEND_TIMEOUT_MS);
     const message = await team.sendCode(email);
     clearTimeout(timer);
-    setBusy(false);
-    if (message) setError(message);
-    else {
-      setError(null);
-      setSentAt(Date.now());
-    }
+    const settled = codeSendView({ elapsedMs: Date.now() - started, settled: message });
+    setBusy(settled.busy);
+    setError(settled.error);
+    setNotice(settled.notice);
+    if (settled.codeStep) setSentAt((current) => current ?? Date.now());
   }
 
   async function verify() {
@@ -95,11 +99,12 @@ export default function TeamSignInScreen() {
           />
         </>
       ) : null}
-      {stage.sentLine ? (
+      {notice === "sent" ? (
         <View style={styles.sent}>
           <AppText>✓ Code sent. Check your email.</AppText>
         </View>
       ) : null}
+      {notice === "slow" && !error ? <AppText>{CODE_SEND_SLOW}</AppText> : null}
       {stage.codeField ? (
         <>
           <AppText kind="title3">6-digit code</AppText>

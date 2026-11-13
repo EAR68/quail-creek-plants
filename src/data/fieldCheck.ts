@@ -3,7 +3,28 @@ import { distanceMeters, type LatLon } from "@/data/distance";
 export const LARGE_MOVE_METERS = 50;
 export const SAVE_TIMEOUT_MS = 15_000;
 export const CODE_SEND_TIMEOUT_MS = SAVE_TIMEOUT_MS;
-export const CODE_SEND_TIMEOUT = "Couldn't send the code. Check your connection and try again.";
+export const CODE_SEND_SLOW = "This is taking longer than usual. If the email arrived, enter the code. If not, send a new one.";
+
+export type CodeSendNotice = "slow" | "sent" | null;
+
+/** settled undefined means the request is still open. null means it succeeded. */
+export function codeSendView(input: { elapsedMs: number; settled: string | null | undefined }): {
+  busy: boolean;
+  notice: CodeSendNotice;
+  error: string | null;
+  codeStep: boolean;
+} {
+  if (input.settled === undefined && input.elapsedMs < CODE_SEND_TIMEOUT_MS) {
+    return { busy: true, notice: null, error: null, codeStep: false };
+  }
+  if (input.settled === undefined) {
+    return { busy: false, notice: "slow", error: null, codeStep: true };
+  }
+  if (input.settled) {
+    return { busy: false, notice: null, error: input.settled, codeStep: input.elapsedMs >= CODE_SEND_TIMEOUT_MS };
+  }
+  return { busy: false, notice: "sent", error: null, codeStep: true };
+}
 export const UNDO_TOAST_MS = 10_000;
 export const HOLD_REPEAT_MS = 400;
 export const WEAK_GPS_METERS = 15;
