@@ -81,7 +81,7 @@ export default function AboutScreen() {
         onPress={() => void openLink(`mailto:${EMAIL}`)}
         style={styles.email}
       >
-        <AppText selectable kind="body">
+        <AppText kind="body">
           {emailLinkText(EMAIL)}
         </AppText>
       </Pressable>
@@ -136,6 +136,7 @@ export default function AboutScreen() {
           </View>
         </View>
       </Modal>
+      <View style={{ height: theme.size.tabBar + theme.space.xl }} />
     </Screen>
   );
 }

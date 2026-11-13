@@ -37,7 +37,7 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { fieldCheckBarHeight } from "@/data/fieldCheck";
+import { fieldCheckBarHeight, fieldChromeTop } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -103,6 +103,9 @@ export default function MapScreen() {
   const fieldCheck = team.isAdmin && fieldOn;
   const fieldRef = useRef<FieldCheckHandle>(null);
   const [mapView, setMapView] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [mapGesture, setMapGesture] = useState(false);
+  const [fieldMoving, setFieldMoving] = useState(false);
+  const [fieldOffline, setFieldOffline] = useState(false);
   const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
   useEffect(() => {
     setFieldCheckTabsHidden(fieldCheck);
@@ -338,7 +341,7 @@ export default function MapScreen() {
     return {
       ...base,
       titleTop: banner.controlsTop + spotPad,
-      zoomTop: fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8 : banner.zoomTop + spotPad,
+      zoomTop: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : banner.zoomTop + spotPad,
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
@@ -351,7 +354,7 @@ export default function MapScreen() {
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
+  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fieldOffline, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,
@@ -605,7 +608,10 @@ export default function MapScreen() {
         reduceMotion={reduceMotion}
         fieldCheck={fieldCheck}
         centerRequest={centerRequest}
-        onView={fieldCheck ? setMapView : undefined}
+        onView={fieldCheck ? (point) => {
+          setMapGesture(point.gesture === true);
+          setMapView({ latitude: point.latitude, longitude: point.longitude });
+        } : undefined}
         onPinHold={(id, spot) => fieldRef.current?.startMove(id, spot ?? 1)}
         onSelect={(id, spot) => {
           if (fieldCheck) {
@@ -747,7 +753,7 @@ export default function MapScreen() {
       )}
       {mapAvailable ? (
       <Animated.View
-        style={[styles.controls, { top: fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8 : chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
+        style={[styles.controls, { top: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
         pointerEvents={selectedId ? "none" : "box-none"}
         accessibilityElementsHidden={Boolean(selectedId)}
         importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
@@ -780,6 +786,7 @@ export default function MapScreen() {
           buttonRef={bindCenter}
           style={styles.center}
         />
+        {fieldMoving ? null : (
         <View style={styles.toolRow}>
           <Pressable
             ref={bindList}
@@ -827,6 +834,7 @@ export default function MapScreen() {
             </AppText>
           </Pressable>
         </View>
+        )}
         </>
         )}
       </Animated.View>
@@ -845,7 +853,7 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       ) : null}
-      {mapAvailable && showFilters ? (
+      {mapAvailable && showFilters && !fieldMoving ? (
         <View ref={bindPanel} onLayout={syncControlBoxes} style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
@@ -853,7 +861,7 @@ export default function MapScreen() {
           ) : null}
         </View>
       ) : null}
-      {showList ? (
+      {showList && !fieldMoving ? (
         <View ref={bindListSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <AppText kind="title3" accessibilityRole="header">
@@ -934,7 +942,7 @@ export default function MapScreen() {
           </ScrollView>
         </View>
       ) : null}
-      {mapAvailable && tilesIncomplete ? (
+      {mapAvailable && tilesIncomplete && !(fieldCheck && fieldOffline) ? (
         <View
           pointerEvents="none"
           accessibilityRole="alert"
@@ -943,7 +951,7 @@ export default function MapScreen() {
             const next = Math.round(event.nativeEvent.layout.height);
             setBannerHeight((current) => (current === next ? current : next));
           }}
-          style={[styles.tileBanner, { top: bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
+          style={[styles.tileBanner, { top: fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8 : bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
         >
           <AppText kind="body" color={theme.colors.ink}>
             {TILE_BANNER}
@@ -1250,6 +1258,10 @@ export default function MapScreen() {
           fontScale={fontScale}
           safeTop={safeTop}
           mapCenter={mapView}
+          mapGesture={mapGesture}
+          onMoveChange={setFieldMoving}
+          onOfflineChange={setFieldOffline}
+          refreshAccessToken={team.refreshAccessToken}
           onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}
           onClose={() => setFieldOn(false)}
           onRefreshCatalog={() => void catalog.refresh()}

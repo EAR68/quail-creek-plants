@@ -29,6 +29,8 @@ import {
   lastCheckedLine,
   longPressStart,
   moveInstruction,
+  movedMeters,
+  wholeMeters,
   moveModeAnnouncement,
   needsLargeMoveConfirm,
   nextHoldHintCount,
@@ -41,6 +43,10 @@ import {
   resendReadyAnnouncement,
   signedInAs,
   fieldCheckBarHeight,
+  fieldChromeTop,
+  freshSaveToken,
+  moveDraftAfterMapMove,
+  checkedSpotToday,
   saveTimedOut,
   stepAccessibilityLabel,
   undoToastVisible,
@@ -158,6 +164,41 @@ describe("field check move rules", () => {
     expect(lastCheckedLine("2026-11-12T19:00:00.000Z", "Eric")).toBe("Last checked Nov 12 by Eric");
   });
 
+  it("keeps a move draft when the map jumps without a gesture", () => {
+    const pin = { latitude: 31.89, longitude: -110.94 };
+    const highway = { latitude: 31.8963, longitude: -110.94 };
+    const jumped = moveDraftAfterMapMove({ draft: pin, reported: highway, gesture: false, followMap: true });
+    expect(jumped.draft).toEqual(pin);
+    expect(jumped.recenter).toBe(true);
+    expect(wholeMeters(movedMeters(pin, jumped.draft))).toBe(0);
+    const pan = { latitude: 31.89015, longitude: -110.94 };
+    const dragged = moveDraftAfterMapMove({ draft: pin, reported: pan, gesture: true, followMap: true });
+    expect(dragged.draft).toEqual(pan);
+    expect(dragged.recenter).toBe(false);
+    const saving = moveDraftAfterMapMove({ draft: pin, reported: pan, gesture: true, followMap: false });
+    expect(saving.draft).toEqual(pin);
+  });
+
+  it("retries a save with a refreshed token instead of the failed one", () => {
+    expect(freshSaveToken("new-token", "old-token")).toBe("new-token");
+    expect(freshSaveToken(null, "old-token")).toBe("old-token");
+    expect(freshSaveToken("", "old-token")).toBe("old-token");
+    expect(freshSaveToken(null, null)).toBeNull();
+    const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+    const saveAt = mode.indexOf("async function save(");
+    const sendAt = mode.indexOf("await send(", saveAt);
+    expect(mode.slice(saveAt, sendAt)).toContain("refreshAccessToken");
+    expect(mode.slice(saveAt, sendAt)).toContain("freshSaveToken");
+  });
+
+  it("counts a spot today only after a successful check", () => {
+    const now = new Date("2026-11-12T19:00:00.000Z");
+    expect(checkedSpotToday({ checkedAt: null, now, saved: false })).toBe(false);
+    expect(checkedSpotToday({ checkedAt: "2026-11-12T18:00:00.000Z", now, saved: false })).toBe(false);
+    expect(checkedSpotToday({ checkedAt: "2026-11-12T18:00:00.000Z", now, saved: true })).toBe(true);
+    expect(checkedSpotToday({ checkedAt: "2026-11-11T18:00:00.000Z", now, saved: true })).toBe(false);
+  });
+
   it("opens the code step after 15 seconds without calling the send a failure", () => {
     expect(CODE_SEND_TIMEOUT_MS).toBe(15_000);
     expect(CODE_SEND_SLOW).toBe("This is taking longer than usual. If the email arrived, enter the code. If not, send a new one.");
@@ -211,7 +252,7 @@ describe("field check move rules", () => {
     expect(mode).toContain("maxFontSizeMultiplier={1.5}");
     expect(mode).toContain('flexShrink: 0');
     const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
-    expect(map).toContain("fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8");
+    expect(map).toContain("fieldChromeTop(");
     expect(map).toContain("team.isAdmin && !fieldCheck");
     expect(map).not.toContain("mapAvailable && !fieldCheck");
     expect(map).toContain("📋 Field check");

@@ -14,6 +14,7 @@ type TeamAuthValue = {
   email: string | null;
   accessToken: string | null;
   sendCode: (email: string) => Promise<string | null>;
+  refreshAccessToken: () => Promise<string | null>;
   verifyCode: (email: string, token: string) => Promise<string | null>;
   signOut: () => Promise<void>;
 };
@@ -81,6 +82,14 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
     return null;
   }, [client]);
 
+  const refreshAccessToken = useCallback(async () => {
+    if (!client) return null;
+    const { data, error } = await client.auth.refreshSession();
+    if (data.session) setSession(data.session);
+    if (error || !data.session?.access_token) return null;
+    return data.session.access_token;
+  }, [client]);
+
   const signOut = useCallback(async () => {
     await client?.auth.signOut();
     setIsAdmin(false);
@@ -97,7 +106,8 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
     sendCode,
     verifyCode,
     signOut,
-  }), [displayName, isAdmin, ready, sendCode, session, signOut, verifyCode]);
+    refreshAccessToken,
+  }), [displayName, isAdmin, ready, refreshAccessToken, sendCode, session, signOut, verifyCode]);
 
   return <TeamAuthContext.Provider value={value}>{children}</TeamAuthContext.Provider>;
 }
@@ -124,6 +134,7 @@ export function useTeamAuth(): TeamAuthValue {
       email: null,
       accessToken: null,
       sendCode: async () => "Team sign-in is unavailable.",
+      refreshAccessToken: async () => null,
       verifyCode: async () => "Team sign-in is unavailable.",
       signOut: async () => undefined,
     };

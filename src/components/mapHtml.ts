@@ -266,10 +266,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (!map.jumpTo || !Number.isFinite(lng) || !Number.isFinite(lat)) return;
         map.jumpTo({ center: [lng, lat], zoom: zoom });
       };
-      map.on("moveend", function () {
+      map.on("moveend", function (event) {
         if (!map.getCenter) return;
         const center = map.getCenter();
-        post({ type: "view", lng: center.lng, lat: center.lat, zoom: map.getZoom() });
+        const gesture = !!(event && event.originalEvent);
+        post({ type: "view", lng: center.lng, lat: center.lat, zoom: map.getZoom(), gesture: gesture });
       });
       function rewriteNumericFilters() {
         if (window.__numericFiltersApplied) return;

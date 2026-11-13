@@ -151,6 +151,7 @@ export default function TeamSignInScreen() {
           <AppText style={styles.actionLabel} color={resendFace.color}>{resend.label}</AppText>
         </Pressable>
       ) : null}
+      <View style={{ height: theme.size.tabBar + theme.space.xl }} />
     </Screen>
   );
 }

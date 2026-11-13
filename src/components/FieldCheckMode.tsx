@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import * as Network from "expo-network";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { AccessibilityInfo, Modal, Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import {
   HOLD_HINT,
@@ -10,7 +10,9 @@ import {
   HOLD_REPEAT_MS,
   arrowAccessibilityLabel,
   arrowDirectionFor,
-  checkedToday,
+  checkedSpotToday,
+  freshSaveToken,
+  moveDraftAfterMapMove,
   gpsAccuracyCopy,
   holdHintVisible,
   lastCheckedLine,
@@ -62,7 +64,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   fontScale: number;
   safeTop: number;
   mapCenter: { latitude: number; longitude: number } | null;
+  mapGesture: boolean;
   onCenter: (latitude: number, longitude: number) => void;
+  onMoveChange?: (moving: boolean) => void;
+  onOfflineChange?: (offline: boolean) => void;
+  refreshAccessToken: () => Promise<string | null>;
   onClose: () => void;
   onRefreshCatalog: () => void;
   checkerName: string;
@@ -174,9 +180,29 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   }));
 
   useEffect(() => {
-    if (!moving || !origin || !props.mapCenter || source === "arrows" && phase === "saving") return;
-    if (source === "drag") setDraft(props.mapCenter);
-  }, [moving, origin, phase, props.mapCenter, source]);
+    props.onMoveChange?.(moving);
+  }, [moving, props.onMoveChange]);
+
+  useEffect(() => {
+    props.onOfflineChange?.(!online);
+  }, [online, props.onOfflineChange]);
+
+  const pulledCenter = useRef("");
+  useEffect(() => {
+    if (!moving || !draft || !props.mapCenter) return;
+    const next = moveDraftAfterMapMove({
+      draft,
+      reported: props.mapCenter,
+      gesture: props.mapGesture,
+      followMap: phase !== "saving",
+    });
+    if (next.draft.latitude !== draft.latitude || next.draft.longitude !== draft.longitude) setDraft(next.draft);
+    const key = `${props.mapCenter.latitude},${props.mapCenter.longitude}`;
+    if (next.recenter && pulledCenter.current !== key) {
+      pulledCenter.current = key;
+      props.onCenter(draft.latitude, draft.longitude);
+    }
+  }, [draft, moving, phase, props.mapCenter, props.mapGesture, props.onCenter]);
 
   const mine = props.userId ? queueForUser(queue, props.userId) : [];
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
@@ -217,13 +243,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     setQueue(next);
   }
 
-  async function send(item: FieldQueueItem, allowFar: boolean) {
+  async function send(item: FieldQueueItem, allowFar: boolean, token: string) {
     const env = readCatalogEnv({
       EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
       EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
       EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
     });
-    if (!env.supabaseUrl || !env.anonKey || !props.accessToken) return { ok: false as const, code: "could_not_save" };
+    if (!env.supabaseUrl || !env.anonKey || !token) return { ok: false as const, code: "could_not_save" };
     const name = item.kind === "confirm" ? "admin_confirm_spot" : item.kind === "undo" ? "admin_undo_spot" : "admin_move_spot";
     const body = item.kind === "undo"
       ? { location_id: item.spotId, request_id: item.requestId, undo_of: item.undoOf }
@@ -242,7 +268,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     return callAdminRpc({
       origin: env.supabaseUrl,
       anonKey: env.anonKey,
-      accessToken: props.accessToken,
+      accessToken: token,
       name,
       body,
     });
@@ -274,26 +300,34 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     if (!online) {
       setMoving(false);
       setPhase("edit");
+      setError("");
+      return;
+    }
+    const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    if (!token) {
+      setPhase("error");
+      setErrorCode("could_not_save");
+      setError(adminErrorCopy("could_not_save"));
       return;
     }
     setPhase("saving");
     const started = Date.now();
     saveStarted.current = started;
-    const token = saveToken.current + 1;
-    saveToken.current = token;
+    const generation = saveToken.current + 1;
+    saveToken.current = generation;
     const timer = setTimeout(() => {
-      if (saveToken.current !== token) return;
+      if (saveToken.current !== generation) return;
       if (saveTimedOut(started, Date.now())) {
         setPhase("error");
         setErrorCode("could_not_save");
         setError(adminErrorCopy("could_not_save"));
       }
     }, 15_000);
-    const result = await send(item, allowFar);
+    const result = await send(item, allowFar, token);
     clearTimeout(timer);
-    if (saveToken.current !== token) return;
+    if (saveToken.current !== generation) return;
     if (!result.ok && result.code === "request_mismatch") {
-      const replay = await send(item, allowFar);
+      const replay = await send(item, allowFar, freshSaveToken(await props.refreshAccessToken(), token) ?? token);
       if (replay.ok) {
         finishSave(item, next);
         return;
@@ -313,6 +347,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     persist(next);
     setMoving(false);
     setPhase("edit");
+    if (selected) {
+      setChecks((current) => ({ ...current, [selected.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
+    }
     setToast({ spot: selected?.number ?? 0, at: Date.now(), requestId: item.requestId });
     props.onRefreshCatalog();
     AccessibilityInfo.announceForAccessibility(`Spot ${selected?.number ?? ""} moved ${moved} meters. Undo available.`);
@@ -365,13 +402,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       locationId: spot.id ?? "",
     })),
   );
-  const checked = pins.filter((pin) => {
-    const queued = mine.some((item) => item.spotId === pin.locationId);
-    return queued || checkedToday(checks[pin.locationId]?.at ?? null, new Date(now));
-  }).length;
+  const checked = pins.filter((pin) =>
+    checkedSpotToday({ checkedAt: checks[pin.locationId]?.at ?? null, now: new Date(now), saved: true }),
+  ).length;
 
   return (
     <View style={styles.wrap} pointerEvents="box-none">
+      <View>
       <StatusBar style="light" />
       <View style={{ paddingTop: props.safeTop }}>
         <View style={styles.bar}>
@@ -387,13 +424,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       </View>
       {!online ? (
         <View style={styles.offline}>
-          <AppText>{"You're offline. Changes will save when you're back online."}</AppText>
+          <AppText maxFontSizeMultiplier={1.5}>{"You're offline. Changes will save when you're back online."}</AppText>
         </View>
       ) : null}
+      </View>
       {moving && draft && origin ? (
-        <View style={styles.panel}>
-          <AppText>{moveInstruction(props.fontScale)}</AppText>
-          <AppText accessibilityLiveRegion="polite">{`Moved ${moved} m`}</AppText>
+        <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panel}>
+          <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
+          <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite">{`Moved ${moved} m`}</AppText>
           {gpsLine ? <AppText>{gpsLine}</AppText> : null}
           {gpsWeak ? <AppText>GPS is weak here. Check the pin before saving.</AppText> : null}
           <View style={styles.pad}>
@@ -415,9 +453,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                     if (timer) clearInterval(timer);
                     holdTimers.delete(control);
                   }}
-                  style={styles.arrow}
+                  style={[styles.arrow, styles.arrowCell]}
                 >
-                  <AppText kind="button" color={theme.colors.onColor}>{control === "up" ? "Up" : control === "down" ? "Down" : control === "left" ? "Left" : "Right"}</AppText>
+                  <AppText kind="button" maxFontSizeMultiplier={1.5} numberOfLines={1} color={theme.colors.onColor}>{control === "up" ? "Up" : control === "down" ? "Down" : control === "left" ? "Left" : "Right"}</AppText>
                 </Pressable>
               );
             })}
@@ -455,12 +493,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               <AppText kind="button" color={theme.colors.onColor}>{phase === "saving" ? "Saving…" : phase === "error" ? (errorCode === "not_admin" ? "Sign in" : "Try again") : "Save"}</AppText>
             </Pressable>
           </View>
-        </View>
+        </ScrollView>
       ) : (
         <View style={styles.idle}>
-          <AppText>Tap a pin to check it or move it.</AppText>
-          {showHint && !moving ? <AppText>{HOLD_HINT}</AppText> : null}
-          <AppText>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
+          <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
+          {showHint ? <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText> : null}
+          <AppText maxFontSizeMultiplier={1.5} numberOfLines={2}>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
           {selected ? (
             <View style={styles.sheet}>
               <AppText kind="title3">{`${selected.name} · Spot ${selected.number}`}</AppText>
@@ -579,7 +617,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       persist(enqueueFieldEdit(queue, item));
       return;
     }
-    const result = await send(item, false);
+    const tokenNow = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    if (!tokenNow) return;
+    const result = await send(item, false, tokenNow);
     if (!result.ok) return;
     setChecks((current) => ({ ...current, [target.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
     AccessibilityInfo.announceForAccessibility(`Spot ${target.number} confirmed`);
@@ -611,7 +651,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       status: "pending",
       updatedAt: Date.now(),
     };
-    const result = online ? await send(item, false) : { ok: false as const, code: "could_not_save" };
+    const undoToken = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    const result = online && undoToken ? await send(item, false, undoToken) : { ok: false as const, code: "could_not_save" };
     if (!online) persist(enqueueFieldEdit(queue, item));
     if (result.ok) {
       setToast(null);
@@ -674,7 +715,9 @@ const styles = StyleSheet.create({
     gap: theme.space.sm,
   },
   sheet: { gap: theme.space.sm },
-  pad: { flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm },
+  panelScroll: { maxHeight: "46%", flexGrow: 0 },
+  pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
+  arrowCell: { flex: 1, minWidth: 0 },
   arrow: {
     minWidth: 64,
     minHeight: 64,

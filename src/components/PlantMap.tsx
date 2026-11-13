@@ -89,7 +89,7 @@ export function PlantMap({
   /** Admins only. Long-press on a pin starts the same move flow as Move pin. */
   fieldCheck?: boolean;
   onPinHold?: (id: string, spot?: number) => void;
-  onView?: (point: { latitude: number; longitude: number }) => void;
+  onView?: (point: { latitude: number; longitude: number; gesture?: boolean }) => void;
   centerRequest?: { latitude: number; longitude: number; token: number } | null;
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
@@ -412,7 +412,7 @@ export function PlantMap({
         const zoom = Number((message as { zoom?: number }).zoom);
         if (Number.isFinite(lng) && Number.isFinite(lat)) {
           viewPoint.current = { longitude: lng, latitude: lat };
-          onView?.({ latitude: lat, longitude: lng });
+          onView?.({ latitude: lat, longitude: lng, gesture: (message as { gesture?: boolean }).gesture === true });
         }
         if (Number.isFinite(zoom)) viewZoom.current = zoom;
       }

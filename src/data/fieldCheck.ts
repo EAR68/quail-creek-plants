@@ -284,6 +284,36 @@ export function fieldCheckBarHeight(fontScale: number): number {
   return Math.max(line * 2, done) + 16;
 }
 
+/** A programmatic map jump farther than this is a reload, not a finger pan. */
+export const MOVE_JUMP_METERS = 50;
+
+export function moveDraftAfterMapMove(input: {
+  draft: LatLon;
+  reported: LatLon;
+  gesture: boolean;
+  followMap: boolean;
+}): { draft: LatLon; recenter: boolean } {
+  if (input.gesture && input.followMap) return { draft: input.reported, recenter: false };
+  if (movedMeters(input.draft, input.reported) > MOVE_JUMP_METERS) return { draft: input.draft, recenter: true };
+  return { draft: input.draft, recenter: false };
+}
+
+export function freshSaveToken(refreshed: string | null | undefined, current: string | null | undefined): string | null {
+  const next = (refreshed ?? "").trim() || (current ?? "").trim();
+  return next || null;
+}
+
+export function checkedSpotToday(input: { checkedAt: string | null; now: Date; saved: boolean }): boolean {
+  if (!input.saved) return false;
+  return checkedToday(input.checkedAt, input.now);
+}
+
+export function fieldChromeTop(input: { safeTop: number; fontScale: number; offline: boolean; tiles?: boolean }): number {
+  const bar = fieldCheckBarHeight(input.fontScale);
+  const banner = input.offline ? 64 : input.tiles ? 72 : 0;
+  return Math.max(0, input.safeTop) + bar + banner + 8;
+}
+
 export function moveInstruction(fontScale: number): string {
   if (fontScale >= 1.5) return "Pin stays in the center.";
   return "Drag the map or use the arrows. The pin stays in the center.";
