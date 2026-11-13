@@ -308,6 +308,41 @@ export function checkedSpotToday(input: { checkedAt: string | null; now: Date; s
   return checkedToday(input.checkedAt, input.now);
 }
 
+/** Bottom padding that lifts the move pin into the map area above the panel. */
+export function movePinPadding(panelHeight: number): number {
+  return Math.max(0, Math.round(panelHeight));
+}
+
+export function pinAbovePanel(input: { height: number; top: number; panel: number }): number {
+  const top = Math.max(0, input.top);
+  const panel = Math.max(0, input.panel);
+  return top + (input.height - top - panel) / 2;
+}
+
+export function offlineSavePlan(online: boolean): "queue" | "send" {
+  return online ? "send" : "queue";
+}
+
+/** Move mode opens at this zoom, so the scale bar and the old pin share one scale. */
+export const MOVE_ZOOM = 18;
+
+export function metersPerPixel(latitude: number, zoom = MOVE_ZOOM): number {
+  const lat = Number.isFinite(latitude) ? latitude : 0;
+  return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
+}
+
+/** Screen offset of the old pin while the new pin stays in the center. Y grows downward. */
+export function wasHereOffset(
+  origin: { latitude: number; longitude: number },
+  draft: { latitude: number; longitude: number },
+  zoom = MOVE_ZOOM,
+): { x: number; y: number } {
+  const mpp = metersPerPixel(draft.latitude, zoom);
+  const north = (origin.latitude - draft.latitude) * 111_320;
+  const east = (origin.longitude - draft.longitude) * 111_320 * Math.cos((draft.latitude * Math.PI) / 180);
+  return { x: east / mpp, y: -north / mpp };
+}
+
 export function fieldChromeTop(input: { safeTop: number; fontScale: number; offline: boolean; tiles?: boolean }): number {
   const bar = fieldCheckBarHeight(input.fontScale);
   const banner = input.offline ? 64 : input.tiles ? 72 : 0;

@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import * as Network from "expo-network";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
 
 import {
   HOLD_HINT,
@@ -16,6 +16,7 @@ import {
   gpsAccuracyCopy,
   holdHintVisible,
   lastCheckedLine,
+  metersPerPixel,
   moveInstruction,
   moveModeAnnouncement,
   nextHoldHintCount,
@@ -26,6 +27,7 @@ import {
   saveTimedOut,
   stepAccessibilityLabel,
   undoToastVisible,
+  wasHereOffset,
   wholeMeters,
   type ArrowDirection,
 } from "@/data/fieldCheck";
@@ -41,8 +43,6 @@ import {
   type FieldQueueItem,
 } from "@/services/fieldQueue";
 import { readCatalogEnv } from "@/services/remoteCatalog";
-import { StatusBar } from "expo-status-bar";
-
 import { AppText } from "@/components/ui";
 import { theme } from "@/theme/theme";
 
@@ -67,6 +67,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   mapGesture: boolean;
   onCenter: (latitude: number, longitude: number) => void;
   onMoveChange?: (moving: boolean) => void;
+  onPanelHeight?: (height: number) => void;
+  onCheckedToday?: (locationIds: readonly string[]) => void;
   onOfflineChange?: (offline: boolean) => void;
   refreshAccessToken: () => Promise<string | null>;
   onClose: () => void;
@@ -92,6 +94,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [gpsLine, setGpsLine] = useState<string | null>(null);
   const [gpsWeak, setGpsWeak] = useState(false);
   const [online, setOnline] = useState(true);
+  const [waiting, setWaiting] = useState(false);
+  const panelSeen = useRef(0);
+  const wasOffline = useRef(false);
   const [showHint, setShowHint] = useState(false);
   const saveStarted = useRef<number | null>(null);
   const saveToken = useRef(0);
@@ -162,6 +167,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     setErrorCode("");
     setGpsLine(note);
     setGpsWeak(weak);
+    setWaiting(false);
+    panelSeen.current = 0;
     props.onCenter(at.latitude, at.longitude);
     AccessibilityInfo.announceForAccessibility(moveModeAnnouncement(spot.name, spot.number));
   }
@@ -186,6 +193,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   useEffect(() => {
     props.onOfflineChange?.(!online);
   }, [online, props.onOfflineChange]);
+
+  useEffect(() => {
+    const ids = Object.keys(checks).filter((id) =>
+      checkedSpotToday({ checkedAt: checks[id]?.at ?? null, now: new Date(now), saved: true }),
+    );
+    props.onCheckedToday?.(ids);
+  }, [checks, now, props.onCheckedToday]);
 
   const pulledCenter = useRef("");
   useEffect(() => {
@@ -213,10 +227,37 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     setStep(next);
   }
 
+  function arrowButton(control: "up" | "left" | "right" | "down") {
+    const direction = arrowDirectionFor(control);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={arrowAccessibilityLabel(direction, step)}
+        disabled={phase === "saving"}
+        onPress={() => nudge(direction)}
+        onPressIn={() => {
+          const timer = setInterval(() => nudge(direction), HOLD_REPEAT_MS);
+          holdTimers.set(control, timer);
+        }}
+        onPressOut={() => {
+          const timer = holdTimers.get(control);
+          if (timer) clearInterval(timer);
+          holdTimers.delete(control);
+        }}
+        style={styles.arrow}
+      >
+        <AppText kind="button" maxFontSizeMultiplier={1.5} numberOfLines={1} color={theme.colors.onColor}>
+          {control === "up" ? "Up" : control === "down" ? "Down" : control === "left" ? "Left" : "Right"}
+        </AppText>
+      </Pressable>
+    );
+  }
+
   function nudge(direction: ArrowDirection) {
     if (!draft || phase === "saving") return;
     const next = nudgeCoordinate(draft, direction, step);
     setSource("arrows");
+    setWaiting(false);
     setDraft(next);
     props.onCenter(next.latitude, next.longitude);
   }
@@ -298,9 +339,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const next = enqueueFieldEdit(queue, item);
     persist(next);
     if (!online) {
-      setMoving(false);
       setPhase("edit");
       setError("");
+      setWaiting(true);
       return;
     }
     const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
@@ -373,6 +414,45 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     void save(retried.allowFar);
   }
 
+  useEffect(() => {
+    if (!online) {
+      wasOffline.current = true;
+      return;
+    }
+    if (!wasOffline.current) return;
+    wasOffline.current = false;
+    const pending = queue.filter((item) => item.userId === props.userId && item.status === "pending");
+    if (!pending.length) {
+      setWaiting(false);
+      return;
+    }
+    void (async () => {
+      const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+      if (!token) return;
+      let next = queue;
+      let failed = false;
+      for (const item of pending) {
+        const result = await send(item, item.allowFar, token);
+        if (result.ok) next = next.filter((entry) => entry.requestId !== item.requestId);
+        else failed = true;
+      }
+      persist(next);
+      setWaiting(false);
+      if (failed) {
+        setPhase("error");
+        setErrorCode("could_not_save");
+        setError(adminErrorCopy("could_not_save"));
+        return;
+      }
+      if (selected) {
+        setChecks((current) => ({ ...current, [selected.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
+      }
+      setMoving(false);
+      setPhase("edit");
+      props.onRefreshCatalog();
+    })();
+  }, [online]);
+
   function cancelMove() {
     setMoving(false);
     setPhase("edit");
@@ -409,7 +489,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   return (
     <View style={styles.wrap} pointerEvents="box-none">
       <View>
-      <StatusBar style="light" />
+      <StatusBar barStyle="light-content" backgroundColor="#1E5A85" />
       <View style={{ paddingTop: props.safeTop }}>
         <View style={styles.bar}>
           <AppText kind="button" color={theme.colors.onColor} maxFontSizeMultiplier={1.5} style={styles.barTitle} accessibilityRole="header">
@@ -424,41 +504,57 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       </View>
       {!online ? (
         <View style={styles.offline}>
-          <AppText maxFontSizeMultiplier={1.5}>{"You're offline. Changes will save when you're back online."}</AppText>
+          <AppText maxFontSizeMultiplier={1.5}>{"🚫 You're offline. Changes will save when you're back online."}</AppText>
         </View>
       ) : null}
       </View>
       {moving && draft && origin ? (
-        <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panel}>
+        <View pointerEvents="none" style={styles.hud}>
+          <View style={styles.crosshair} accessibilityElementsHidden>
+            <View style={styles.crosshairArm} />
+            <View style={[styles.crosshairArm, styles.crosshairArmAcross]} />
+          </View>
+          {(() => {
+            const was = wasHereOffset(origin, draft);
+            return (
+              <View style={[styles.wasHere, { transform: [{ translateX: was.x }, { translateY: was.y }] }]}>
+                <AppText>Was here</AppText>
+              </View>
+            );
+          })()}
+          <View style={styles.scaleRow}>
+            <View style={[styles.scaleBar, { width: Math.max(24, Math.round(5 / metersPerPixel(draft.latitude))) }]} />
+            <AppText>5 m</AppText>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.hud} />
+      )}
+      {moving && draft && origin ? (
+        <ScrollView
+          style={styles.panelScroll}
+          contentContainerStyle={styles.panel}
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            props.onPanelHeight?.(height);
+            if (panelSeen.current === 0 && height > 0) {
+              panelSeen.current = height;
+              props.onCenter(draft.latitude, draft.longitude);
+            }
+          }}
+        >
+          <AppText maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
-          <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite">{`Moved ${moved} m`}</AppText>
           {gpsLine ? <AppText>{gpsLine}</AppText> : null}
           {gpsWeak ? <AppText>GPS is weak here. Check the pin before saving.</AppText> : null}
-          <View style={styles.pad}>
-            {(["up", "left", "right", "down"] as const).map((control) => {
-              const direction = arrowDirectionFor(control);
-              return (
-                <Pressable
-                  key={control}
-                  accessibilityRole="button"
-                  accessibilityLabel={arrowAccessibilityLabel(direction, step)}
-                  disabled={phase === "saving"}
-                  onPress={() => nudge(direction)}
-                  onPressIn={() => {
-                    const timer = setInterval(() => nudge(direction), HOLD_REPEAT_MS);
-                    holdTimers.set(control, timer);
-                  }}
-                  onPressOut={() => {
-                    const timer = holdTimers.get(control);
-                    if (timer) clearInterval(timer);
-                    holdTimers.delete(control);
-                  }}
-                  style={[styles.arrow, styles.arrowCell]}
-                >
-                  <AppText kind="button" maxFontSizeMultiplier={1.5} numberOfLines={1} color={theme.colors.onColor}>{control === "up" ? "Up" : control === "down" ? "Down" : control === "left" ? "Left" : "Right"}</AppText>
-                </Pressable>
-              );
-            })}
+          <View style={styles.cross}>
+            <View style={styles.crossRow}>{arrowButton("up")}</View>
+            <View style={styles.crossRow}>
+              {arrowButton("left")}
+              <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
+              {arrowButton("right")}
+            </View>
+            <View style={styles.crossRow}>{arrowButton("down")}</View>
           </View>
           <View style={styles.steps}>
             {([1, 5, 20] as const).map((size) => (
@@ -468,29 +564,36 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 accessibilityLabel={stepAccessibilityLabel(size, step === size)}
                 accessibilityState={{ selected: step === size }}
                 onPress={() => chooseStep(size)}
-                style={[styles.step, step === size && styles.stepOn]}
+                disabled={phase === "saving"}
+                style={[styles.step, styles.stepEqual, step === size && styles.stepOn, props.fontScale >= 1.5 && step === size && styles.stepUnderline]}
               >
-                <AppText kind="button" color={step === size ? theme.colors.onColor : theme.colors.ink}>{`${size} m`}</AppText>
+                <AppText kind="button" maxFontSizeMultiplier={1.5} color={step === size ? theme.colors.onColor : theme.colors.ink}>
+                  {props.fontScale < 1.5 && step === size ? `✓ ${size} m` : `${size} m`}
+                </AppText>
               </Pressable>
             ))}
           </View>
           {phase === "error" ? (
             <View accessibilityRole="alert" style={styles.error}>
+              <AppText style={styles.warnIcon}>⚠</AppText>
               <AppText>{error}</AppText>
             </View>
           ) : null}
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" onPress={cancelMove} style={styles.cancel}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} onPress={cancelMove} style={styles.cancel}>
               <AppText kind="button">Cancel</AppText>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={phase === "error" ? "Try again" : phase === "saving" ? "Saving" : "Save"}
-              disabled={phase === "saving" || moved === 0}
+              accessibilityLabel={waiting ? "Waiting to save" : phase === "error" ? "Try again" : phase === "saving" ? "Saving" : "Save"}
+              disabled={phase === "saving" || waiting || moved === 0}
               onPress={() => (phase === "error" ? tryAgain() : void save(false))}
-              style={[styles.save, phase === "error" && styles.tryAgain]}
+              style={[styles.save, (waiting || (moved === 0 && phase !== "error")) && styles.saveOff, phase === "saving" && styles.saving, phase === "error" && styles.tryAgain]}
             >
-              <AppText kind="button" color={theme.colors.onColor}>{phase === "saving" ? "Saving…" : phase === "error" ? (errorCode === "not_admin" ? "Sign in" : "Try again") : "Save"}</AppText>
+              {phase === "saving" ? <ActivityIndicator color={theme.colors.ink} /> : null}
+              <AppText kind="button" color={phase === "saving" || waiting || (moved === 0 && phase !== "error") ? "#544A42" : theme.colors.onColor}>
+                {waiting ? "Waiting to save" : phase === "saving" ? "Saving…" : phase === "error" ? (errorCode === "not_admin" ? "Sign in" : "Try again") : "Save"}
+              </AppText>
             </Pressable>
           </View>
         </ScrollView>
@@ -717,6 +820,23 @@ const styles = StyleSheet.create({
   sheet: { gap: theme.space.sm },
   panelScroll: { maxHeight: "46%", flexGrow: 0 },
   pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
+  cross: { gap: theme.space.sm },
+  crossRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: theme.space.sm },
+  moved: { minWidth: 96, textAlign: "center" },
+  hud: { flex: 1, alignItems: "center", justifyContent: "center" },
+  crosshair: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+  crosshairArm: { position: "absolute", width: 28, height: 2, backgroundColor: theme.colors.ink },
+  crosshairArmAcross: { width: 2, height: 28 },
+  wasHere: {
+    position: "absolute",
+    top: "50%",
+    alignSelf: "center",
+    backgroundColor: theme.colors.sand,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  scaleRow: { position: "absolute", left: theme.space.md, bottom: theme.space.sm, flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  scaleBar: { height: 4, backgroundColor: theme.colors.ink },
   arrowCell: { flex: 1, minWidth: 0 },
   arrow: {
     minWidth: 64,
@@ -738,7 +858,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: theme.colors.surface,
   },
+  stepEqual: { flex: 1 },
   stepOn: { backgroundColor: theme.colors.ink },
+  stepUnderline: { borderBottomWidth: 3, borderBottomColor: theme.colors.sky },
   actions: { flexDirection: "row", gap: theme.space.sm },
   cancel: {
     flex: 1,
@@ -759,12 +881,18 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.saguaro,
   },
   tryAgain: { backgroundColor: theme.colors.terracotta },
+  saveOff: { backgroundColor: "#EADBC2" },
+  saving: { backgroundColor: "#EADBC2", flexDirection: "row", gap: theme.space.sm },
   error: {
     borderWidth: 4,
     borderColor: theme.colors.terracotta,
     backgroundColor: theme.colors.surface,
     padding: theme.space.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
   },
+  warnIcon: { fontSize: 24, color: theme.colors.terracotta },
   toast: {
     position: "absolute",
     left: theme.space.md,

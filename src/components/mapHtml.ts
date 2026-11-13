@@ -41,6 +41,8 @@ export type MapPinInput = {
   strokeWidth?: number;
   stroke?: string;
   accessLabel?: string;
+  /** A spot checked today wears a check badge once clustering is off. */
+  checked?: boolean;
 };
 
 /**
@@ -51,7 +53,7 @@ export type MapPinInput = {
  * Pins, clusters, the selected ring, and labels are drawn in the WebGL canvas.
  * DOM markers stay stuck on this Android WebView, and left/top writes cancel drags.
  */
-export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: string }): string {
+export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: string; fieldCheck?: boolean }): string {
   const payload = JSON.stringify({ pins }).replace(/</g, "\\u003c");
   const label = escapeHtml(options?.label ?? mapAnnouncement(new Set(pins.map((pin) => pin.id)).size));
   const iconPayload = JSON.stringify(
@@ -66,7 +68,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
   <style>
     html, body, #map { margin: 0; height: 100%; background: #E7D3B0; overflow: hidden; }
     body { position: relative; }
-    .maplibregl-ctrl-attrib { font-size: 14px !important; }
+    .maplibregl-ctrl-attrib { font-size: 14px !important; max-width: calc(100% - 16px); }
+    .map-credit { display: none !important; }
+    .maplibregl-ctrl-attrib-button { width: 48px !important; height: 48px !important; border-radius: 24px !important; }
     .maplibregl-ctrl-top-right { top: 88px; right: 8px; z-index: 3; }
     .maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; display: flex !important; flex-direction: column !important; }
     .maplibregl-ctrl-group button {
@@ -941,7 +945,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             radius: pin.radius || 24,
             strokeWidth: pin.strokeWidth || 3,
             stroke: pin.stroke || "#FFFFFF",
-            zoomIn: pin.zoomIn ? 1 : 0
+            zoomIn: pin.zoomIn ? 1 : 0,
+            checked: pin.checked ? 1 : 0
           }
         };
       }
@@ -1159,7 +1164,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (credit) {
           credit.style.fontSize = Math.round(16 * full) + "px";
           credit.style.fontWeight = "400";
-          credit.style.display = full >= 1.5 ? "none" : "";
+          credit.style.display = "none";
         }
         const attrib = document.querySelector(".maplibregl-ctrl-attrib");
         if (attrib) {
@@ -1481,7 +1486,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           data: { type: "FeatureCollection", features: contextPins.map(toFeature) },
           cluster: true,
           clusterRadius: CLUSTER_PX,
-          clusterMaxZoom: MAX_ZOOM,
+          clusterMaxZoom: ${options?.fieldCheck ? 15 : "MAX_ZOOM"},
           maxzoom: MAX_ZOOM + 1
         });
         if (spotMode) {
@@ -1567,6 +1572,21 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             "text-ignore-placement": true
           },
           paint: { "text-color": "#FFFFFF" }
+        });
+        map.addLayer({
+          id: "pin-checked",
+          type: "symbol",
+          source: "plants",
+          minzoom: LABEL_ZOOM,
+          filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "checked"], 1]],
+          layout: {
+            "text-field": "✓",
+            "text-size": 18,
+            "text-offset": [1.15, -1.15],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true
+          },
+          paint: { "text-color": "#2F5D3A", "text-halo-color": "#FFFFFF", "text-halo-width": 2 }
         });
         map.addLayer({
           id: "pin-label",
@@ -2009,12 +2029,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
         const scale = reduceMotionOn ? 1 : 1 + 0.15 * progress;
         const size = 60 * scale;
-        const turn = Math.round(Math.max(0, Math.min(1, progress)) * 360);
         ring.style.width = size + "px";
         ring.style.height = size + "px";
         ring.style.setProperty("left", (holdPoint.x - size / 2) + "px");
         ring.style.setProperty("top", (holdPoint.y - size / 2) + "px");
-        ring.style.background = "conic-gradient(#1E5A85 " + turn + "deg, transparent " + turn + "deg)";
+        ring.style.background = "transparent";
+        ring.style.opacity = String(0.35 + 0.65 * Math.max(0, Math.min(1, progress)));
       }
       function clearHold() {
         if (holdTimer) clearInterval(holdTimer);

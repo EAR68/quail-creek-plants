@@ -206,4 +206,21 @@ describe("map html", () => {
     expect(paddingLine).toContain("function mapPadding(chrome)");
     expect(paddingLine ?? "").not.toContain("[bytecode]");
   });
+
+  it("stops clustering at zoom 16 in field check and badges a checked spot", () => {
+    const pin = {
+      id: "ocotillo",
+      name: "Ocotillo",
+      number: 1,
+      latitude: 31.89,
+      longitude: -110.94,
+      color: "#23402C",
+      checked: true,
+    };
+    const html = buildMapHtml([pin], { fieldCheck: true });
+    expect(html).toContain("clusterMaxZoom: 15");
+    expect(html).toContain("pin-checked");
+    expect(html).toContain("width: 48px !important");
+    expect(html).toContain(".map-credit { display: none !important; }");
+  });
 });

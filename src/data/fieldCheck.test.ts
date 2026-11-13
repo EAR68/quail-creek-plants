@@ -44,6 +44,11 @@ import {
   signedInAs,
   fieldCheckBarHeight,
   fieldChromeTop,
+  pinAbovePanel,
+  movePinPadding,
+  offlineSavePlan,
+  metersPerPixel,
+  wasHereOffset,
   freshSaveToken,
   moveDraftAfterMapMove,
   checkedSpotToday,
@@ -164,6 +169,23 @@ describe("field check move rules", () => {
     expect(lastCheckedLine("2026-11-12T19:00:00.000Z", "Eric")).toBe("Last checked Nov 12 by Eric");
   });
 
+  it("centers a move pin above the panel and confirms a 697 m jump", () => {
+    expect(needsLargeMoveConfirm(697)).toBe(true);
+    const y = pinAbovePanel({ height: 800, top: 88, panel: 280 });
+    expect(y).toBeLessThan(800 - 280);
+    expect(y).toBeGreaterThan(88);
+    expect(movePinPadding(280)).toBe(280);
+    expect(offlineSavePlan(false)).toBe("queue");
+    expect(offlineSavePlan(true)).toBe("send");
+    const here = wasHereOffset(
+      { latitude: 31.9, longitude: -110.94 },
+      { latitude: 31.89, longitude: -110.94 },
+    );
+    expect(here.y).toBeLessThan(0);
+    expect(Math.abs(here.x)).toBeLessThan(1);
+    expect(Math.round(5 / metersPerPixel(31.89))).toBeGreaterThan(8);
+  });
+
   it("keeps a move draft when the map jumps without a gesture", () => {
     const pin = { latitude: 31.89, longitude: -110.94 };
     const highway = { latitude: 31.8963, longitude: -110.94 };
@@ -177,6 +199,27 @@ describe("field check move rules", () => {
     expect(dragged.recenter).toBe(false);
     const saving = moveDraftAfterMapMove({ draft: pin, reported: pan, gesture: true, followMap: false });
     expect(saving.draft).toEqual(pin);
+  });
+
+  it("queues an offline save and sends it when the connection returns", () => {
+    const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+    const offline = mode.slice(mode.indexOf("if (!online)"), mode.indexOf("const token = freshSaveToken"));
+    expect(offline).toContain("setWaiting(true)");
+    expect(offline).not.toContain("could_not_save");
+    expect(mode).toContain("Waiting to save");
+    expect(mode).toContain("wasOffline");
+    expect(mode).toContain("#EADBC2");
+    expect(mode).toContain("#544A42");
+    expect(mode).toContain("Was here");
+    expect(mode).toContain(">5 m<");
+    const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(map).toContain('barStyle="light-content"');
+    expect(map).toContain("backgroundColor={theme.colors.sky}");
+    expect(map).toContain("centerPadded={fieldMoving}");
+    expect(map).toContain("fieldMoving ? null");
+    const screen = readFileSync("src/app/team-sign-in.tsx", "utf8");
+    expect(screen).toContain("codeRef.current?.focus()");
+    expect(screen).toContain("autoFocus");
   });
 
   it("retries a save with a refreshed token instead of the failed one", () => {

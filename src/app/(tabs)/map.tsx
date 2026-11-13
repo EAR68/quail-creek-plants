@@ -105,6 +105,8 @@ export default function MapScreen() {
   const [mapView, setMapView] = useState<{ latitude: number; longitude: number } | null>(null);
   const [mapGesture, setMapGesture] = useState(false);
   const [fieldMoving, setFieldMoving] = useState(false);
+  const [movePanel, setMovePanel] = useState(0);
+  const [checkedToday, setCheckedToday] = useState<ReadonlySet<string>>(new Set());
   const [fieldOffline, setFieldOffline] = useState(false);
   const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
   useEffect(() => {
@@ -350,11 +352,13 @@ export default function MapScreen() {
       zoomHeight: zoom.columnHeight,
       zoomButton: zoom.size,
       zoomFont: zoom.fontSize,
+      movePanel: fieldMoving ? movePanel : 0,
+      moveTop: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : 0,
       controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fieldOffline, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
+  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fieldMoving, fieldOffline, fontScale, movePanel, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,
@@ -413,6 +417,7 @@ export default function MapScreen() {
         opacity: 1,
         numbered: false,
         accessLabel: spotAccessLabel(plant.commonName, index + 1),
+        checked: Boolean(spot.id && checkedToday.has(spot.id)),
       })),
     );
     if (__DEV__ && fixtureOn) {
@@ -444,7 +449,7 @@ export default function MapScreen() {
       });
     }
     return drawn;
-  }, [filtered, fixtureOn, focusPlant, plants, seeAll, seeAllSpots, spotPick]);
+  }, [checkedToday, filtered, fixtureOn, focusPlant, plants, seeAll, seeAllSpots, spotPick]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -582,7 +587,8 @@ export default function MapScreen() {
   }
 
   return (
-    <View ref={screenRef} style={[styles.screen, fieldCheck && styles.fieldBorder]} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+    <View ref={screenRef} style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+      {fieldCheck ? <StatusBar barStyle="light-content" backgroundColor={theme.colors.sky} /> : null}
       <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
         Map
       </AppText>
@@ -608,6 +614,7 @@ export default function MapScreen() {
         reduceMotion={reduceMotion}
         fieldCheck={fieldCheck}
         centerRequest={centerRequest}
+        centerPadded={fieldMoving}
         onView={fieldCheck ? (point) => {
           setMapGesture(point.gesture === true);
           setMapView({ latitude: point.latitude, longitude: point.longitude });
@@ -776,6 +783,7 @@ export default function MapScreen() {
             <AppText kind="button" color={theme.colors.onColor}>📋 Field check</AppText>
           </Pressable>
         ) : null}
+        {fieldMoving ? null : (
         <AppButton
           label={busy ? "Finding you…" : "Center on me"}
           onPress={() => void showMe()}
@@ -786,6 +794,7 @@ export default function MapScreen() {
           buttonRef={bindCenter}
           style={styles.center}
         />
+        )}
         {fieldMoving ? null : (
         <View style={styles.toolRow}>
           <Pressable
@@ -1260,6 +1269,8 @@ export default function MapScreen() {
           mapCenter={mapView}
           mapGesture={mapGesture}
           onMoveChange={setFieldMoving}
+          onPanelHeight={setMovePanel}
+          onCheckedToday={(ids) => setCheckedToday(new Set(ids))}
           onOfflineChange={setFieldOffline}
           refreshAccessToken={team.refreshAccessToken}
           onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}
@@ -1267,14 +1278,17 @@ export default function MapScreen() {
           onRefreshCatalog={() => void catalog.refresh()}
         />
       ) : null}
+      {fieldCheck ? <View pointerEvents="none" style={styles.modeFrame} /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  fieldBorder: {
+  modeFrame: {
+    ...StyleSheet.absoluteFill,
     borderWidth: 4,
     borderColor: theme.colors.sky,
+    zIndex: 30,
   },
   fieldCheck: {
     minHeight: 56,

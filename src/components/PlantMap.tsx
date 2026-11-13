@@ -59,6 +59,7 @@ export function PlantMap({
   onPinHold,
   onView,
   centerRequest = null,
+  centerPadded = false,
 }: {
   pins: MapPinInput[];
   userLocation?: LatLon | null;
@@ -91,10 +92,11 @@ export function PlantMap({
   onPinHold?: (id: string, spot?: number) => void;
   onView?: (point: { latitude: number; longitude: number; gesture?: boolean }) => void;
   centerRequest?: { latitude: number; longitude: number; token: number } | null;
+  centerPadded?: boolean;
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
   const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
-  const html = useMemo(() => buildMapHtml(pins, { label }), [label, pins]);
+  const html = useMemo(() => buildMapHtml(pins, { label, fieldCheck }), [fieldCheck, label, pins]);
   const [attempt, setAttempt] = useState(0);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -373,8 +375,9 @@ export function PlantMap({
 
   useEffect(() => {
     if (!ready || !centerRequest) return;
-    mapRef.current?.restoreView(centerRequest.longitude, centerRequest.latitude, viewZoom.current ?? 18);
-  }, [centerRequest, ready]);
+    if (centerPadded) mapRef.current?.focusOneSpot(centerRequest.longitude, centerRequest.latitude, reduceMotion);
+    else mapRef.current?.restoreView(centerRequest.longitude, centerRequest.latitude, viewZoom.current ?? 18);
+  }, [centerPadded, centerRequest, ready, reduceMotion]);
 
   function onMessage(raw: string) {
     try {

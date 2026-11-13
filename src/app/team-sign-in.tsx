@@ -39,6 +39,12 @@ export default function TeamSignInScreen() {
     if (announcement) AccessibilityInfo.announceForAccessibility(RESEND_READY);
   }, [resend.enabled]);
 
+  useEffect(() => {
+    if (!stage.codeField) return;
+    const timer = setTimeout(() => codeRef.current?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, [stage.codeField]);
+
   function submitEmail() {
     if (!emailLooksValid(email) || busy) return;
     void send();

@@ -61,6 +61,8 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var rightInset = Math.max(0, Math.round(Number(chrome.rightInset) || 0));
   var toolsTop = Math.max(0, Math.round(Number(chrome.toolsTop) || titleTop + 280));
   var sheetHeight = Math.max(0, Math.round(Number(chrome.sheetHeight) || 0));
+  var movePanel = Math.max(0, Math.round(Number(chrome.movePanel) || 0));
+  var moveTop = Math.max(0, Math.round(Number(chrome.moveTop) || 0));
   var fontScale = Math.max(1, Number(chrome.fontScale) || 1);
   var pinRadius = ${PIN_RADIUS};
   var selectedPinRadius = ${SELECTED_PIN_RADIUS};
@@ -79,10 +81,10 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var tabClearance = 72 + pinRadius + gap;
   var aboveCard = sheetHeight + reach + edge;
   return {
-    top: Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
+    top: movePanel > 0 ? moveTop : Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
     left: controlsRight,
     right: rightInset + zoomWidth + pinRadius + gap,
-    bottom: focused ? Math.max(tabClearance, aboveCard) : tabClearance
+    bottom: movePanel > 0 ? movePanel : (focused ? Math.max(tabClearance, aboveCard) : tabClearance)
   };
 }`;
 
