@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
 
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar } from "@/components/ui";
 import { resendCodeLabel } from "@/data/fieldCheck";
+import { TEAM_SIGN_IN_INTRO, teamSignInStage } from "@/data/teamSignIn";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
 
@@ -17,6 +18,7 @@ export default function TeamSignInScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const resend = sentAt == null ? { enabled: false, label: "Send a new code" } : resendCodeLabel(sentAt, now);
+  const stage = teamSignInStage(sentAt != null);
 
   useEffect(() => {
     if (sentAt == null) return;
@@ -45,44 +47,55 @@ export default function TeamSignInScreen() {
   return (
     <Screen header={<BackBar label="Back" />} landmark="Team sign-in">
       <AppText kind="title1" accessibilityRole="header">Team sign-in</AppText>
-      <AppText>{"For volunteers who check plant spots. You don't need this to use the app."}</AppText>
-      <AppText kind="title3">Email</AppText>
-      <TextInput
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="email-address"
-        textContentType="emailAddress"
-        accessibilityLabel="Email"
-        style={styles.field}
-      />
-      {sentAt != null ? <AppText style={styles.sent}>Code sent. Check your email.</AppText> : null}
-      <AppText kind="title3">6-digit code</AppText>
-      <TextInput
-        value={code}
-        onChangeText={setCode}
-        keyboardType="number-pad"
-        textContentType="oneTimeCode"
-        accessibilityLabel="6-digit code"
-        maxLength={6}
-        style={styles.field}
-      />
+      <AppText>{TEAM_SIGN_IN_INTRO}</AppText>
+      {stage.email ? (
+        <>
+          <AppText kind="title3">Email</AppText>
+          <TextInput
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            accessibilityLabel="Email"
+            style={styles.field}
+          />
+        </>
+      ) : null}
+      {stage.sentLine ? <AppText style={styles.sent}>Code sent. Check your email.</AppText> : null}
+      {stage.codeField ? (
+        <>
+          <AppText kind="title3">6-digit code</AppText>
+          <TextInput
+            value={code}
+            onChangeText={setCode}
+            keyboardType="number-pad"
+            textContentType="oneTimeCode"
+            autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
+            autoFocus
+            accessibilityLabel="6-digit code"
+            maxLength={6}
+            style={styles.field}
+          />
+        </>
+      ) : null}
       {error ? (
         <View accessibilityRole="alert" style={styles.error}>
           <AppText>{error}</AppText>
         </View>
       ) : null}
-      {sentAt == null ? (
+      {stage.sendCode ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Send code" disabled={busy} onPress={() => void send()} style={styles.send}>
           <AppText kind="button" color={theme.colors.onColor}>Send code</AppText>
         </Pressable>
-      ) : (
+      ) : null}
+      {stage.signIn ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Sign in" disabled={busy} onPress={() => void verify()} style={styles.signIn}>
           <AppText kind="button" color={theme.colors.onColor}>Sign in</AppText>
         </Pressable>
-      )}
-      {sentAt != null ? (
+      ) : null}
+      {stage.resend ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={resend.label}

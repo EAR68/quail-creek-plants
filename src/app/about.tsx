@@ -105,8 +105,8 @@ export default function AboutScreen() {
           onPress={() => router.push("/team-sign-in")}
           style={styles.teamRow}
         >
-          <AppText color={theme.colors.inkMuted}>Team sign-in</AppText>
-          <AppText color={theme.colors.inkMuted}>›</AppText>
+          <AppText color={theme.colors.teamSignInLabel}>Team sign-in</AppText>
+          <AppText color={theme.colors.teamSignInLabel}>›</AppText>
         </Pressable>
       )}
     </Screen>
