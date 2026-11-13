@@ -504,7 +504,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       </View>
       {!online ? (
         <View style={styles.offline}>
-          <AppText maxFontSizeMultiplier={1.5}>{"🚫 You're offline. Changes will save when you're back online."}</AppText>
+          <View style={styles.cloud}>
+            <AppText style={styles.cloudMark}>☁</AppText>
+            <View style={styles.cloudSlash} />
+          </View>
+          <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"You're offline. Changes will save when you're back online."}</AppText>
         </View>
       ) : null}
       </View>
@@ -799,12 +803,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  cloud: { width: 28, height: 24, alignItems: "center", justifyContent: "center" },
+  cloudMark: { fontSize: 22, color: theme.colors.ink },
+  cloudSlash: {
+    position: "absolute",
+    width: 26,
+    height: 2,
+    backgroundColor: theme.colors.terracotta,
+    transform: [{ rotate: "-35deg" }],
+  },
   offline: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
     backgroundColor: theme.colors.sandDeep,
     padding: theme.space.md,
     borderBottomWidth: 2,
     borderColor: theme.colors.ink,
   },
+  offlineCopy: { flex: 1 },
   panel: {
     backgroundColor: theme.colors.sand,
     borderTopWidth: 2,
