@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar } from "@/components/ui";
 import { resendCodeLabel } from "@/data/fieldCheck";
-import { TEAM_SIGN_IN_INTRO, teamSignInStage } from "@/data/teamSignIn";
+import { TEAM_SIGN_IN_INTRO, emailLooksValid, teamSignInStage } from "@/data/teamSignIn";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
 
@@ -25,6 +25,11 @@ export default function TeamSignInScreen() {
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, [sentAt]);
+
+  function submitEmail() {
+    if (!emailLooksValid(email) || busy) return;
+    void send();
+  }
 
   async function send() {
     setBusy(true);
@@ -58,6 +63,9 @@ export default function TeamSignInScreen() {
             autoCorrect={false}
             keyboardType="email-address"
             textContentType="emailAddress"
+            autoComplete="email"
+            returnKeyType="send"
+            onSubmitEditing={() => submitEmail()}
             accessibilityLabel="Email"
             style={styles.field}
           />
@@ -86,8 +94,8 @@ export default function TeamSignInScreen() {
         </View>
       ) : null}
       {stage.sendCode ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Send code" disabled={busy} onPress={() => void send()} style={styles.send}>
-          <AppText kind="button" color={theme.colors.onColor}>Send code</AppText>
+        <Pressable accessibilityRole="button" accessibilityLabel="Send code" disabled={!emailLooksValid(email) || busy} onPress={() => submitEmail()} style={styles.send}>
+          <AppText kind="button" color={theme.colors.onColor}>{busy ? "Sending…" : "Send code"}</AppText>
         </Pressable>
       ) : null}
       {stage.signIn ? (

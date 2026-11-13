@@ -797,7 +797,7 @@ export default function MapScreen() {
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro}>
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel}>
               {showList ? "Hide list" : "Show list"}
             </AppText>
           </Pressable>
@@ -816,7 +816,7 @@ export default function MapScreen() {
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro}>
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel}>
               {active ? "Filters on" : "Filters"}
             </AppText>
           </Pressable>
@@ -1375,13 +1375,18 @@ const styles = StyleSheet.create({
   },
   tool: {
     ...MAP_TOOL_FACE,
+    alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.md,
-    paddingHorizontal: 4,
+    paddingHorizontal: 16,
     flexGrow: 1,
     flexBasis: 0,
     flexShrink: 1,
+  },
+  toolLabel: {
+    textAlign: "center",
+    width: "100%",
   },
   panel: {
     position: "absolute",

@@ -1,15 +1,12 @@
 import { measureText } from "@/components/measuredText";
 
 const BREAK_AFTER_AT = "\u200b";
-const KEEP_TOGETHER = "\u2060";
 
-/** Prefer a break after @, and keep ".com" on the domain. */
+/** Display text only. A zero-width space after @ lets the address break there. */
 export function emailLinkText(address: string): string {
   const at = address.lastIndexOf("@");
   if (at <= 0 || at === address.length - 1) return address;
-  const head = address.slice(0, at + 1);
-  const tail = address.slice(at + 1).replaceAll(".", `${KEEP_TOGETHER}.${KEEP_TOGETHER}`);
-  return `${head}${BREAK_AFTER_AT}${tail}`;
+  return `${address.slice(0, at + 1)}${BREAK_AFTER_AT}${address.slice(at + 1)}`;
 }
 
 /** One line when the address fits. Otherwise the local part and the domain. */

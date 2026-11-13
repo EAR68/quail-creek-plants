@@ -1,7 +1,7 @@
 /** Button labels on the map. None of these may break onto a second line. */
 export const MAP_TOOL_LABELS = ["Show list", "Hide list", "Filters", "Filters on"] as const;
 
-const PAD_X = 4;
+const PAD_X = 16;
 const LABEL_SLACK = 4;
 const GAP = 8;
 const MIN_TAP = 48;

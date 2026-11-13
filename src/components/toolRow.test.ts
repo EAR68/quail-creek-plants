@@ -66,6 +66,12 @@ describe("map tool button face", () => {
     const map = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
     expect(map).toContain("MAP_TOOL_FACE");
     expect(toolRowLayout(1, 390).minHeight).toBe(56);
+    const toolStyle = map.slice(map.indexOf("tool: {"), map.indexOf("panel:"));
+    expect(toolStyle).toContain("paddingHorizontal: 16");
+    expect(toolStyle).toContain('alignItems: "center"');
+    expect(toolStyle).toContain('justifyContent: "center"');
+    expect(map).toContain("styles.toolLabel");
+    expect(map.slice(map.indexOf("toolLabel:"), map.indexOf("toolLabel:") + 120)).toContain('textAlign: "center"');
   });
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { contrastRatio } from "@/data/contrast";
 import { CODE_EXPIRED, CODE_REJECTED, resendCodeLabel } from "@/data/fieldCheck";
-import { TEAM_SIGN_IN_INTRO, teamSignInStage } from "@/data/teamSignIn";
+import { TEAM_SIGN_IN_INTRO, emailLooksValid, teamSignInStage } from "@/data/teamSignIn";
 import { colors } from "@/theme/theme";
 
 describe("team sign-in copy and steps", () => {
@@ -47,6 +47,27 @@ describe("team sign-in copy and steps", () => {
     const auth = readFileSync("src/state/TeamAuth.tsx", "utf8");
     expect(auth).toContain("verifyErrorCopy");
     expect(auth).toContain("CODE_REJECTED");
+  });
+});
+
+describe("team sign-in email field", () => {
+  it("uses the email keyboard and only sends a valid address", () => {
+    expect(emailLooksValid("quailcreekwonder@gmail.com")).toBe(true);
+    expect(emailLooksValid("  quailcreekwonder@gmail.com  ")).toBe(true);
+    expect(emailLooksValid("")).toBe(false);
+    expect(emailLooksValid("not-an-email")).toBe(false);
+    expect(emailLooksValid("missing-dot@gmail")).toBe(false);
+    expect(emailLooksValid("quailcreekwonder@gmail.com\u200b")).toBe(false);
+
+    const screen = readFileSync("src/app/team-sign-in.tsx", "utf8");
+    expect(screen).toContain('keyboardType="email-address"');
+    expect(screen).toContain('autoCapitalize="none"');
+    expect(screen).toContain('autoComplete="email"');
+    expect(screen).toContain("returnKeyType=\"send\"");
+    expect(screen).toContain("onSubmitEditing={() => submitEmail()}");
+    expect(screen).toContain("disabled={!emailLooksValid(email) || busy}");
+    expect(screen).toContain('{busy ? "Sending…" : "Send code"}');
+    expect(screen.includes("ActivityIndicator")).toBe(false);
   });
 });
 

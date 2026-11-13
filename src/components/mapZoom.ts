@@ -1,7 +1,7 @@
 import { MAP_TOOL_LABELS, toolButtonWidth } from "@/components/toolRow";
 
-/** Same cap as the FIELD CHECK MODE bar. Past this, the glyphs stay this size. */
-export const MAP_ZOOM_FONT_CAP = 1.5;
+/** Full size through font scale 2. Larger text stays at this cap so the column can stack. */
+export const MAP_ZOOM_FONT_CAP = 2;
 export const MAP_ZOOM_MIN = 48;
 
 const COLUMN_LEFT = 16;

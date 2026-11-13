@@ -19,11 +19,13 @@ function clearsTools(width: number, fontScale: number): boolean {
 describe("map zoom controls at large text", () => {
   it("keeps + and − inside the button and clear of the tool column", () => {
     expect(mapZoomScale(1)).toBe(1);
-    expect(mapZoomScale(2)).toBe(1.5);
-    expect(mapZoomScale(3)).toBe(1.5);
+    expect(mapZoomScale(2)).toBe(2);
+    expect(mapZoomScale(3)).toBe(2);
     const grown = mapZoomButtonBox(2, EMULATOR_WIDTH);
-    expect(grown.size).toBe(72);
+    expect(grown.size).toBeGreaterThanOrEqual(48);
+    expect(grown.size).toBe(96);
     expect(grown.fontSize).toBeLessThanOrEqual(grown.size - 4);
+    expect(grown.columnWidth).toBe(grown.size);
     expect(grown.columnHeight).toBe(grown.size * 2);
     for (const width of [360, 390, EMULATOR_WIDTH]) {
       for (const scale of [1, 1.5, 2]) {
@@ -47,6 +49,7 @@ describe("map zoom controls at large text", () => {
     expect(html).toContain('textContent = "\u2212"');
     expect(html).toContain('setAttribute("aria-label", "Zoom in")');
     expect(html).toContain('setAttribute("aria-label", "Zoom out")');
+    expect(html).toContain("flex-direction: column");
     expect(html).toContain("chrome.zoomButton");
     expect(html).toContain("chrome.zoomFont");
     expect(html).not.toContain('textContent = "In"');

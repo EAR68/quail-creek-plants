@@ -17,13 +17,15 @@ describe("about contact email", () => {
       expect(measureText(line, 18 * 2, "semibold")).toBeLessThanOrEqual(CONTENT_WIDTH);
     }
     const text = emailLinkText(EMAIL);
-    expect(text.startsWith("quailcreekwonder@\u200b")).toBe(true);
-    expect(text).toContain("gmail\u2060.\u2060com");
-    expect(text.replace(/[\u200b\u2060]/g, "")).toBe(EMAIL);
+    expect(text).toBe("quailcreekwonder@\u200bgmail.com");
+    expect(text.includes("\u2060")).toBe(false);
 
     const about = readFileSync("src/app/about.tsx", "utf8");
-    expect(about).toContain("emailLinkText(EMAIL)");
-    expect(about).toContain('accessibilityRole="link"');
+    expect(about).toContain("{emailLinkText(EMAIL)}");
+    expect(about).toContain("accessibilityLabel={EMAIL}");
     expect(about).toContain("mailto:${EMAIL}");
+    expect(about.includes("mailto:${emailLinkText")).toBe(false);
+    expect(about.includes("accessibilityLabel={emailLinkText")).toBe(false);
+    expect(about.includes("\\u200b")).toBe(false);
   });
 });

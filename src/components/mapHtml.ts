@@ -68,7 +68,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
     body { position: relative; }
     .maplibregl-ctrl-attrib { font-size: 14px !important; }
     .maplibregl-ctrl-top-right { top: 88px; right: 8px; z-index: 3; }
-    .maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; }
+    .maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; display: flex !important; flex-direction: column !important; }
     .maplibregl-ctrl-group button {
       width: 48px !important;
       height: 48px !important;
