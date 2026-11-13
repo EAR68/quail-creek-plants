@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CODE_EXPIRED,
+  CODE_WINDOW_MS,
   CODE_REJECTED,
   HOLD_HINT,
   HOLD_HINT_VISITS,
@@ -49,6 +50,12 @@ import {
   offlineSavePlan,
   metersPerPixel,
   wasHereOffset,
+  showWasHereMarker,
+  fieldCheckLeave,
+  spotWaitingToSave,
+  savedMoveToast,
+  newRequestId,
+  isRequestUuid,
   freshSaveToken,
   moveDraftAfterMapMove,
   checkedSpotToday,
@@ -161,8 +168,11 @@ describe("field check move rules", () => {
     const sentAt = 10_000;
     expect(resendCodeLabel(sentAt, sentAt + 6_000)).toEqual({ enabled: false, label: "Send a new code in 0:24" });
     expect(resendCodeLabel(sentAt, sentAt + 30_000)).toEqual({ enabled: true, label: "Send a new code" });
-    expect(verifyErrorCopy("Token has expired or is invalid")).toBe(CODE_EXPIRED);
-    expect(verifyErrorCopy("otp_expired")).toBe(CODE_EXPIRED);
+    expect(verifyErrorCopy("Token has expired or is invalid", 6 * 60 * 1000)).toBe(CODE_REJECTED);
+    expect(verifyErrorCopy("otp_expired", 6 * 60 * 1000)).toBe(CODE_REJECTED);
+    expect(verifyErrorCopy("otp_expired")).toBe(CODE_REJECTED);
+    expect(verifyErrorCopy("otp_expired", CODE_WINDOW_MS)).toBe(CODE_EXPIRED);
+    expect(verifyErrorCopy("Token has expired or is invalid", sentAt + CODE_WINDOW_MS)).toBe(CODE_EXPIRED);
     expect(verifyErrorCopy("Invalid login")).toBe(CODE_REJECTED);
     expect(CODE_REJECTED).toBe("That code didn't work. Check the email and try again.");
     expect(CODE_EXPIRED).toBe("Code expired. Send a new one.");
@@ -199,6 +209,54 @@ describe("field check move rules", () => {
     expect(dragged.recenter).toBe(false);
     const saving = moveDraftAfterMapMove({ draft: pin, reported: pan, gesture: true, followMap: false });
     expect(saving.draft).toEqual(pin);
+  });
+
+  it("issues an RFC 4122 id when randomUUID is missing, including confirm", () => {
+    const previous = globalThis.crypto;
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      value: {
+        getRandomValues(target: Uint8Array) {
+          for (let index = 0; index < target.length; index += 1) target[index] = (index * 13 + 7) & 255;
+          return target;
+        },
+      },
+    });
+    try {
+      expect(globalThis.crypto.randomUUID).toBeUndefined();
+      const id = newRequestId();
+      expect(isRequestUuid(id)).toBe(true);
+      expect(id.startsWith("req-")).toBe(false);
+      const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+      const confirm = mode.slice(mode.indexOf("async function confirmSpot"), mode.indexOf("async function undoLast"));
+      expect(confirm).toContain("requestId: newRequestId()");
+      const undo = mode.slice(mode.indexOf("async function undoLast"), mode.indexOf("const holdTimers"));
+      expect(undo).toContain("newRequestId()");
+      expect(undo).toContain("undoOf:");
+      expect(mode).not.toContain("`req-");
+    } finally {
+      Object.defineProperty(globalThis, "crypto", { configurable: true, value: previous });
+    }
+  });
+
+  it("toasts a flushed move and hides a waiting line once the queue is empty", () => {
+    expect(savedMoveToast({ kind: "move", requestId: "abc", spot: 4 })).toEqual({ spot: 4, requestId: "abc" });
+    expect(savedMoveToast({ kind: "confirm", requestId: "abc", spot: 4 })).toBeNull();
+    expect(spotWaitingToSave([], "spot")).toBe(false);
+    expect(spotWaitingToSave([{ spotId: "spot", status: "failed" }], "spot")).toBe(false);
+    expect(spotWaitingToSave([{ spotId: "spot", status: "pending" }], "spot")).toBe(true);
+    expect(showWasHereMarker(2.5)).toBe(false);
+    expect(showWasHereMarker(3)).toBe(true);
+    expect(fieldCheckLeave({ moving: true, movedMeters: 12, queued: 0 })).toBe("move");
+    expect(fieldCheckLeave({ moving: false, movedMeters: 0, queued: 1 })).toBe("queue");
+    expect(fieldCheckLeave({ moving: true, movedMeters: 0, queued: 0 })).toBeNull();
+    const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+    const flush = mode.slice(mode.indexOf("wasOffline.current = false"), mode.indexOf("function cancelMove"));
+    expect(flush).toContain("setToast");
+    expect(flush).toContain("savedMoveToast");
+    expect(mode).toContain("BackHandler");
+    expect(mode).toContain("spotWaitingToSave");
+    expect(mode).toContain("fieldCheckLeave");
   });
 
   it("queues an offline save and sends it when the connection returns", () => {

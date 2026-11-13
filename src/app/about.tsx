@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { appVersionLabel, installedAppVersion } from "@/components/appVersion";
-import { emailLinkText } from "@/components/emailLink";
+import { EMAIL_INSET, emailLinkText } from "@/components/emailLink";
 import { openLink } from "@/components/FormattedText";
 import { Screen } from "@/components/Screen";
 import { AppButton, AppText, BackBar } from "@/components/ui";
@@ -81,7 +81,7 @@ export default function AboutScreen() {
         onPress={() => void openLink(`mailto:${EMAIL}`)}
         style={styles.email}
       >
-        <AppText kind="body">
+        <AppText kind="body" style={{ paddingLeft: EMAIL_INSET }}>
           {emailLinkText(EMAIL)}
         </AppText>
       </Pressable>

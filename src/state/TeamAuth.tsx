@@ -15,7 +15,7 @@ type TeamAuthValue = {
   accessToken: string | null;
   sendCode: (email: string) => Promise<string | null>;
   refreshAccessToken: () => Promise<string | null>;
-  verifyCode: (email: string, token: string) => Promise<string | null>;
+  verifyCode: (email: string, token: string, sentAt?: number | null) => Promise<string | null>;
   signOut: () => Promise<void>;
 };
 
@@ -75,10 +75,10 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
     return null;
   }, [client]);
 
-  const verifyCode = useCallback(async (email: string, token: string) => {
+  const verifyCode = useCallback(async (email: string, token: string, sentAt?: number | null) => {
     if (!client) return "Team sign-in is unavailable.";
     const { error } = await client.auth.verifyOtp(otpVerifyParams(email, token));
-    if (error) return verifyErrorCopy(error.message);
+    if (error) return verifyErrorCopy(error.message, sentAt == null ? undefined : Date.now() - sentAt);
     return null;
   }, [client]);
 

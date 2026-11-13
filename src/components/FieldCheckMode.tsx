@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import * as Network from "expo-network";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, BackHandler, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
 
 import {
   HOLD_HINT,
@@ -11,12 +11,17 @@ import {
   arrowAccessibilityLabel,
   arrowDirectionFor,
   checkedSpotToday,
+  fieldCheckLeave,
   freshSaveToken,
+  metersPerPixel,
   moveDraftAfterMapMove,
+  newRequestId,
+  savedMoveToast,
+  showWasHereMarker,
+  spotWaitingToSave,
   gpsAccuracyCopy,
   holdHintVisible,
   lastCheckedLine,
-  metersPerPixel,
   moveInstruction,
   moveModeAnnouncement,
   nextHoldHintCount,
@@ -85,7 +90,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
   const [askLarge, setAskLarge] = useState(false);
-  const [askLeave, setAskLeave] = useState(false);
+  const [askLeave, setAskLeave] = useState<"move" | "queue" | null>(null);
   const [toast, setToast] = useState<{ spot: number; at: number; requestId: string } | null>(null);
   const [screenReader, setScreenReader] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -154,6 +159,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       latitude: spot.latitude,
       longitude: spot.longitude,
     };
+  }
+
+  function spotNumber(spotId: string): number | null {
+    for (const plant of props.plants) {
+      const index = visibleSpots(plant.locations).findIndex((spot) => spot.id === spotId);
+      if (index >= 0) return index + 1;
+    }
+    return null;
   }
 
   function beginMove(spot: SpotRef, at: { latitude: number; longitude: number }, nextSource: "drag" | "arrows" | "gps", note: string | null, weak: boolean) {
@@ -431,10 +444,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       if (!token) return;
       let next = queue;
       let failed = false;
+      let toasted: { spot: number; requestId: string } | null = null;
       for (const item of pending) {
         const result = await send(item, item.allowFar, token);
-        if (result.ok) next = next.filter((entry) => entry.requestId !== item.requestId);
-        else failed = true;
+        if (result.ok) {
+          next = next.filter((entry) => entry.requestId !== item.requestId);
+          const toast = savedMoveToast({ kind: item.kind, requestId: item.requestId, spot: spotNumber(item.spotId) });
+          if (toast) toasted = toast;
+        } else failed = true;
       }
       persist(next);
       setWaiting(false);
@@ -446,6 +463,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       }
       if (selected) {
         setChecks((current) => ({ ...current, [selected.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
+      }
+      if (toasted) {
+        setToast({ spot: toasted.spot, at: Date.now(), requestId: toasted.requestId });
+        AccessibilityInfo.announceForAccessibility(`Spot ${toasted.spot} moved. Undo available.`);
       }
       setMoving(false);
       setPhase("edit");
@@ -461,18 +482,30 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   }
 
   function requestClose() {
-    if (moving && moved > 0) {
-      setAskLeave(true);
+    const queued = mine.filter((item) => item.status === "pending" || item.status === "saving").length;
+    const reason = fieldCheckLeave({ moving, movedMeters: moved, queued });
+    if (reason) {
+      setAskLeave(reason);
       return;
     }
-    const waiting = mine.length;
-    if (waiting > 0) {
-      AccessibilityInfo.announceForAccessibility(
-        `${waiting} ${waiting === 1 ? "change is" : "changes are"} waiting to save. They'll save automatically when you're online.`,
-      );
+    if (moving) {
+      cancelMove();
+      return;
     }
     props.onClose();
   }
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (askLeave) {
+        setAskLeave(null);
+        return true;
+      }
+      requestClose();
+      return true;
+    });
+    return () => sub.remove();
+  });
 
   const pins = props.plants.flatMap((plant) =>
     visibleSpots(plant.locations).map((spot, index) => ({
@@ -518,14 +551,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             <View style={styles.crosshairArm} />
             <View style={[styles.crosshairArm, styles.crosshairArmAcross]} />
           </View>
-          {(() => {
-            const was = wasHereOffset(origin, draft);
-            return (
-              <View style={[styles.wasHere, { transform: [{ translateX: was.x }, { translateY: was.y }] }]}>
-                <AppText>Was here</AppText>
-              </View>
-            );
-          })()}
+          {showWasHereMarker(movedMeters(origin, draft)) ? (
+            <View style={[styles.wasHere, { transform: [{ translateX: wasHereOffset(origin, draft).x }, { translateY: wasHereOffset(origin, draft).y }] }]}>
+              <AppText>Was here</AppText>
+            </View>
+          ) : null}
           <View style={styles.scaleRow}>
             <View style={[styles.scaleBar, { width: Math.max(24, Math.round(5 / metersPerPixel(draft.latitude))) }]} />
             <AppText>5 m</AppText>
@@ -535,18 +565,18 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         <View style={styles.hud} />
       )}
       {moving && draft && origin ? (
-        <ScrollView
-          style={styles.panelScroll}
-          contentContainerStyle={styles.panel}
+        <View
+          style={styles.panelWrap}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
+            if (height <= 0) return;
             props.onPanelHeight?.(height);
-            if (panelSeen.current === 0 && height > 0) {
-              panelSeen.current = height;
-              props.onCenter(draft.latitude, draft.longitude);
-            }
+            if (panelSeen.current === height) return;
+            panelSeen.current = height;
+            if (movedMeters(origin, draft) < 1) props.onCenter(origin.latitude, origin.longitude);
           }}
         >
+        <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panel}>
           <AppText maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
           {gpsLine ? <AppText>{gpsLine}</AppText> : null}
@@ -583,6 +613,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               <AppText>{error}</AppText>
             </View>
           ) : null}
+        </ScrollView>
           <View style={styles.actions}>
             <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} onPress={cancelMove} style={styles.cancel}>
               <AppText kind="button">Cancel</AppText>
@@ -600,7 +631,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               </AppText>
             </Pressable>
           </View>
-        </ScrollView>
+        </View>
       ) : (
         <View style={styles.idle}>
           <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
@@ -610,7 +641,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             <View style={styles.sheet}>
               <AppText kind="title3">{`${selected.name} · Spot ${selected.number}`}</AppText>
               <AppText>{lastCheckedLine(checks[selected.locationId]?.at ?? null, checks[selected.locationId]?.by ?? null)}</AppText>
-              {mine.some((item) => item.spotId === selected.locationId) ? <AppText>Waiting to save (offline)</AppText> : null}
+              {spotWaitingToSave(mine, selected.locationId) ? <AppText>Waiting to save (offline)</AppText> : null}
               <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => void confirmSpot()} style={styles.save}>
                 <AppText kind="button" color={theme.colors.onColor}>Position confirmed</AppText>
               </Pressable>
@@ -686,15 +717,24 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           </View>
         </View>
       </Modal>
-      <Modal visible={askLeave} transparent animationType="fade" onRequestClose={() => setAskLeave(false)}>
+      <Modal visible={askLeave != null} transparent animationType="fade" onRequestClose={() => setAskLeave(null)}>
         <View style={styles.modal}>
           <View style={styles.dialog}>
-            <AppText kind="title3">Leave without saving the move?</AppText>
-            <Pressable accessibilityRole="button" accessibilityLabel="Keep editing" onPress={() => setAskLeave(false)} style={styles.arrow}>
-              <AppText kind="button" color={theme.colors.onColor}>Keep editing</AppText>
+            <AppText kind="title3">{askLeave === "queue" ? "A change is waiting to save. Leave field check?" : "Leave without saving the move?"}</AppText>
+            <Pressable accessibilityRole="button" accessibilityLabel={askLeave === "queue" ? "Stay" : "Keep editing"} onPress={() => setAskLeave(null)} style={styles.arrow}>
+              <AppText kind="button" color={theme.colors.onColor}>{askLeave === "queue" ? "Stay" : "Keep editing"}</AppText>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Discard" onPress={() => { setAskLeave(false); setMoving(false); props.onClose(); }} style={styles.cancel}>
-              <AppText kind="button">Discard</AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={askLeave === "queue" ? "Leave" : "Discard"}
+              onPress={() => {
+                setAskLeave(null);
+                setMoving(false);
+                props.onClose();
+              }}
+              style={styles.cancel}
+            >
+              <AppText kind="button">{askLeave === "queue" ? "Leave" : "Discard"}</AppText>
             </Pressable>
           </View>
         </View>
@@ -771,12 +811,6 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
 
 const holdTimers = new Map<string, ReturnType<typeof setInterval>>();
 
-function newRequestId(): string {
-  const cryptoRef = globalThis.crypto;
-  if (cryptoRef?.randomUUID) return cryptoRef.randomUUID();
-  return `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 const styles = StyleSheet.create({
   wrap: { ...StyleSheet.absoluteFill, justifyContent: "space-between" },
   bar: {
@@ -824,8 +858,6 @@ const styles = StyleSheet.create({
   offlineCopy: { flex: 1 },
   panel: {
     backgroundColor: theme.colors.sand,
-    borderTopWidth: 2,
-    borderColor: theme.colors.ink,
     padding: theme.space.md,
     gap: theme.space.sm,
   },
@@ -835,7 +867,13 @@ const styles = StyleSheet.create({
     gap: theme.space.sm,
   },
   sheet: { gap: theme.space.sm },
-  panelScroll: { maxHeight: "46%", flexGrow: 0 },
+  panelWrap: {
+    maxHeight: "72%",
+    backgroundColor: theme.colors.sand,
+    borderTopWidth: 2,
+    borderColor: theme.colors.ink,
+  },
+  panelScroll: { flexGrow: 0, flexShrink: 1 },
   pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
   cross: { gap: theme.space.sm },
   crossRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: theme.space.sm },
@@ -852,7 +890,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-  scaleRow: { position: "absolute", left: theme.space.md, bottom: theme.space.sm, flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  scaleRow: { position: "absolute", left: theme.space.md, top: theme.space.sm, flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   scaleBar: { height: 4, backgroundColor: theme.colors.ink },
   arrowCell: { flex: 1, minWidth: 0 },
   arrow: {
@@ -878,7 +916,13 @@ const styles = StyleSheet.create({
   stepEqual: { flex: 1 },
   stepOn: { backgroundColor: theme.colors.ink },
   stepUnderline: { borderBottomWidth: 3, borderBottomColor: theme.colors.sky },
-  actions: { flexDirection: "row", gap: theme.space.sm },
+  actions: {
+    flexDirection: "row",
+    gap: theme.space.sm,
+    paddingHorizontal: theme.space.md,
+    paddingBottom: theme.space.md,
+    backgroundColor: theme.colors.sand,
+  },
   cancel: {
     flex: 1,
     minHeight: 56,

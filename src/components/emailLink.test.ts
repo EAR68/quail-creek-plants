@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { emailLinkLines, emailLinkText } from "@/components/emailLink";
+import { EMAIL_INSET, emailLinkLines, emailLinkText } from "@/components/emailLink";
 import { measureText } from "@/components/measuredText";
 
 const EMAIL = "quailcreekwonder@gmail.com";
@@ -27,5 +27,9 @@ describe("about contact email", () => {
     expect(about.includes("mailto:${emailLinkText")).toBe(false);
     expect(about.includes("accessibilityLabel={emailLinkText")).toBe(false);
     expect(about.includes("\\u200b")).toBe(false);
+    expect(about).toContain("EMAIL_INSET");
+    expect(EMAIL_INSET).toBeGreaterThanOrEqual(12);
+    const signIn = readFileSync("src/app/team-sign-in.tsx", "utf8");
+    expect(signIn).toContain("paddingLeft: EMAIL_INSET");
   });
 });

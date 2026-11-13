@@ -70,7 +70,18 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
     body { position: relative; }
     .maplibregl-ctrl-attrib { font-size: 14px !important; max-width: calc(100% - 16px); }
     .map-credit { display: none !important; }
-    .maplibregl-ctrl-attrib-button { width: 48px !important; height: 48px !important; border-radius: 24px !important; }
+    .maplibregl-ctrl-attrib-button {
+      width: 48px !important;
+      height: 48px !important;
+      min-width: 48px !important;
+      min-height: 48px !important;
+      max-width: 48px !important;
+      max-height: 48px !important;
+      border-radius: 24px !important;
+      background-repeat: no-repeat !important;
+      background-position: center !important;
+      background-size: 24px 24px !important;
+    }
     .maplibregl-ctrl-top-right { top: 88px; right: 8px; z-index: 3; }
     .maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; display: flex !important; flex-direction: column !important; }
     .maplibregl-ctrl-group button {
@@ -453,7 +464,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             sheetHeight: chrome.sheetHeight
           }, viewport);
         } else {
-          pad = clampMapPadding(mapPadding(chrome), viewport, ${MIN_MAP_VIEW});
+          pad = mapPadding(chrome);
+          if (Number(chrome.movePanel) > 0) {
+            var room = ${MIN_MAP_VIEW};
+            var overflow = pad.top + pad.bottom + room - viewport.height;
+            if (overflow > 0) pad = { top: Math.max(0, pad.top - overflow), right: pad.right, bottom: pad.bottom, left: pad.left };
+          } else {
+            pad = clampMapPadding(pad, viewport, ${MIN_MAP_VIEW});
+          }
         }
         return applyPadding(pad);
       }
@@ -880,6 +898,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         // A later control-rect measurement must not refit the camera. That
         // measurement arrives after Close has restored the view.
         if (sameCamera) {
+          var previousPanel = previousChrome && previousChrome.movePanel ? Number(previousChrome.movePanel) : 0;
+          var nextPanel = Number(chrome.movePanel) || 0;
+          if (previousPanel !== nextPanel) cameraPadding();
           if (!selectedId && map.getSource && map.getSource("plants")) {
             cullReject = {};
             cullMiss = {};
@@ -1166,16 +1187,27 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           credit.style.fontWeight = "400";
           credit.style.display = "none";
         }
-        const attrib = document.querySelector(".maplibregl-ctrl-attrib");
-        if (attrib) {
-          attrib.style.fontSize = Math.round(14 * full) + "px";
-          if (full >= 1.5) {
-            attrib.classList.add("maplibregl-compact");
-            attrib.removeAttribute("open");
-          } else {
-            attrib.classList.remove("maplibregl-compact", "maplibregl-compact-show");
-            attrib.setAttribute("open", "");
+        const attribs = document.querySelectorAll(".maplibregl-ctrl-attrib");
+        for (let index = 0; index < attribs.length; index += 1) {
+          const attrib = attribs[index];
+          attrib.style.display = index === 0 ? "" : "none";
+          if (index !== 0) continue;
+          attrib.style.fontSize = "14px";
+          attrib.classList.add("maplibregl-compact");
+          attrib.classList.remove("maplibregl-compact-show");
+          attrib.removeAttribute("open");
+          const button = attrib.querySelector(".maplibregl-ctrl-attrib-button");
+          if (button) {
+            button.style.setProperty("width", "48px", "important");
+            button.style.setProperty("height", "48px", "important");
+            button.style.setProperty("background-repeat", "no-repeat", "important");
+            button.style.setProperty("background-position", "center", "important");
+            button.style.setProperty("background-size", "24px 24px", "important");
           }
+        }
+        if (full < 1.5 && attribs[0]) {
+          attribs[0].classList.remove("maplibregl-compact", "maplibregl-compact-show");
+          attribs[0].setAttribute("open", "");
         }
       }
       function applyFontScale() {

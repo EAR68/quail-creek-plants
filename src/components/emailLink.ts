@@ -2,6 +2,9 @@ import { measureText } from "@/components/measuredText";
 
 const BREAK_AFTER_AT = "\u200b";
 
+/** Extra left padding so a 2.0 font scale does not clip the first letter. */
+export const EMAIL_INSET = 16;
+
 /** Display text only. A zero-width space after @ lets the address break there. */
 export function emailLinkText(address: string): string {
   const at = address.lastIndexOf("@");

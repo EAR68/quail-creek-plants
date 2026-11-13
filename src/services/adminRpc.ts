@@ -20,7 +20,7 @@ const CODES = [
 
 export function adminErrorCode(message: string): string {
   const found = CODES.find((code) => message.includes(code));
-  return found ?? "could_not_save";
+  return found ?? "save_failed";
 }
 
 export function adminErrorCopy(code: string): string {
@@ -28,7 +28,8 @@ export function adminErrorCopy(code: string): string {
   if (code === "spot_changed") return "Someone else moved this spot. Your edit was not saved.";
   if (code === "same_plant_overlap") return "That spot already has this plant.";
   if (code === "too_far") return "This move is farther than usual. Save it only if you mean to.";
-  return "Couldn't save. Check your connection.";
+  if (code === "could_not_save") return "Couldn't save. Check your connection.";
+  return "Couldn't save. Please try again.";
 }
 
 export async function callAdminRpc(input: {

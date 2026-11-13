@@ -243,8 +243,16 @@ export function resendCodeLabel(sentAt: number, now: number): { enabled: boolean
   return { enabled: false, label: `Send a new code in ${minutes}:${String(rest).padStart(2, "0")}` };
 }
 
-export function verifyErrorCopy(message: string): string {
-  if (/expired/i.test(message)) return CODE_EXPIRED;
+/** A code is only expired once this long has passed since it was sent. */
+export const CODE_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * GoTrue reports otp_expired for a wrong code as well as a late one.
+ * The expired sentence is used only after the local window has passed.
+ */
+export function verifyErrorCopy(message: string, elapsedMs?: number): string {
+  const windowPassed = typeof elapsedMs === "number" && elapsedMs >= CODE_WINDOW_MS;
+  if (windowPassed && /expired/i.test(message)) return CODE_EXPIRED;
   return CODE_REJECTED;
 }
 
@@ -364,6 +372,69 @@ export function gpsAccuracyCopy(meters: number | null): { line: string; weak: bo
 
 export function wholeMeters(meters: number): number {
   return Math.max(0, Math.round(meters));
+}
+
+/** The old-pin label sits on the crosshair until the move is about 3 m. */
+export function showWasHereMarker(meters: number): boolean {
+  return Number.isFinite(meters) && meters >= 3;
+}
+
+export type FieldLeave = "move" | "queue";
+
+/** Hardware back and Done ask before dropping an unsaved move or a queued save. */
+export function fieldCheckLeave(input: { moving: boolean; movedMeters: number; queued: number }): FieldLeave | null {
+  if (input.moving && input.movedMeters > 0) return "move";
+  if (input.queued > 0) return "queue";
+  return null;
+}
+
+export function spotWaitingToSave(
+  items: readonly { spotId: string; status: string }[],
+  spotId: string,
+): boolean {
+  return items.some((item) => item.spotId === spotId && (item.status === "pending" || item.status === "saving"));
+}
+
+/** The reconnect flush uses the same undo toast as a save that went through online. */
+export function savedMoveToast(input: {
+  kind: string;
+  requestId: string;
+  spot: number | null;
+}): { spot: number; requestId: string } | null {
+  if (input.kind !== "move" || input.spot == null) return null;
+  return { spot: input.spot, requestId: input.requestId };
+}
+
+const REQUEST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isRequestUuid(value: string): boolean {
+  return REQUEST_UUID.test(value);
+}
+
+/** RFC 4122 version-4 id. Postgres uuid columns reject anything else. */
+export function requestUuid(random?: Uint8Array): string {
+  const bytes = new Uint8Array(16);
+  const source = random && random.length >= 16 ? random : randomRequestBytes();
+  bytes.set(source.subarray(0, 16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function randomRequestBytes(): Uint8Array {
+  const bytes = new Uint8Array(16);
+  const cryptoRef = globalThis.crypto;
+  if (cryptoRef && typeof cryptoRef.getRandomValues === "function") {
+    cryptoRef.getRandomValues(bytes);
+    return bytes;
+  }
+  for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  return bytes;
+}
+
+export function newRequestId(): string {
+  return requestUuid();
 }
 
 /** Calendar day in Quail Creek, which stays on America/Phoenix all year. */

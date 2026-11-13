@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { Screen } from "@/components/Screen";
 import { AppText, BackBar } from "@/components/ui";
 import { CODE_SEND_SLOW, CODE_SEND_TIMEOUT_MS, RESEND_READY, codeSendView, resendButtonFace, resendCodeLabel, resendReadyAnnouncement } from "@/data/fieldCheck";
+import { EMAIL_INSET } from "@/components/emailLink";
 import { TEAM_SIGN_IN_INTRO, emailLooksValid, teamSignInStage } from "@/data/teamSignIn";
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
@@ -74,7 +75,7 @@ export default function TeamSignInScreen() {
   async function verify() {
     setBusy(true);
     setError(null);
-    const message = await team.verifyCode(email, code);
+    const message = await team.verifyCode(email, code, sentAt);
     setBusy(false);
     if (message) {
       setError(message);
@@ -168,7 +169,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: theme.colors.ink,
     borderRadius: theme.radius.md,
-    paddingHorizontal: theme.space.md,
+    paddingLeft: EMAIL_INSET,
+    paddingRight: EMAIL_INSET,
     fontSize: theme.fontSize.bodyLarge,
     backgroundColor: theme.colors.surface,
     color: theme.colors.ink,
