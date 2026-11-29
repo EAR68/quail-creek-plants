@@ -18,18 +18,73 @@ A later build changes the words inside the app. This document does not make that
 | About screen title | `About This App` | `About This App` |
 | Disclaimer | Not on the About screen today. | Keep a line that this is not an official Quail Creek app. Add it if it is still missing, and do not drop it when the title changes. |
 | Tagline | `Every walk, a little more wonder.` | Unchanged unless a later note says otherwise. |
-| `expo.name` | `Quail Creek Wonder` | Still unchanged until a separate decision. It sets the Gradle project name and the web document title. |
+| `expo.name` | `Quail Creek Wonder` in `app.json` | `Wendalong`. Slug, bundle id, and package stay. |
 
-## Files and strings for that later build
+## expo.name
 
-- `src/app/about.tsx`: the card title `Quail Creek Wonder` becomes `Wendalong`. Add the not-an-official-Quail-Creek-app sentence in that card if it is not already there, and keep the rest of the About copy.
-- The in-app header that should read `Wendalong · Quail Creek`. No screen renders that brand line today. The launch build adds it once, in the shared header, rather than pasting it into each tab title. The tab labels Near Me, Map, Browse, and Saved stay. The screen-reader headers Plants Near Me, Map, Browse, and Saved stay unless the new brand line replaces a visible title on those screens.
-- `src/data/yardExactSpotCopy.ts`: `Everyone using Quail Creek Wonder will see exactly where this plant is` still names the old product. Update it only if that sentence is shown as the product name. Leave the permission strings in `app.json` (`NSLocationWhenInUseUsageDescription`, `NSMotionUsageDescription`, and `locationWhenInUsePermission`) until `expo.name` changes. They say `Quail Creek Wonder` on purpose today.
-- Do not change `quailcreekwonder@gmail.com`, `com.ear68.quailcreekwonder`, or the slug `quail-creek-plants` as part of the display-name change.
+The launch build sets `expo.name` in `app.json` from `Quail Creek Wonder` to `Wendalong`.
+
+Leave these identifiers as they are. The name change does not create a new app or a new EAS project:
+
+- `slug` stays `quail-creek-plants`.
+- `extra.eas.projectId` stays `f2dc480b-0b75-4f05-9f5b-11c7431af404`. EAS builds and updates stay on that project.
+- `ios.bundleIdentifier` stays `com.ear68.quailcreekwonder`. App Store Connect matches the binary to the existing app by that id. The public name on the store page is edited in App Store Connect, not by `expo.name`.
+- `android.package` stays `com.ear68.quailcreekwonder`. Play Console matches the binary to the existing app by that package. The public title on the store page is edited in Play Console, not by `expo.name`.
+- `version` stays `1.0.1`. Android `versionCode` stays 46. iOS `buildNumber` stays 21. This name change does not bump them.
+- `scheme` stays `quailcreekplants`. The feedback address stays `quailcreekwonder@gmail.com`.
+
+`expo.name` does change the generated iOS `CFBundleName`, the default Android label before `plugins/withLauncherLabel.js` runs, the name shown for the project in Expo Go and on the EAS build page, and the web document title. The home-screen label stays `Wendalong` because `CFBundleDisplayName` and the Android plugin already set it. `Wendalong` fits the short `CFBundleName` limit.
+
+Update `src/appConfig.test.ts` with that name. The ABI prebuild stub is `{ name: "Quail Creek Wonder", slug: "quail-creek-plants" }`. The name becomes `Wendalong`. The slug in that stub stays `quail-creek-plants`. The same file also expects these `app.json` permission sentences, which still say the old product name and should change in the same build:
+
+- `Quail Creek Wonder does not use motion data. This message is required by a built-in software library.`
+- `Quail Creek Wonder uses your location to show the plants closest to you.`
+
+Those sentences are `NSMotionUsageDescription`, `NSLocationWhenInUseUsageDescription`, and `locationWhenInUsePermission`. After the edit, the three expects in `src/appConfig.test.ts` use `Wendalong` in place of `Quail Creek Wonder`.
+
+`src/launcherName.test.ts` currently expects `exp.name` to be `Quail Creek Wonder`. That expect becomes `Wendalong`. The home-screen asserts stay `Wendalong`. The plugin comment in `plugins/withLauncherLabel.js` that says `expo.name` stays `Quail Creek Wonder` is updated to say it is `Wendalong`.
+
+## About title
+
+`src/app/about.tsx` shows the card title `Quail Creek Wonder`. The launch build changes that string to `Wendalong`. The screen heading stays `About This App`. Add the not-an-official-Quail-Creek-app sentence in that card if it is still missing, and keep the rest of the About copy, including `quailcreekwonder@gmail.com`.
+
+`src/__tests__/about.test.tsx` does not assert the card title today. The test named `uses the Quail Creek Wonder mailbox and no example address` checks the mailbox. Extend it, or add a test, so the visible card title is `Wendalong`, `Quail Creek Wonder` is gone from that title, and the not-an-official-Quail-Creek-app sentence is present. The mailbox assertion stays.
+
+## In-app header
+
+No screen renders a brand line today. Page titles are Plants Near Me, Map, Browse, and Saved. The launch build adds `Wendalong · Quail Creek` once, in the shared header, rather than pasting it into each tab title. The tab labels Near Me, Map, Browse, and Saved stay. Add a header test for that line, including the middle dot.
+
+## Privacy policy
+
+This app repo has no privacy-policy page. The policy source is the public site repo `EAR68/quail-creek-wonder-site`, published with GitHub Pages. Editing that repo and letting Pages publish it changes the live policy. That is publishing. Do not do it until Eric says so. This plan does not edit that repo.
+
+Every `Quail Creek Wonder` mention there:
+
+| File | String |
+| --- | --- |
+| `index.md` front matter | `title: "Privacy Policy: Quail Creek Wonder"` |
+| `index.md` heading | `# Privacy Policy: Quail Creek Wonder` |
+| `index.md` first sentence | `Quail Creek Wonder ("the app") is a free plant guide for Quail Creek in Green Valley, Arizona.` |
+| `_config.yml` | `title: Quail Creek Wonder` |
+
+Each of those four becomes `Wendalong` in the same place. The contact line `quailcreekwonder@gmail.com` is an address, not the product name. Leave it.
+
+The About card `Your privacy` in `src/app/about.tsx` is in-app copy. It does not say `Quail Creek Wonder`. Leave that card except for the title change above.
+
+## Other leftover mentions
+
+These are not the home-screen label. The launch build updates the product name and leaves the surrounding words.
+
+- `src/data/yardExactSpotCopy.ts`: `Everyone using Quail Creek Wonder will see exactly where this plant is, and that it's in a private yard.` The product name in that sentence becomes `Wendalong`.
+- `src/theme/theme.ts`: the comment `Quail Creek Wonder design tokens.` becomes `Wendalong design tokens.`
+- `README.md`: the title `# Quail Creek Wonder` becomes `# Wendalong`. The tagline `Every walk, a little more wonder.` stays.
+- `scripts/map-soak.sh`: the comment `Android map soak for Quail Creek Wonder.` becomes `Android map soak for Wendalong.`
+
+Do not change `quailcreekwonder@gmail.com`, `com.ear68.quailcreekwonder`, or the slug `quail-creek-plants`.
 
 ## Tests to update with the launch build
 
-- `src/__tests__/about.test.tsx`: assert the About card title is `Wendalong`, that `Quail Creek Wonder` is gone from that title, and that the not-an-official-Quail-Creek-app sentence is present.
-- A header test for the new brand line `Wendalong · Quail Creek`, including the middle dot.
-- `src/launcherName.test.ts` already requires the home-screen label `Wendalong` on iOS and Android, requires `expo.name` to stay `Quail Creek Wonder`, and fails if any scanned string is only the short mark. Extend it when the in-app strings change so those new strings are the full name.
-- `src/appConfig.test.ts` still expects the location and motion copy to say `Quail Creek Wonder`. Leave those expectations until that copy changes.
+- `src/appConfig.test.ts`: the prebuild stub name, and the location and motion sentences if those `app.json` strings change with `expo.name`.
+- `src/__tests__/about.test.tsx`: the About card title `Wendalong` and the disclaimer sentence.
+- A header test for `Wendalong · Quail Creek`.
+- `src/launcherName.test.ts`: `exp.name` becomes `Wendalong`. The home-screen label asserts stay `Wendalong`. The short-mark guard stays.
