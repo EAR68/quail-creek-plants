@@ -15,6 +15,7 @@ const PHOTO_MISMATCH = "aaaa2222-2222-4222-8222-222222222222";
 const PHOTO_ONE = "aaaa3333-3333-4333-8333-333333333333";
 const PHOTO_MESA = "aaaa4444-4444-4444-8444-444444444444";
 const PHOTO_MESA_EXTRA = "aaaa5555-5555-4555-8555-555555555555";
+const PHOTO_PENDING = "aaaa6666-6666-4666-8666-666666666666";
 
 let db: PGlite;
 
@@ -469,10 +470,18 @@ describe("community groundwork", () => {
       throw new Error(`anon catalog before migration failed: ${detail}`);
     }
     await applyOn(ground, "supabase/migrations/20261129140000_community_groundwork.sql");
+    await applyOn(ground, "supabase/migrations/20261129180000_community_followups.sql");
   });
 
   afterAll(async () => {
     await ground?.close();
+  });
+
+  it("indexes catalog_releases.community_id when that table already exists", async () => {
+    const rows = await ground.query<{ indexname: string }>(
+      "select indexname from pg_indexes where indexname = 'catalog_releases_community_id_idx'",
+    );
+    expect(rows.rows.map((row) => row.indexname)).toEqual(["catalog_releases_community_id_idx"]);
   });
 
   it("gives existing rows the quail-creek community", async () => {
@@ -630,6 +639,7 @@ describe("community groundwork", () => {
     const revisionBefore = await ground.query<{ catalog_revision: string }>(
       "select catalog_revision::text as catalog_revision from public.catalog_settings where id = 1",
     );
+    await applyOn(ground, "supabase/rollback/20261129180000_community_followups_down.sql");
     await applyOn(ground, "supabase/rollback/20261129140000_community_groundwork_down.sql");
     const plants = await ground.query<{ column_name: string }>(`
       select column_name from information_schema.columns
@@ -672,6 +682,11 @@ describe("community groundwork", () => {
       "select catalog_revision::text as catalog_revision from public.catalog_settings where id = 1",
     );
     expect(revisionAfter.rows[0]?.catalog_revision).toBe(revisionBefore.rows[0]?.catalog_revision);
+    await applyOn(ground, "supabase/rollback/20261129140000_community_groundwork_down.sql");
+    const again = await ground.query<{ name: string | null }>(
+      "select to_regclass('public.communities')::text as name",
+    );
+    expect(again.rows[0]?.name).toBeNull();
   });
 });
 
@@ -680,10 +695,22 @@ const PHOTO_SPOT_MIGRATIONS = [
   "supabase/migrations/20261112230000_admin_field_check_draft.sql",
   "supabase/migrations/20261113000100_field_check_identity_and_photo_spots.sql",
   "supabase/migrations/20261129140000_community_groundwork.sql",
+  "supabase/migrations/20261129180000_community_followups.sql",
+] as const;
+
+const COMMUNITY_FK_INDEXES = [
+  "plants_community_id_idx",
+  "plant_locations_community_id_idx",
+  "plant_locations_plant_community_idx",
+  "photos_community_id_idx",
+  "photos_plant_community_idx",
+  "photos_location_community_idx",
+  "location_audit_community_id_idx",
+  "admin_communities_community_id_idx",
 ] as const;
 
 describe("photo_spots plant join across migrations", () => {
-  it("keeps the plant_id join after each of migrations 1 through 4", async () => {
+  it("keeps the plant_id join after each of migrations 1 through 5", async () => {
     const fresh = new PGlite();
     try {
       await fresh.exec(`
@@ -790,6 +817,92 @@ describe("photo_spots plant join across migrations", () => {
         );
         expect(spots.rows.map((row) => row.photo_id), file).toEqual([PHOTO_MATCH]);
       }
+      const shield = await fresh.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(`
+        select rel.relrowsecurity, rel.relforcerowsecurity
+        from pg_class as rel
+        join pg_namespace as nsp on nsp.oid = rel.relnamespace
+        where nsp.nspname = 'field_admin' and rel.relname = 'community_groundwork_backup'
+      `);
+      expect(shield.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+      const policies = await fresh.query<{ polname: string }>(
+        "select polname from pg_policy where polrelid = 'field_admin.community_groundwork_backup'::regclass",
+      );
+      expect(policies.rows).toEqual([]);
+      const grants = await fresh.query<{ grantee: string }>(`
+        select grantee
+        from information_schema.role_table_grants
+        where table_schema = 'field_admin'
+          and table_name = 'community_groundwork_backup'
+          and grantee in ('public', 'anon', 'authenticated', 'service_role')
+      `);
+      expect(grants.rows).toEqual([]);
+      const indexes = await fresh.query<{ indexname: string }>(`
+        select indexname from pg_indexes
+        where indexname in (
+          'plants_community_id_idx',
+          'plant_locations_community_id_idx',
+          'plant_locations_plant_community_idx',
+          'photos_community_id_idx',
+          'photos_plant_community_idx',
+          'photos_location_community_idx',
+          'location_audit_community_id_idx',
+          'admin_communities_community_id_idx'
+        )
+        order by indexname
+      `);
+      expect(indexes.rows.map((row) => row.indexname)).toEqual([...COMMUNITY_FK_INDEXES].sort());
+      const viewOptions = await fresh.query<{ reloptions: string[] | null }>(`
+        select rel.reloptions
+        from pg_class as rel
+        join pg_namespace as nsp on nsp.oid = rel.relnamespace
+        where nsp.nspname = 'public' and rel.relname = 'photo_spots'
+      `);
+      expect(viewOptions.rows[0]?.reloptions ?? []).toContain("security_invoker=false");
+      const viewColumns = await fresh.query<{ column_name: string }>(`
+        select column_name
+        from information_schema.columns
+        where table_schema = 'public' and table_name = 'photo_spots'
+        order by column_name
+      `);
+      expect(viewColumns.rows.map((row) => row.column_name)).toEqual(["location_id", "photo_id", "plant_id"]);
+      await fresh.exec(`
+        insert into public.plant_locations (id, plant_id, lat, lon, status, private_yard)
+        values ('spot-pending', 'ocotillo', 31.891000, -110.941000, 'pending', false);
+        insert into public.photos (id, plant_id, file, caption, sort_order, location_id)
+        values ('${PHOTO_PENDING}', 'ocotillo', 'pending.jpg', 'Hidden', 2, 'spot-pending');
+      `);
+      const visible = await asRole<{ photo_id: string }>(
+        fresh,
+        "anon",
+        "select photo_id::text as photo_id from public.photo_spots order by photo_id",
+      );
+      expect(visible.map((row) => row.photo_id)).toEqual([PHOTO_MATCH]);
+      expect(visible.map((row) => row.photo_id)).not.toContain(PHOTO_PENDING);
+      await expect(
+        asRole(fresh, "anon", "select private_note from public.photo_spots"),
+      ).rejects.toThrow(/private_note|column/i);
+      await applyOn(fresh, "supabase/rollback/20261129180000_community_followups_down.sql");
+      const afterUndo = await fresh.query<{ indexname: string }>(`
+        select indexname from pg_indexes
+        where indexname in (
+          'plants_community_id_idx',
+          'plant_locations_community_id_idx',
+          'plant_locations_plant_community_idx',
+          'photos_community_id_idx',
+          'photos_plant_community_idx',
+          'photos_location_community_idx',
+          'location_audit_community_id_idx',
+          'admin_communities_community_id_idx'
+        )
+      `);
+      expect(afterUndo.rows).toEqual([]);
+      const unshielded = await fresh.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(`
+        select rel.relrowsecurity, rel.relforcerowsecurity
+        from pg_class as rel
+        join pg_namespace as nsp on nsp.oid = rel.relnamespace
+        where nsp.nspname = 'field_admin' and rel.relname = 'community_groundwork_backup'
+      `);
+      expect(unshielded.rows[0]).toEqual({ relrowsecurity: false, relforcerowsecurity: false });
     } finally {
       await fresh.close();
     }

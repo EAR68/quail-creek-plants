@@ -1,17 +1,31 @@
--- Undo 20261129140000_community_groundwork.sql. Do not run this until Eric
--- asks for it. It restores the policies, photo_spots view, and field_admin
--- functions saved when that migration ran, then drops the community columns
--- and tables. It does not change catalog rows.
+-- Undo 20261129140000_community_groundwork.sql. Safe to run more than once.
+-- Do not run this until Eric asks for it. When the backup table is still
+-- there, this restores the policies, photo_spots view, and field_admin
+-- functions saved by that migration, then drops the community columns and
+-- tables. A second run finds no backup and only repeats the drops.
+-- It does not change catalog rows.
+
+do $unshield_backup$
+begin
+  if to_regclass('field_admin.community_groundwork_backup') is not null then
+    -- Migration 5 forces row security with no policies. Lift that before
+    -- reading the saved definitions, including when this script is used
+    -- without the migration-5 undo.
+    execute 'alter table field_admin.community_groundwork_backup no force row level security';
+    execute 'alter table field_admin.community_groundwork_backup disable row level security';
+  end if;
+end;
+$unshield_backup$;
+
+drop trigger if exists field_admin_stamp_audit_community on field_admin.location_audit;
 
 do $restore_functions$
 declare
   rec record;
 begin
   if to_regclass('field_admin.community_groundwork_backup') is null then
-    raise exception 'community groundwork backup is missing';
+    return;
   end if;
-
-  drop trigger if exists field_admin_stamp_audit_community on field_admin.location_audit;
 
   for rec in
     select detail->>'definition' as definition
@@ -19,7 +33,9 @@ begin
     where kind = 'function'
     order by id
   loop
-    execute rec.definition;
+    if rec.definition is not null then
+      execute rec.definition;
+    end if;
   end loop;
 end;
 $restore_functions$;
@@ -33,6 +49,10 @@ declare
   rec record;
   roles_sql text;
 begin
+  if to_regclass('field_admin.community_groundwork_backup') is null then
+    return;
+  end if;
+
   for rec in
     select detail
     from field_admin.community_groundwork_backup
@@ -65,6 +85,10 @@ do $restore_view$
 declare
   def text;
 begin
+  if to_regclass('field_admin.community_groundwork_backup') is null then
+    return;
+  end if;
+
   select detail->>'definition'
     into def
   from field_admin.community_groundwork_backup
@@ -78,21 +102,21 @@ begin
 end;
 $restore_view$;
 
-alter table public.photos drop constraint if exists photos_location_community_fk;
-alter table public.photos drop constraint if exists photos_plant_community_fk;
-alter table public.photos drop constraint if exists photos_community_id_prefix;
-alter table public.photos drop column if exists community_id;
+alter table if exists public.photos drop constraint if exists photos_location_community_fk;
+alter table if exists public.photos drop constraint if exists photos_plant_community_fk;
+alter table if exists public.photos drop constraint if exists photos_community_id_prefix;
+alter table if exists public.photos drop column if exists community_id;
 
-alter table public.plant_locations drop constraint if exists plant_locations_plant_community_fk;
-alter table public.plant_locations drop constraint if exists plant_locations_community_id_prefix;
-alter table public.plant_locations drop constraint if exists plant_locations_id_community_key;
-alter table public.plant_locations drop column if exists community_id;
+alter table if exists public.plant_locations drop constraint if exists plant_locations_plant_community_fk;
+alter table if exists public.plant_locations drop constraint if exists plant_locations_community_id_prefix;
+alter table if exists public.plant_locations drop constraint if exists plant_locations_id_community_key;
+alter table if exists public.plant_locations drop column if exists community_id;
 
-alter table public.plants drop constraint if exists plants_community_id_prefix;
-alter table public.plants drop constraint if exists plants_id_community_key;
-alter table public.plants drop column if exists community_id;
+alter table if exists public.plants drop constraint if exists plants_community_id_prefix;
+alter table if exists public.plants drop constraint if exists plants_id_community_key;
+alter table if exists public.plants drop column if exists community_id;
 
-alter table field_admin.location_audit drop column if exists community_id;
+alter table if exists field_admin.location_audit drop column if exists community_id;
 
 do $drop_release_column$
 begin
@@ -105,3 +129,18 @@ $drop_release_column$;
 drop table if exists field_admin.admin_communities;
 drop table if exists public.communities;
 drop table if exists field_admin.community_groundwork_backup;
+
+-- Optional. Removes this version from Supabase's migration history so the
+-- file can be applied again. Skipped when that table is absent, which is
+-- the case in local tests. Leave the row in place if the history should
+-- still say this version ran.
+do $forget_groundwork_version$
+begin
+  if to_regclass('supabase_migrations.schema_migrations') is not null then
+    execute $sql$
+      delete from supabase_migrations.schema_migrations
+      where version = '20261129140000'
+    $sql$;
+  end if;
+end;
+$forget_groundwork_version$;
