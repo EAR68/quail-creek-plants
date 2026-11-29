@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
 import { TILE_BANNER, isTileOrGlyphError, reduceTileNotice, tileBannerLayout } from "@/components/mapTiles";
-import { attributionBottom } from "@/components/mapAttribution";
+import { attributionBottom, attributionCompact } from "@/components/mapAttribution";
 import { reduceMapMessage } from "@/components/mapStatus";
 
 describe("tile and glyph failures after load", () => {
@@ -56,8 +56,14 @@ describe("tile and glyph failures after load", () => {
     expect(plantMap).toContain('accessibilityRole="alert"');
     const html = readFileSync("src/components/mapHtml.ts", "utf8");
     expect(html).toContain("placeAttribution");
+    expect(html).toContain("font-weight:400");
+    expect(html).toContain("maplibregl-compact");
+    expect(html).not.toContain("font:700 16px");
     const attribution = readFileSync("src/components/mapAttribution.ts", "utf8");
     expect(attribution).toContain(".maplibregl-ctrl-bottom-right");
     expect(attribution).not.toContain("maplibregl-ctrl-attrib");
+    expect(attributionCompact(1)).toBe(false);
+    expect(attributionCompact(1.5)).toBe(true);
+    expect(attributionCompact(2)).toBe(true);
   });
 });

@@ -1,0 +1,1073 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Location from "expo-location";
+import * as Network from "expo-network";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { AccessibilityInfo, BackHandler, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
+
+import {
+  HOLD_HINT,
+  HOLD_HINT_KEY,
+  HOLD_REPEAT_MS,
+  arrowAccessibilityLabel,
+  arrowDirectionFor,
+  checkedSpotToday,
+  bigMoveCopy,
+  fieldCheckLeave,
+  freshSaveToken,
+  metersPerPixel,
+  moveDraftAfterMapMove,
+  newRequestId,
+  queuedSaveToast,
+  savedMoveToast,
+  showWasHereMarker,
+  spotWaitingToSave,
+  waitingRowCopy,
+  gpsAccuracyCopy,
+  holdHintVisible,
+  lastCheckedLine,
+  moveInstruction,
+  moveModeAnnouncement,
+  nextHoldHintCount,
+  movedMeters,
+  needsLargeMoveConfirm,
+  nudgeCoordinate,
+  pinMoveAccessibility,
+  saveTimedOut,
+  stepAccessibilityLabel,
+  undoToastVisible,
+  wasHereOffset,
+  wholeMeters,
+  type ArrowDirection,
+} from "@/data/fieldCheck";
+import { visibleSpots } from "@/data/plantSpots";
+import type { PlantView } from "@/data/types";
+import { adminErrorCopy, callAdminRpc } from "@/services/adminRpc";
+import {
+  FIELD_QUEUE_KEY,
+  enqueueFieldEdit,
+  queueForUser,
+  retryFieldEdit,
+  undoQueuedEdit,
+  type FieldQueueItem,
+} from "@/services/fieldQueue";
+import { readCatalogEnv } from "@/services/remoteCatalog";
+import { AppText } from "@/components/ui";
+import { theme } from "@/theme/theme";
+
+type SpotRef = { plantId: string; number: number; name: string; locationId: string; latitude: number; longitude: number };
+
+export type FieldCheckHandle = {
+  startMove: (plantId: string, spotNumber: number) => void;
+  selectSpot: (plantId: string, spotNumber: number) => void;
+};
+
+type Step = 1 | 5 | 20;
+
+let rememberedStep: Step = 5;
+
+export const FieldCheckMode = forwardRef<FieldCheckHandle, {
+  plants: readonly PlantView[];
+  userId: string | null;
+  accessToken: string | null;
+  fontScale: number;
+  safeTop: number;
+  mapCenter: { latitude: number; longitude: number } | null;
+  mapGesture: boolean;
+  onCenter: (latitude: number, longitude: number) => void;
+  onMoveChange?: (moving: boolean) => void;
+  onPanelHeight?: (height: number) => void;
+  onCoverHeight?: (height: number) => void;
+  onTopHeight?: (height: number) => void;
+  onCheckedToday?: (locationIds: readonly string[]) => void;
+  onQueued?: (items: readonly { spotId: string; latitude: number; longitude: number }[]) => void;
+  onOfflineChange?: (offline: boolean) => void;
+  refreshAccessToken: () => Promise<string | null>;
+  onClose: () => void;
+  onRefreshCatalog: () => void;
+  checkerName: string;
+}>(function FieldCheckMode(props, ref) {
+  const [selected, setSelected] = useState<SpotRef | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [draft, setDraft] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [origin, setOrigin] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [source, setSource] = useState<"drag" | "arrows" | "gps">("drag");
+  const [step, setStep] = useState<Step>(rememberedStep);
+  const [phase, setPhase] = useState<"edit" | "saving" | "error">("edit");
+  const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState("");
+  const [askLarge, setAskLarge] = useState(false);
+  const [askLeave, setAskLeave] = useState<"move" | "queue" | null>(null);
+  const [toast, setToast] = useState<{ spot: number; at: number; requestId: string; queued?: boolean } | null>(null);
+  const [screenReader, setScreenReader] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [queue, setQueue] = useState<FieldQueueItem[]>([]);
+  const [checks, setChecks] = useState<Record<string, { at: string; by: string }>>({});
+  const [gpsLine, setGpsLine] = useState<string | null>(null);
+  const [gpsWeak, setGpsWeak] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [waiting, setWaiting] = useState(false);
+  const panelSeen = useRef(0);
+  const wasOffline = useRef(false);
+  const [showHint, setShowHint] = useState(false);
+  const saveStarted = useRef<number | null>(null);
+  const saveToken = useRef(0);
+
+  useEffect(() => {
+    AsyncStorage.getItem(FIELD_QUEUE_KEY).then((text) => {
+      if (!text) return;
+      try {
+        const parsed = JSON.parse(text) as FieldQueueItem[];
+        if (Array.isArray(parsed)) setQueue(parsed);
+      } catch {
+        // A broken queue is ignored. The catalog is unchanged.
+      }
+    }).catch(() => undefined);
+    AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader).catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener("screenReaderChanged", setScreenReader);
+    Network.getNetworkStateAsync().then((state) => {
+      setOnline(state.isConnected !== false && state.isInternetReachable !== false);
+    }).catch(() => undefined);
+    const net = Network.addNetworkStateListener((state) => {
+      setOnline(state.isConnected !== false && state.isInternetReachable !== false);
+    });
+    AsyncStorage.getItem(HOLD_HINT_KEY).then((text) => {
+      const count = Number(text);
+      const visits = Number.isFinite(count) && count > 0 ? count : 0;
+      setShowHint(holdHintVisible(visits));
+      AsyncStorage.setItem(HOLD_HINT_KEY, String(nextHoldHintCount(visits))).catch(() => undefined);
+    }).catch(() => undefined);
+    return () => {
+      sub.remove();
+      net.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    AsyncStorage.setItem(FIELD_QUEUE_KEY, JSON.stringify(queue)).catch(() => undefined);
+  }, [queue]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [toast]);
+
+  function spotFrom(plantId: string, number: number): SpotRef | null {
+    const plant = props.plants.find((item) => item.id === plantId);
+    if (!plant) return null;
+    const spot = visibleSpots(plant.locations)[number - 1];
+    if (!spot?.id) return null;
+    return {
+      plantId,
+      number,
+      name: plant.commonName,
+      locationId: spot.id,
+      latitude: spot.latitude,
+      longitude: spot.longitude,
+    };
+  }
+
+  function spotNumber(spotId: string): number | null {
+    for (const plant of props.plants) {
+      const index = visibleSpots(plant.locations).findIndex((spot) => spot.id === spotId);
+      if (index >= 0) return index + 1;
+    }
+    return null;
+  }
+
+  function beginMove(spot: SpotRef, at: { latitude: number; longitude: number }, nextSource: "drag" | "arrows" | "gps", note: string | null, weak: boolean) {
+    setSelected(spot);
+    setOrigin({ latitude: spot.latitude, longitude: spot.longitude });
+    setDraft(at);
+    setSource(nextSource);
+    setMoving(true);
+    setPhase("edit");
+    setError("");
+    setErrorCode("");
+    setGpsLine(note);
+    setGpsWeak(weak);
+    setWaiting(false);
+    panelSeen.current = 0;
+    props.onCenter(at.latitude, at.longitude);
+    AccessibilityInfo.announceForAccessibility(moveModeAnnouncement(spot.name, spot.number));
+  }
+
+  useImperativeHandle(ref, () => ({
+    startMove(plantId: string, spotNumber: number) {
+      const spot = spotFrom(plantId, spotNumber);
+      if (!spot) return;
+      beginMove(spot, { latitude: spot.latitude, longitude: spot.longitude }, "drag", null, false);
+    },
+    selectSpot(plantId: string, spotNumber: number) {
+      const spot = spotFrom(plantId, spotNumber);
+      if (!spot || moving) return;
+      setSelected(spot);
+    },
+  }));
+
+  useEffect(() => {
+    props.onMoveChange?.(moving);
+  }, [moving, props.onMoveChange]);
+
+  useEffect(() => {
+    props.onOfflineChange?.(!online);
+  }, [online, props.onOfflineChange]);
+
+  useEffect(() => {
+    const ids = Object.keys(checks).filter((id) =>
+      checkedSpotToday({ checkedAt: checks[id]?.at ?? null, now: new Date(now), saved: true }),
+    );
+    props.onCheckedToday?.(ids);
+  }, [checks, now, props.onCheckedToday]);
+
+  const pulledCenter = useRef("");
+  useEffect(() => {
+    if (!moving || !draft || !props.mapCenter) return;
+    const next = moveDraftAfterMapMove({
+      draft,
+      reported: props.mapCenter,
+      gesture: props.mapGesture,
+      followMap: phase !== "saving",
+    });
+    if (next.draft.latitude !== draft.latitude || next.draft.longitude !== draft.longitude) setDraft(next.draft);
+    const key = `${props.mapCenter.latitude},${props.mapCenter.longitude}`;
+    if (phase !== "saving" && next.recenter && pulledCenter.current !== key) {
+      pulledCenter.current = key;
+      props.onCenter(draft.latitude, draft.longitude);
+    }
+  }, [draft, moving, phase, props.mapCenter, props.mapGesture, props.onCenter]);
+
+  const mine = props.userId ? queueForUser(queue, props.userId) : [];
+  useEffect(() => {
+    props.onQueued?.(
+      mine
+        .filter((item) => item.status === "pending" || item.status === "saving")
+        .map((item) => ({ spotId: item.spotId, latitude: item.lat, longitude: item.lon })),
+    );
+  }, [mine, props.onQueued]);
+  useEffect(() => {
+    if (!moving && !selected) props.onPanelHeight?.(0);
+  }, [moving, selected, props.onPanelHeight]);
+  const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
+  const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
+
+  function chooseStep(next: Step) {
+    rememberedStep = next;
+    setStep(next);
+  }
+
+  function arrowButton(control: "up" | "left" | "right" | "down") {
+    const direction = arrowDirectionFor(control);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={arrowAccessibilityLabel(direction, step)}
+        disabled={phase === "saving"}
+        accessibilityState={{ disabled: phase === "saving" }}
+        onPress={() => nudge(direction)}
+        onPressIn={() => {
+          const timer = setInterval(() => nudge(direction), HOLD_REPEAT_MS);
+          holdTimers.set(control, timer);
+        }}
+        onPressOut={() => {
+          const timer = holdTimers.get(control);
+          if (timer) clearInterval(timer);
+          holdTimers.delete(control);
+        }}
+        style={[styles.arrow, phase === "saving" && styles.controlOff]}
+      >
+        <AppText kind="button" maxFontSizeMultiplier={1.5} numberOfLines={1} color={phase === "saving" ? "#544A42" : theme.colors.onColor}>
+          {control === "up" ? "Up" : control === "down" ? "Down" : control === "left" ? "Left" : "Right"}
+        </AppText>
+      </Pressable>
+    );
+  }
+
+  function nudge(direction: ArrowDirection) {
+    if (!draft || phase === "saving") return;
+    const next = nudgeCoordinate(draft, direction, step);
+    setSource("arrows");
+    setWaiting(false);
+    setDraft(next);
+    props.onCenter(next.latitude, next.longitude);
+  }
+
+  async function applyCurrentLocation() {
+    if (!selected) return;
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== "granted") {
+      setGpsLine("GPS accuracy unknown");
+      setGpsWeak(true);
+      return;
+    }
+    const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+    const fix = {
+      latitude: current.coords.latitude,
+      longitude: current.coords.longitude,
+      accuracy: typeof current.coords.accuracy === "number" ? current.coords.accuracy : null,
+    };
+    const copy = gpsAccuracyCopy(fix.accuracy);
+    beginMove(selected, { latitude: fix.latitude, longitude: fix.longitude }, "gps", copy.line, copy.weak);
+  }
+
+  function persist(next: FieldQueueItem[]) {
+    setQueue(next);
+  }
+
+  function clearCheck(locationId: string) {
+    setChecks((current) => {
+      if (!current[locationId]) return current;
+      const next = { ...current };
+      delete next[locationId];
+      return next;
+    });
+  }
+
+  async function send(item: FieldQueueItem, allowFar: boolean, token: string) {
+    const env = readCatalogEnv({
+      EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+      EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+    });
+    if (!env.supabaseUrl || !env.anonKey || !token) return { ok: false as const, code: "could_not_save" };
+    const name = item.kind === "confirm" ? "admin_confirm_spot" : item.kind === "undo" ? "admin_undo_spot" : "admin_move_spot";
+    const body = item.kind === "undo"
+      ? { location_id: item.spotId, request_id: item.requestId, undo_of: item.undoOf }
+      : item.kind === "confirm"
+        ? { location_id: item.spotId, base_lat: item.baseLat, base_lon: item.baseLon, request_id: item.requestId }
+        : {
+            location_id: item.spotId,
+            lat: item.lat,
+            lon: item.lon,
+            base_lat: item.baseLat,
+            base_lon: item.baseLon,
+            request_id: item.requestId,
+            source: item.source,
+            allow_far: allowFar,
+          };
+    return callAdminRpc({
+      origin: env.supabaseUrl,
+      anonKey: env.anonKey,
+      accessToken: token,
+      name,
+      body,
+    });
+  }
+
+  async function save(allowFar: boolean) {
+    if (!selected || !origin || !draft || !props.userId || moved === 0) return;
+    if (!allowFar && needsLargeMoveConfirm(movedMeters(origin, draft))) {
+      setAskLarge(true);
+      return;
+    }
+    const item: FieldQueueItem = {
+      requestId: newRequestId(),
+      userId: props.userId,
+      spotId: selected.locationId,
+      kind: "move",
+      baseLat: origin.latitude,
+      baseLon: origin.longitude,
+      lat: draft.latitude,
+      lon: draft.longitude,
+      source,
+      allowFar,
+      undoOf: null,
+      status: "pending",
+      updatedAt: Date.now(),
+    };
+    const next = enqueueFieldEdit(queue, item);
+    persist(next);
+    if (!online) {
+      setPhase("edit");
+      setError("");
+      setMoving(false);
+      setToast({ spot: selected.number, at: Date.now(), requestId: item.requestId, queued: true });
+      AccessibilityInfo.announceForAccessibility(queuedSaveToast(selected.number));
+      return;
+    }
+    const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    if (!token) {
+      setPhase("error");
+      setErrorCode("could_not_save");
+      setError(adminErrorCopy("could_not_save"));
+      return;
+    }
+    setPhase("saving");
+    const started = Date.now();
+    saveStarted.current = started;
+    const generation = saveToken.current + 1;
+    saveToken.current = generation;
+    const timer = setTimeout(() => {
+      if (saveToken.current !== generation) return;
+      if (saveTimedOut(started, Date.now())) {
+        setPhase("error");
+        setErrorCode("could_not_save");
+        setError(adminErrorCopy("could_not_save"));
+      }
+    }, 15_000);
+    const result = await send(item, allowFar, token);
+    clearTimeout(timer);
+    if (saveToken.current !== generation) return;
+    if (!result.ok && result.code === "request_mismatch") {
+      const replay = await send(item, allowFar, freshSaveToken(await props.refreshAccessToken(), token) ?? token);
+      if (replay.ok) {
+        finishSave(item, next);
+        return;
+      }
+    }
+    if (!result.ok) {
+      setPhase("error");
+      setErrorCode(result.code);
+      setError(adminErrorCopy(result.code));
+      persist(next.map((entry) => entry.requestId === item.requestId ? { ...entry, status: "failed" } : entry));
+      return;
+    }
+    finishSave(item, next.filter((entry) => entry.requestId !== item.requestId));
+  }
+
+  function finishSave(item: FieldQueueItem, next: FieldQueueItem[]) {
+    persist(next);
+    setMoving(false);
+    setPhase("edit");
+    if (selected) {
+      setChecks((current) => ({ ...current, [selected.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
+    }
+    setToast({ spot: selected?.number ?? 0, at: Date.now(), requestId: item.requestId });
+    props.onRefreshCatalog();
+    AccessibilityInfo.announceForAccessibility(`Spot ${selected?.number ?? ""} moved ${moved} meters. Undo available.`);
+  }
+
+  function tryAgain() {
+    if (!draft || !selected) return;
+    const failed = mine.find((item) => item.spotId === selected.locationId && item.status === "failed");
+    if (!failed) {
+      void save(false);
+      return;
+    }
+    const retried = retryFieldEdit(failed, {
+      lat: draft.latitude,
+      lon: draft.longitude,
+      now: Date.now(),
+      nextRequestId: newRequestId(),
+    });
+    persist(enqueueFieldEdit(queue, retried));
+    setPhase("edit");
+    void save(retried.allowFar);
+  }
+
+  useEffect(() => {
+    if (!online) {
+      wasOffline.current = true;
+      return;
+    }
+    if (!wasOffline.current) return;
+    wasOffline.current = false;
+    const pending = queue.filter((item) => item.userId === props.userId && item.status === "pending");
+    if (!pending.length) {
+      setWaiting(false);
+      return;
+    }
+    void (async () => {
+      const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+      if (!token) return;
+      let next = queue;
+      let failed = false;
+      let toasted: { spot: number; requestId: string } | null = null;
+      for (const item of pending) {
+        const result = await send(item, item.allowFar, token);
+        if (result.ok) {
+          next = next.filter((entry) => entry.requestId !== item.requestId);
+          const toast = savedMoveToast({ kind: item.kind, requestId: item.requestId, spot: spotNumber(item.spotId) });
+          if (toast) toasted = toast;
+        } else failed = true;
+      }
+      persist(next);
+      setWaiting(false);
+      if (failed) {
+        setPhase("error");
+        setErrorCode("could_not_save");
+        setError(adminErrorCopy("could_not_save"));
+        return;
+      }
+      if (selected) {
+        setChecks((current) => ({ ...current, [selected.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
+      }
+      if (toasted) {
+        setToast({ spot: toasted.spot, at: Date.now(), requestId: toasted.requestId });
+        AccessibilityInfo.announceForAccessibility(`Spot ${toasted.spot} moved. Undo available.`);
+      }
+      setMoving(false);
+      setPhase("edit");
+      props.onRefreshCatalog();
+    })();
+  }, [online]);
+
+  function cancelMove() {
+    setMoving(false);
+    setPhase("edit");
+    setDraft(null);
+    if (origin) props.onCenter(origin.latitude, origin.longitude);
+  }
+
+  function requestClose() {
+    const queued = mine.filter((item) => item.status === "pending" || item.status === "saving").length;
+    const reason = fieldCheckLeave({ moving, movedMeters: moved, queued });
+    if (reason) {
+      setAskLeave(reason);
+      return;
+    }
+    if (moving) {
+      cancelMove();
+      return;
+    }
+    props.onClose();
+  }
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (askLeave) {
+        setAskLeave(null);
+        return true;
+      }
+      requestClose();
+      return true;
+    });
+    return () => sub.remove();
+  });
+
+  const pins = props.plants.flatMap((plant) =>
+    visibleSpots(plant.locations).map((spot, index) => ({
+      plantId: plant.id,
+      number: index + 1,
+      name: plant.commonName,
+      locationId: spot.id ?? "",
+    })),
+  );
+  const checked = pins.filter((pin) =>
+    checkedSpotToday({ checkedAt: checks[pin.locationId]?.at ?? null, now: new Date(now), saved: true }),
+  ).length;
+
+  return (
+    <View style={styles.wrap} pointerEvents="box-none">
+      <View onLayout={(event) => props.onTopHeight?.(Math.round(event.nativeEvent.layout.height))}>
+      <StatusBar barStyle="light-content" backgroundColor="#1E5A85" />
+      <View style={{ paddingTop: props.safeTop }}>
+        <View style={styles.bar}>
+          <AppText kind="button" color={theme.colors.onColor} maxFontSizeMultiplier={1.5} style={styles.barTitle} accessibilityRole="header">
+            FIELD CHECK MODE
+          </AppText>
+          {moving ? null : (
+            <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={requestClose} style={styles.done}>
+              <AppText kind="button" color={theme.colors.sky} maxFontSizeMultiplier={1.5}>Done</AppText>
+            </Pressable>
+          )}
+        </View>
+      </View>
+      {!online ? (
+        <View style={styles.offline}>
+          <View style={styles.cloud}>
+            <View style={styles.cloudPuff} />
+            <View style={styles.cloudPuffSmall} />
+            <View style={styles.cloudSlash} />
+          </View>
+          <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"You're offline. Changes will save when you're back online."}</AppText>
+        </View>
+      ) : null}
+      </View>
+      {moving && draft && origin ? (
+        <View pointerEvents={phase === "saving" ? "auto" : "none"} style={styles.hud}>
+          {showWasHereMarker(movedMeters(origin, draft)) ? (
+            <View style={[styles.wasHere, { transform: [{ translateX: wasHereOffset(origin, draft).x }, { translateY: wasHereOffset(origin, draft).y }] }]}>
+              <AppText>Was here</AppText>
+            </View>
+          ) : null}
+          <View style={styles.scaleRow}>
+            <View style={[styles.scaleBar, { width: Math.max(24, Math.round(5 / metersPerPixel(draft.latitude))) }]} />
+            <AppText>5 m</AppText>
+          </View>
+        </View>
+      ) : (
+        <View style={[styles.hud, selected ? styles.hudSheet : null]} />
+      )}
+      {moving && draft && origin ? (
+        <View
+          style={styles.panelWrap}
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            if (height <= 0) return;
+            props.onPanelHeight?.(height);
+            props.onCoverHeight?.(height);
+            if (panelSeen.current === height) return;
+            panelSeen.current = height;
+            if (movedMeters(origin, draft) < 1) props.onCenter(origin.latitude, origin.longitude);
+          }}
+        >
+        <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
+        {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
+        {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
+        <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panel}>
+          <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
+          <View style={styles.cross}>
+            <View style={styles.crossRow}>{arrowButton("up")}</View>
+            <View style={styles.crossRow}>
+              {arrowButton("left")}
+              <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
+              {arrowButton("right")}
+            </View>
+            <View style={styles.crossRow}>{arrowButton("down")}</View>
+          </View>
+          <View style={styles.steps}>
+            {([1, 5, 20] as const).map((size) => (
+              <Pressable
+                key={size}
+                accessibilityRole="button"
+                accessibilityLabel={stepAccessibilityLabel(size, step === size)}
+                onPress={() => chooseStep(size)}
+                disabled={phase === "saving"}
+                accessibilityState={{ disabled: phase === "saving", selected: step === size }}
+                style={[styles.step, styles.stepEqual, step === size && styles.stepOn, phase === "saving" && styles.controlOff]}
+              >
+                <View style={styles.stepLabel}>
+                  <AppText kind="button" maxFontSizeMultiplier={1.5} color={phase === "saving" ? "#544A42" : step === size ? theme.colors.onColor : theme.colors.ink}>
+                    {props.fontScale < 1.5 && step === size ? `✓ ${size} m` : `${size} m`}
+                  </AppText>
+                  {props.fontScale >= 1.5 && step === size && phase !== "saving" ? <View style={styles.stepUnderline} /> : null}
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </ScrollView>
+          {phase === "error" ? (
+            <View accessibilityRole="alert" style={styles.error}>
+              <AppText style={styles.warnIcon}>⚠</AppText>
+              <AppText style={styles.errorText}>{error}</AppText>
+            </View>
+          ) : null}
+          <View style={styles.actions}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} accessibilityState={{ disabled: phase === "saving" }} onPress={cancelMove} style={[styles.cancel, phase === "saving" && styles.controlOff]}>
+              <AppText kind="button" color={phase === "saving" ? "#544A42" : theme.colors.ink}>Cancel</AppText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={waiting ? "Waiting to save" : phase === "error" ? "Try again" : phase === "saving" ? "Saving" : "Save"}
+              disabled={phase === "saving" || waiting || moved === 0}
+              onPress={() => (phase === "error" ? tryAgain() : void save(false))}
+              style={[styles.save, (waiting || (moved === 0 && phase !== "error")) && styles.saveOff, phase === "saving" && styles.saving, phase === "error" && styles.tryAgain]}
+            >
+              {phase === "saving" ? <View style={styles.spinner} /> : null}
+              <AppText kind="button" color={phase === "saving" || waiting || (moved === 0 && phase !== "error") ? "#544A42" : theme.colors.onColor}>
+                {waiting ? "Waiting to save" : phase === "saving" ? "Saving…" : phase === "error" ? (errorCode === "not_admin" ? "Sign in" : "Try again") : "Save"}
+              </AppText>
+            </Pressable>
+          </View>
+        </View>
+      ) : selected ? (
+        <View
+          style={styles.sheetWrap}
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            if (height <= 0) return;
+            props.onPanelHeight?.(0);
+            props.onCoverHeight?.(height);
+            props.onCenter(selected.latitude, selected.longitude);
+          }}
+        >
+          <ScrollView contentContainerStyle={styles.sheet}>
+            <AppText kind="title3">{`${selected.name} · Spot ${selected.number}`}</AppText>
+            <AppText>{lastCheckedLine(checks[selected.locationId]?.at ?? null, checks[selected.locationId]?.by ?? null)}</AppText>
+            {spotWaitingToSave(mine, selected.locationId) ? (
+              <View style={styles.waitingRow}>
+                <AppText style={styles.sheetIcon}>◷</AppText>
+                <AppText style={styles.errorText}>{waitingRowCopy(online)}</AppText>
+              </View>
+            ) : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => void confirmSpot()} style={styles.sheetButton}>
+              <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>✓</AppText>
+              <AppText kind="button" color={theme.colors.onColor}>Position confirmed</AppText>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Move pin" onPress={() => beginMove(selected, selected, "drag", null, false)} style={[styles.sheetButton, styles.sheetSky]}>
+              <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>✛</AppText>
+              <AppText kind="button" color={theme.colors.onColor}>Move pin</AppText>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Use my current location" onPress={() => void applyCurrentLocation()} style={[styles.sheetButton, styles.sheetPlain]}>
+              <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>◎</AppText>
+              <AppText kind="button" color={theme.colors.sky}>Use my current location</AppText>
+            </Pressable>
+            {toast && toast.spot === selected.number ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Undo last move" onPress={() => void undoLast()} style={[styles.sheetButton, styles.sheetPlain]}>
+                <AppText kind="button">Undo last move</AppText>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setSelected(null); props.onPanelHeight?.(0); }} style={[styles.sheetButton, styles.sheetClose]}>
+              <AppText kind="button">Close</AppText>
+            </Pressable>
+          </ScrollView>
+        </View>
+      ) : (
+        <View style={styles.idle} onLayout={(event) => props.onCoverHeight?.(Math.round(event.nativeEvent.layout.height))}>
+          <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
+          {showHint ? <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText> : null}
+          <AppText maxFontSizeMultiplier={1.5} numberOfLines={2}>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
+        </View>
+      )}
+      <View style={styles.srOnly} accessibilityElementsHidden={false}>
+        {pins.map((pin) => {
+          const access = pinMoveAccessibility(pin.name, pin.number);
+          return (
+            <Pressable
+              key={`${pin.plantId}-${pin.number}`}
+              accessibilityRole="button"
+              accessibilityLabel={access.accessibilityLabel}
+              accessibilityHint={access.accessibilityHint}
+              accessibilityActions={access.accessibilityActions.map((action) => ({ name: action.name, label: action.label }))}
+              onAccessibilityAction={(event) => {
+                const spot = spotFrom(pin.plantId, pin.number);
+                if (!spot) return;
+                if (event.nativeEvent.actionName === "move") beginMove(spot, spot, "drag", null, false);
+                if (event.nativeEvent.actionName === "confirm") {
+                  setSelected(spot);
+                  void confirmSpot(spot);
+                }
+              }}
+              onLongPress={() => {
+                const spot = spotFrom(pin.plantId, pin.number);
+                if (spot) beginMove(spot, spot, "drag", null, false);
+              }}
+              onPress={() => {
+                const spot = spotFrom(pin.plantId, pin.number);
+                if (spot) setSelected(spot);
+              }}
+            />
+          );
+        })}
+      </View>
+      {toastOpen && toast ? (
+        <View style={styles.toast}>
+          <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>{toast.queued ? queuedSaveToast(toast.spot) : `Spot ${toast.spot} moved.`}</AppText>
+          <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>Undo for 10 sec</AppText>
+          <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={() => void undoLast()} style={styles.toastUndo}>
+            <AppText kind="button" maxFontSizeMultiplier={1.5}>Undo</AppText>
+          </Pressable>
+        </View>
+      ) : null}
+      <Modal visible={askLarge} transparent animationType="fade" onRequestClose={() => setAskLarge(false)}>
+        <View style={styles.modal}>
+          <View style={styles.dialog}>
+            <AppText kind="title3">⚠ Big move</AppText>
+            <AppText>{bigMoveCopy(selected?.name ?? "this plant", selected?.number ?? 0, moved)}</AppText>
+            <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => setAskLarge(false)} style={styles.arrow}>
+              <AppText kind="button" color={theme.colors.onColor}>Go back</AppText>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Save move" onPress={() => { setAskLarge(false); void save(true); }} style={styles.saveMove}>
+              <AppText kind="button" color={theme.colors.terracotta}>Save move</AppText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={askLeave != null} transparent animationType="fade" onRequestClose={() => setAskLeave(null)}>
+        <View style={styles.modal}>
+          <View style={styles.dialog}>
+            <AppText kind="title3">{askLeave === "queue" ? "A change is waiting to save. Leave field check?" : "Leave without saving the move?"}</AppText>
+            <Pressable accessibilityRole="button" accessibilityLabel={askLeave === "queue" ? "Stay" : "Keep editing"} onPress={() => setAskLeave(null)} style={styles.arrow}>
+              <AppText kind="button" color={theme.colors.onColor}>{askLeave === "queue" ? "Stay" : "Keep editing"}</AppText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={askLeave === "queue" ? "Leave" : "Discard"}
+              onPress={() => {
+                setAskLeave(null);
+                setMoving(false);
+                props.onClose();
+              }}
+              style={styles.cancel}
+            >
+              <AppText kind="button">{askLeave === "queue" ? "Leave" : "Discard"}</AppText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+
+  async function confirmSpot(spot?: SpotRef) {
+    const target = spot ?? selected;
+    if (!target || !props.userId) return;
+    const item: FieldQueueItem = {
+      requestId: newRequestId(),
+      userId: props.userId,
+      spotId: target.locationId,
+      kind: "confirm",
+      baseLat: target.latitude,
+      baseLon: target.longitude,
+      lat: target.latitude,
+      lon: target.longitude,
+      source: null,
+      allowFar: false,
+      undoOf: null,
+      status: "pending",
+      updatedAt: Date.now(),
+    };
+    if (!online) {
+      persist(enqueueFieldEdit(queue, item));
+      return;
+    }
+    const tokenNow = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    if (!tokenNow) return;
+    const result = await send(item, false, tokenNow);
+    if (!result.ok) return;
+    setChecks((current) => ({ ...current, [target.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
+    AccessibilityInfo.announceForAccessibility(`Spot ${target.number} confirmed`);
+    props.onRefreshCatalog();
+  }
+
+  async function undoLast() {
+    if (!selected || !props.userId) return;
+    const pending = mine.find((item) => item.spotId === selected.locationId && item.status !== "saving");
+    if (pending && pending.status !== "failed") {
+      persist(undoQueuedEdit(queue, { userId: props.userId, spotId: selected.locationId }));
+      clearCheck(selected.locationId);
+      AccessibilityInfo.announceForAccessibility(`Move undone. Spot ${selected.number} is back where it was.`);
+      setToast(null);
+      return;
+    }
+    if (!toast) return;
+    const item: FieldQueueItem = {
+      requestId: newRequestId(),
+      userId: props.userId,
+      spotId: selected.locationId,
+      kind: "undo",
+      baseLat: selected.latitude,
+      baseLon: selected.longitude,
+      lat: selected.latitude,
+      lon: selected.longitude,
+      source: null,
+      allowFar: false,
+      undoOf: toast.requestId,
+      status: "pending",
+      updatedAt: Date.now(),
+    };
+    const undoToken = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    const result = online && undoToken ? await send(item, false, undoToken) : { ok: false as const, code: "could_not_save" };
+    if (!online) persist(enqueueFieldEdit(queue, item));
+    if (result.ok) {
+      clearCheck(selected.locationId);
+      setToast(null);
+      props.onRefreshCatalog();
+      AccessibilityInfo.announceForAccessibility(`Move undone. Spot ${selected.number} is back where it was.`);
+    }
+  }
+});
+
+const holdTimers = new Map<string, ReturnType<typeof setInterval>>();
+
+const styles = StyleSheet.create({
+  wrap: { ...StyleSheet.absoluteFill, justifyContent: "space-between" },
+  bar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.space.sm,
+    backgroundColor: theme.colors.sky,
+    paddingHorizontal: theme.space.md,
+    paddingVertical: theme.space.sm,
+    borderBottomWidth: 4,
+    borderColor: theme.colors.sky,
+  },
+  barTitle: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
+  done: {
+    flexShrink: 0,
+    minHeight: 56,
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cloud: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
+  cloudPuff: { position: "absolute", width: 16, height: 10, borderRadius: 8, backgroundColor: theme.colors.ink, bottom: 3, left: 1 },
+  cloudPuffSmall: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: theme.colors.ink, top: 2, left: 8 },
+  cloudSlash: {
+    position: "absolute",
+    width: 26,
+    height: 2,
+    backgroundColor: theme.colors.terracotta,
+    transform: [{ rotate: "-35deg" }],
+  },
+  offline: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+    backgroundColor: theme.colors.sandDeep,
+    padding: theme.space.md,
+    borderBottomWidth: 2,
+    borderColor: theme.colors.ink,
+  },
+  offlineCopy: { flex: 1 },
+  panel: {
+    backgroundColor: theme.colors.sand,
+    padding: theme.space.md,
+    gap: theme.space.sm,
+  },
+  idle: {
+    backgroundColor: theme.colors.sand,
+    padding: theme.space.md,
+    gap: theme.space.sm,
+  },
+  sheet: { gap: theme.space.sm },
+  panelWrap: {
+    maxHeight: "72%",
+    backgroundColor: theme.colors.sand,
+    borderTopWidth: 2,
+    borderColor: theme.colors.ink,
+  },
+  panelScroll: { flexGrow: 0, flexShrink: 1 },
+  pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
+  cross: { gap: theme.space.sm },
+  crossRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: theme.space.sm },
+  moved: { minWidth: 96, textAlign: "center" },
+  hud: { flex: 1, alignItems: "center", justifyContent: "center" },
+  hudSheet: { minHeight: 180 },
+  sheetWrap: { flexShrink: 1, maxHeight: "70%", backgroundColor: theme.colors.sand, paddingHorizontal: 4 },
+  sheetButton: {
+    minHeight: 60,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.saguaro,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.space.sm,
+  },
+  sheetSky: { backgroundColor: theme.colors.sky },
+  sheetPlain: { backgroundColor: theme.colors.surface, borderWidth: 2, borderColor: theme.colors.ink },
+  sheetClose: { backgroundColor: "#EADBC2", borderWidth: 0 },
+  sheetIcon: { fontSize: 24, lineHeight: 28 },
+  waitingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.space.sm,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+    borderRadius: theme.radius.md,
+    padding: theme.space.sm,
+  },
+  crosshair: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+  crosshairArm: { position: "absolute", width: 28, height: 2, backgroundColor: theme.colors.ink },
+  crosshairArmAcross: { width: 2, height: 28 },
+  wasHere: {
+    position: "absolute",
+    top: "50%",
+    alignSelf: "center",
+    backgroundColor: theme.colors.sand,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  scaleRow: { position: "absolute", left: theme.space.md, top: theme.space.sm, flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  scaleBar: { height: 4, backgroundColor: theme.colors.ink },
+  arrowCell: { flex: 1, minWidth: 0 },
+  arrow: {
+    minWidth: 64,
+    minHeight: 64,
+    paddingHorizontal: theme.space.md,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.sky,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  steps: { flexDirection: "row", gap: theme.space.sm },
+  step: {
+    minHeight: 56,
+    minWidth: 64,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
+  },
+  stepEqual: { flex: 1 },
+  stepOn: { backgroundColor: theme.colors.ink },
+  stepLabel: { alignItems: "center" },
+  stepUnderline: { height: 3, alignSelf: "stretch", backgroundColor: "#FFFFFF", marginTop: 2 },
+  controlOff: { backgroundColor: "#EADBC2" },
+  spinner: { width: 24, height: 24, borderRadius: 12, borderWidth: 3, borderColor: "#CDBFA8", borderTopColor: "#544A42" },
+  movingTitle: { fontSize: 18, fontWeight: "700", color: theme.colors.ink, paddingHorizontal: theme.space.md, paddingTop: theme.space.md },
+  actions: {
+    flexDirection: "row",
+    gap: theme.space.sm,
+    paddingHorizontal: theme.space.md,
+    paddingBottom: theme.space.md,
+    backgroundColor: theme.colors.sand,
+  },
+  cancel: {
+    flex: 1,
+    minHeight: 56,
+    borderWidth: 2,
+    borderColor: theme.colors.ink,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
+  },
+  save: {
+    flex: 1,
+    minHeight: 56,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.saguaro,
+  },
+  tryAgain: { backgroundColor: theme.colors.terracotta },
+  saveOff: { backgroundColor: "#EADBC2" },
+  saving: { backgroundColor: "#EADBC2", flexDirection: "row", gap: theme.space.sm },
+  error: {
+    alignSelf: "stretch",
+    marginHorizontal: 16,
+    marginBottom: theme.space.sm,
+    borderWidth: 4,
+    borderColor: theme.colors.terracotta,
+    backgroundColor: theme.colors.surface,
+    padding: theme.space.md,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.space.sm,
+  },
+  errorText: { flex: 1, flexShrink: 1 },
+  saveMove: {
+    minHeight: 60,
+    borderWidth: 2,
+    borderColor: "#A3402A",
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.surface,
+  },
+  warnIcon: { fontSize: 24, color: theme.colors.terracotta },
+  toast: {
+    position: "absolute",
+    left: theme.space.md,
+    right: theme.space.md,
+    bottom: 120,
+    backgroundColor: theme.colors.ink,
+    borderRadius: theme.radius.md,
+    padding: theme.space.md,
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: theme.space.sm,
+  },
+  toastUndo: {
+    minHeight: 56,
+    minWidth: 48,
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+  },
+  gpsLine: { paddingHorizontal: theme.space.md, color: theme.colors.ink },
+  modal: { flex: 1, backgroundColor: "rgba(31,26,23,0.45)", justifyContent: "center", padding: theme.space.lg },
+  dialog: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, padding: theme.space.lg, gap: theme.space.md },
+  srOnly: { position: "absolute", width: 1, height: 1, overflow: "hidden" },
+});

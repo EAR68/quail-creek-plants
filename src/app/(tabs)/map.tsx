@@ -10,6 +10,7 @@ import { PlantFilters } from "@/components/PlantFilters";
 import { PlantImage } from "@/components/PlantImage";
 import { SavedPlantsNote } from "@/components/SavedPlantsNote";
 import { PlantMap } from "@/components/PlantMap";
+import { FieldCheckMode, type FieldCheckHandle } from "@/components/FieldCheckMode";
 import { SpotSheet } from "@/components/SpotSheet";
 import { PlantRow } from "@/components/PlantRow";
 import { calloutBody } from "@/components/calloutText";
@@ -23,6 +24,8 @@ import { closestMeters, distanceLabel } from "@/data/distance";
 import { shortScientificName } from "@/data/text";
 import { sortByDistance } from "@/data/nearby";
 import { useCatalog, useFavorites, usePlantFilters, useUserLocation } from "@/state/AppState";
+import { setFieldCheckTabsHidden } from "@/state/fieldCheckChrome";
+import { useTeamAuth } from "@/state/TeamAuth";
 import { centerButtonLineClamp } from "@/components/centerControl";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { mapFailureCopy, mapFallbackLayout } from "@/components/mapFallback";
@@ -34,7 +37,9 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
+import { fieldCheckBarHeight, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
+import { mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 import {
@@ -93,6 +98,36 @@ export default function MapScreen() {
   const yardPreview = __DEV__ && params.yard === "1" && Boolean(focusPlant);
   const { scrollRef: listScrollRef, onListLayout, onRowLayout } = usePlantListReturn();
   const catalog = useCatalog();
+  const team = useTeamAuth();
+  const [fieldOn, setFieldOn] = useState(false);
+  const fieldCheck = team.isAdmin && fieldOn;
+  const fieldRef = useRef<FieldCheckHandle>(null);
+  const [mapView, setMapView] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [mapGesture, setMapGesture] = useState(false);
+  const [fieldMoving, setFieldMoving] = useState(false);
+  const [movePanel, setMovePanel] = useState(0);
+  const [fieldCover, setFieldCover] = useState(0);
+  const [fieldTop, setFieldTop] = useState(0);
+  const [checkedToday, setCheckedToday] = useState<ReadonlySet<string>>(new Set());
+  const [queuedPins, setQueuedPins] = useState<Record<string, { latitude: number; longitude: number }>>({});
+  const [fieldOffline, setFieldOffline] = useState(false);
+  const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
+  useEffect(() => {
+    setFieldCheckTabsHidden(fieldCheck);
+    return () => setFieldCheckTabsHidden(false);
+  }, [fieldCheck]);
+  useEffect(() => {
+    if (fieldCheck) setSelectedId(null);
+    const bar = fieldCheck ? theme.colors.sky : theme.colors.sand;
+    StatusBar.setBarStyle(fieldCheck ? "light-content" : "dark-content", true);
+    StatusBar.setBackgroundColor(bar, true);
+    StatusBar.setTranslucent(false);
+    if (!fieldCheck) {
+      setMovePanel(0);
+      setFieldCover(0);
+      setFieldTop(0);
+    }
+  }, [fieldCheck]);
   const plants = useMemo(() => {
     const list = catalog.plants;
     if (!yardPreview || !focusPlant) return list;
@@ -175,7 +210,11 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const windowSize = useWindowDimensions();
   const fontScale = readFontScale();
-  const tools = toolRowLayout(fontScale, windowSize.width);
+  const zoom = useMemo(
+    () => mapZoomButtonBox(fontScale, windowSize.width),
+    [fontScale, windowSize.width],
+  );
+  const tools = toolRowLayout(fontScale, windowSize.width, zoom.columnWidth);
   const header = cardHeaderLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
   const cardCap = plantCardMaxHeight(mapHeight);
@@ -319,18 +358,23 @@ export default function MapScreen() {
     return {
       ...base,
       titleTop: banner.controlsTop + spotPad,
-      zoomTop: banner.zoomTop + spotPad,
+      zoomTop: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : banner.zoomTop + spotPad,
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
       controlsRight: selectedId || seeAll ? 0 : controlsRight || NORMAL_CONTROLS_RIGHT,
       browseControls: selectedId || seeAll ? 0 : 1,
-      zoomHeight: 96,
+      zoomHeight: zoom.columnHeight,
+      zoomButton: zoom.size,
+      zoomFont: zoom.fontSize,
+      movePanel,
+      fieldCover,
+      moveTop: fieldCheck ? fieldTop || fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : 0,
       controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fontScale, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width]);
+  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fieldCover, fieldMoving, fieldOffline, fieldTop, fontScale, movePanel, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,
@@ -382,15 +426,26 @@ export default function MapScreen() {
         id: plant.id,
         name: privateYardPinName(plant.commonName, spot.privateYard),
         number: index + 1,
-        latitude: spot.latitude,
-        longitude: spot.longitude,
+        latitude: (spot.id && queuedPins[spot.id]?.latitude) || spot.latitude,
+        longitude: (spot.id && queuedPins[spot.id]?.longitude) || spot.longitude,
         color: theme.colors.saguaro,
         glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
         opacity: 1,
         numbered: false,
         accessLabel: spotAccessLabel(plant.commonName, index + 1),
+        checked: Boolean(spot.id && checkedToday.has(spot.id)),
+        chip: fieldChipLabel(privateYardPinName(plant.commonName, spot.privateYard), index + 1),
+        waiting: Boolean(spot.id && queuedPins[spot.id]),
+        chipShift: 0,
       })),
     );
+    const seen = new Map<string, number>();
+    for (const pin of drawn) {
+      const key = `${pin.latitude.toFixed(5)},${pin.longitude.toFixed(5)}`;
+      const shift = seen.get(key) ?? 0;
+      pin.chipShift = shift > 2 ? 2 : shift;
+      seen.set(key, shift + 1);
+    }
     if (__DEV__ && fixtureOn) {
       const source = drawn.length >= 3 ? drawn : plants.flatMap((plant) =>
         visibleSpots(plant.locations).slice(0, 1).map((spot, index) => ({
@@ -420,7 +475,7 @@ export default function MapScreen() {
       });
     }
     return drawn;
-  }, [filtered, fixtureOn, focusPlant, plants, seeAll, seeAllSpots, spotPick]);
+  }, [checkedToday, filtered, fixtureOn, focusPlant, plants, queuedPins, seeAll, seeAllSpots, spotPick]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -559,6 +614,8 @@ export default function MapScreen() {
 
   return (
     <View ref={screenRef} style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
+      <StatusBar barStyle={fieldCheck ? "light-content" : "dark-content"} backgroundColor={fieldCheck ? theme.colors.sky : theme.colors.sand} />
+      <View pointerEvents="none" style={[styles.statusFill, { height: safeTop, backgroundColor: fieldCheck ? theme.colors.sky : theme.colors.sand }]} />
       <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
         Map
       </AppText>
@@ -582,7 +639,19 @@ export default function MapScreen() {
             : null
         }
         reduceMotion={reduceMotion}
+        fieldCheck={fieldCheck}
+        centerRequest={centerRequest}
+        centerPadded={fieldMoving || movePanel > 0}
+        onView={fieldCheck ? (point) => {
+          setMapGesture(point.gesture === true);
+          setMapView({ latitude: point.latitude, longitude: point.longitude });
+        } : undefined}
+        onPinHold={(id, spot) => fieldRef.current?.startMove(id, spot ?? 1)}
         onSelect={(id, spot) => {
+          if (fieldCheck) {
+            fieldRef.current?.selectSpot(id, spot ?? 1);
+            return;
+          }
           if (seeAll) {
             if (id === focusPlant && spot) {
               const next = spotSelection(spot);
@@ -718,7 +787,7 @@ export default function MapScreen() {
       )}
       {mapAvailable ? (
       <Animated.View
-        style={[styles.controls, { top: chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
+        style={[styles.controls, { top: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
         pointerEvents={selectedId ? "none" : "box-none"}
         accessibilityElementsHidden={Boolean(selectedId)}
         importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
@@ -726,6 +795,22 @@ export default function MapScreen() {
       >
         {browseHidden ? null : (
         <>
+        {team.isAdmin && !fieldCheck ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Field check"
+            onPress={() => {
+              setShowList(false);
+              setShowFilters(false);
+              setClusterIds([]);
+              setFieldOn(true);
+            }}
+            style={styles.fieldCheck}
+          >
+            <AppText kind="button" color={theme.colors.onColor}>📋 Field check</AppText>
+          </Pressable>
+        ) : null}
+        {fieldMoving ? null : (
         <AppButton
           label={busy ? "Finding you…" : "Center on me"}
           onPress={() => void showMe()}
@@ -736,6 +821,8 @@ export default function MapScreen() {
           buttonRef={bindCenter}
           style={styles.center}
         />
+        )}
+        {fieldMoving ? null : (
         <View style={styles.toolRow}>
           <Pressable
             ref={bindList}
@@ -759,7 +846,7 @@ export default function MapScreen() {
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro}>
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel}>
               {showList ? "Hide list" : "Show list"}
             </AppText>
           </Pressable>
@@ -778,11 +865,12 @@ export default function MapScreen() {
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro}>
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel}>
               {active ? "Filters on" : "Filters"}
             </AppText>
           </Pressable>
         </View>
+        )}
         </>
         )}
       </Animated.View>
@@ -801,7 +889,7 @@ export default function MapScreen() {
           </AppText>
         </Pressable>
       ) : null}
-      {mapAvailable && showFilters ? (
+      {mapAvailable && showFilters && !fieldMoving ? (
         <View ref={bindPanel} onLayout={syncControlBoxes} style={[styles.panel, { top: chrome.toolsTop + chrome.toolsHeight + 8 }]}>
           <PlantFilters plants={plants} />
           {savedOnly ? (
@@ -809,7 +897,7 @@ export default function MapScreen() {
           ) : null}
         </View>
       ) : null}
-      {showList ? (
+      {showList && !fieldMoving ? (
         <View ref={bindListSheet} onLayout={syncControlBoxes} style={styles.listSheet} accessibilityViewIsModal collapsable={false} needsOffscreenAlphaCompositing>
           <View style={styles.listHeader}>
             <AppText kind="title3" accessibilityRole="header">
@@ -890,7 +978,7 @@ export default function MapScreen() {
           </ScrollView>
         </View>
       ) : null}
-      {mapAvailable && tilesIncomplete ? (
+      {mapAvailable && tilesIncomplete && !(fieldCheck && fieldOffline) ? (
         <View
           pointerEvents="none"
           accessibilityRole="alert"
@@ -899,14 +987,14 @@ export default function MapScreen() {
             const next = Math.round(event.nativeEvent.layout.height);
             setBannerHeight((current) => (current === next ? current : next));
           }}
-          style={[styles.tileBanner, { top: bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
+          style={[styles.tileBanner, { top: fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8 : bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
         >
           <AppText kind="body" color={theme.colors.ink}>
             {TILE_BANNER}
           </AppText>
         </View>
       ) : null}
-      {selected && whereOffline.showPlantCard ? (
+      {selected && whereOffline.showPlantCard && !fieldCheck ? (
         <View
           style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardLimit) }]}
           collapsable={false}
@@ -1196,11 +1284,67 @@ export default function MapScreen() {
           <SavedPlantsNote />
         </View>
       ) : null}
+      {fieldCheck ? (
+        <FieldCheckMode
+          ref={fieldRef}
+          plants={plants}
+          userId={team.userId}
+          accessToken={team.accessToken}
+          checkerName={team.displayName ?? "Eric"}
+          fontScale={fontScale}
+          safeTop={safeTop}
+          mapCenter={mapView}
+          mapGesture={mapGesture}
+          onMoveChange={setFieldMoving}
+          onPanelHeight={setMovePanel}
+          onCoverHeight={setFieldCover}
+          onTopHeight={setFieldTop}
+          onCheckedToday={(ids) => setCheckedToday(new Set(ids))}
+          onQueued={(items) => {
+            setQueuedPins((current) => {
+              const next: Record<string, { latitude: number; longitude: number }> = {};
+              for (const item of items) next[item.spotId] = { latitude: item.latitude, longitude: item.longitude };
+              const keys = Object.keys(next);
+              const same = keys.length === Object.keys(current).length && keys.every((id) => current[id]?.latitude === next[id].latitude && current[id]?.longitude === next[id].longitude);
+              return same ? current : next;
+            });
+          }}
+          onOfflineChange={setFieldOffline}
+          refreshAccessToken={team.refreshAccessToken}
+          onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}
+          onClose={() => setFieldOn(false)}
+          onRefreshCatalog={() => void catalog.refresh()}
+        />
+      ) : null}
+      {fieldCheck ? <View pointerEvents="none" style={styles.modeFrame} /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  statusFill: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: theme.colors.sky,
+    zIndex: 40,
+  },
+  modeFrame: {
+    ...StyleSheet.absoluteFill,
+    borderWidth: 4,
+    borderColor: theme.colors.sky,
+    zIndex: 30,
+  },
+  fieldCheck: {
+    minHeight: 56,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.sky,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.md,
+    marginBottom: theme.space.sm,
+  },
   screen: {
     flex: 1,
     backgroundColor: theme.colors.sand,
@@ -1310,13 +1454,18 @@ const styles = StyleSheet.create({
   },
   tool: {
     ...MAP_TOOL_FACE,
+    alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.md,
-    paddingHorizontal: 4,
+    paddingHorizontal: 16,
     flexGrow: 1,
     flexBasis: 0,
     flexShrink: 1,
+  },
+  toolLabel: {
+    textAlign: "center",
+    width: "100%",
   },
   panel: {
     position: "absolute",

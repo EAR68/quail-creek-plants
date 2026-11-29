@@ -13,6 +13,8 @@
 export const colors = {
   ink: "#1F1A17",
   inkMuted: "#4A4038",
+  /** Team sign-in label on sand. 8.8:1, above the 4.5:1 text minimum. */
+  teamSignInLabel: "#4A4038",
   sand: "#F7EFE2",
   surface: "#FFFFFF",
   sandDeep: "#EADBC2",

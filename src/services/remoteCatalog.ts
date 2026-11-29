@@ -114,6 +114,13 @@ export function readCatalogEnv(env: Record<string, string | undefined>): Catalog
   };
 }
 
+export function catalogRevisionUrl(origin: string): string {
+  const url = new URL("/rest/v1/catalog_settings", origin);
+  url.searchParams.set("select", "catalog_revision");
+  url.searchParams.set("id", "eq.1");
+  return url.toString();
+}
+
 export function remoteTableUrl(
   origin: string,
   table: "plants" | "photos" | "plant_locations" | "photo_spots",
@@ -224,6 +231,24 @@ export async function loadRemoteCatalog(options: {
       if (!options.anonKey) throw new Error("The plant list is unavailable.");
       const headers = stagingAuthHeaders(options.anonKey);
       const origin = options.supabaseUrl!;
+      const savedText = await Promise.race([
+        cacheRead,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 0)),
+      ]);
+      const stored = catalogEnvelope(savedText);
+      let revision: number | null = null;
+      if (stored?.revision != null) {
+        revision = await readCatalogRevision(options.fetcher, origin, headers, signal);
+        throwIfAborted(signal);
+        if (
+          revision != null &&
+          revision === stored.revision &&
+          stored.format >= CATALOG_CACHE_FORMAT &&
+          hasPins(stored.records)
+        ) {
+          return { records: stored.records, revision, fresh: true as const };
+        }
+      }
       const [plants, photos, locations, links] = await Promise.all([
         readTable(options.fetcher, origin, "plants", PLANT_COLUMNS, headers, signal),
         readTable(options.fetcher, origin, "photos", PHOTO_COLUMNS, headers, signal),
@@ -233,11 +258,18 @@ export async function loadRemoteCatalog(options: {
       throwIfAborted(signal);
       const rows = assembleStagingRows(plants, photos, locations, links);
       if (!rows) throw new Error("The plant list was incomplete.");
-      return rows;
+      return { records: rows, revision, fresh: false as const };
     });
-    await options.cache.write(JSON.stringify({ format: CATALOG_CACHE_FORMAT, records: assembled }));
+    if (!assembled.fresh) {
+      const envelope: { format: number; records: unknown[]; revision?: number } = {
+        format: CATALOG_CACHE_FORMAT,
+        records: assembled.records,
+      };
+      if (assembled.revision != null) envelope.revision = assembled.revision;
+      await options.cache.write(JSON.stringify(envelope));
+    }
     console.warn(`${CATALOG_LOG_TAG} attempt=${options.attempt ?? 1} origin=remote`);
-    return { records: assembled, origin: "remote", savedNote: false, failure: null };
+    return { records: assembled.records, origin: "remote", savedNote: false, failure: null };
   } catch (error) {
     warnStagingFailure(false, error, options.attempt ?? 1);
     const saved = await cacheRead;
@@ -405,13 +437,12 @@ function assembleStagingRows(
 function recordsFromCache(text: string | null, bundled: unknown[]): { records: unknown[]; origin: "cache" | "bundle" } {
   if (text) {
     try {
-      const parsed: unknown = JSON.parse(text);
-      const stored = storedCatalog(parsed);
+      const stored = catalogEnvelope(text);
       if (
         stored &&
         stored.format >= CATALOG_CACHE_FORMAT &&
         hasPins(stored.records) &&
-        cacheIsAtLeastAsNew(stored.records, bundled) &&
+        cacheIsAtLeastAsNew(stored.records, bundled, stored.revision) &&
         !(catalogHasSpotLinks(bundled) && !catalogHasSpotLinks(stored.records))
       ) {
         return { records: stored.records, origin: "cache" };
@@ -423,10 +454,38 @@ function recordsFromCache(text: string | null, bundled: unknown[]): { records: u
   return { records: bundled, origin: "bundle" };
 }
 
-function storedCatalog(parsed: unknown): { format: number; records: unknown[] } | null {
-  if (Array.isArray(parsed)) return { format: 0, records: parsed };
+function catalogEnvelope(text: string | null): { format: number; records: unknown[]; revision: number | null } | null {
+  if (!text) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (Array.isArray(parsed)) return { format: 0, records: parsed, revision: null };
   if (!isRecord(parsed) || !Array.isArray(parsed.records)) return null;
-  return { format: typeof parsed.format === "number" ? parsed.format : 0, records: parsed.records };
+  const revision = typeof parsed.revision === "number" && Number.isFinite(parsed.revision) ? parsed.revision : null;
+  return { format: typeof parsed.format === "number" ? parsed.format : 0, records: parsed.records, revision };
+}
+
+async function readCatalogRevision(
+  fetcher: Fetcher,
+  origin: string,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+): Promise<number | null> {
+  let response: Response;
+  try {
+    response = await fetcher(catalogRevisionUrl(origin), { headers, signal });
+  } catch {
+    if (signal.aborted) throw new Error("Remote catalog timed out.");
+    return null;
+  }
+  if (!response.ok) return null;
+  const body: unknown = await response.json();
+  const row = Array.isArray(body) ? body[0] : null;
+  if (!isRecord(row)) return null;
+  return typeof row.catalog_revision === "number" && Number.isFinite(row.catalog_revision) ? row.catalog_revision : null;
 }
 
 function catalogHasSpotLinks(records: unknown[]): boolean {
@@ -437,7 +496,7 @@ function catalogHasSpotLinks(records: unknown[]): boolean {
 }
 
 /** A stored list is usable only when it is at least as new as the copy shipped in the app. */
-function cacheIsAtLeastAsNew(cached: unknown[], bundled: unknown[]): boolean {
+function cacheIsAtLeastAsNew(cached: unknown[], bundled: unknown[], _cachedRevision: number | null): boolean {
   if (bundled.length === 0) return true;
   const cache = catalogFreshness(cached);
   const bundle = catalogFreshness(bundled);

@@ -16,6 +16,8 @@ export type MapCanvasHandle = {
   retryTiles: () => void;
   ping: () => void;
   reload: () => void;
+  setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
+  setFieldMarks: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
 };
 
 type MapWebView = {
@@ -81,6 +83,15 @@ export const MapCanvas = forwardRef<
     reload() {
       webRef.current?.reload?.();
     },
+    setFieldCheck(on: boolean, reduceMotion = false) {
+      webRef.current?.injectJavaScript(
+        `window.setFieldCheck && window.setFieldCheck(${on ? "true" : "false"}, ${reduceMotion ? "true" : "false"}); true;`,
+      );
+    },
+    setFieldMarks(marks) {
+      const value = JSON.stringify(marks);
+      webRef.current?.injectJavaScript(`window.setFieldMarks && window.setFieldMarks(${value}); true;`);
+    },
   }));
 
   // WebView's default generic intersects its props with `undefined`, so the JSX props are cast.
@@ -110,6 +121,8 @@ export const MapCanvas = forwardRef<
     },
     onRenderProcessGone: () => onProcessGone?.("android"),
     onContentProcessDidTerminate: () => onProcessGone?.("ios"),
+    // CSS pixels stay CSS pixels. The zoom glyphs size themselves from fontScale.
+    textZoom: 100,
     javaScriptEnabled: true,
     domStorageEnabled: true,
     setSupportMultipleWindows: false,

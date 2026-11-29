@@ -1,13 +1,13 @@
 import { Platform, type ViewStyle } from "react-native";
 
 /** Same ink and sand as the offline card's scrollbar. */
-export const PERSISTENT_SCROLL_THUMB = "#23402C";
+export const PERSISTENT_SCROLL_THUMB = "#2F5D3A";
 export const PERSISTENT_SCROLL_TRACK = "#F6F0E4";
 
 /** Thin scrollbar that stays visible while the content is taller than the space. */
 export const persistentScrollStyle: ViewStyle | null =
   Platform.OS === "web"
-    ? ({ scrollbarWidth: "thin", scrollbarColor: "#23402C #F6F0E4" } as ViewStyle)
+    ? ({ scrollbarWidth: "thin", scrollbarColor: "#2F5D3A #F6F0E4" } as ViewStyle)
     : null;
 
 /** Chrome paints this classic bar. Firefox uses scrollbarColor above. */

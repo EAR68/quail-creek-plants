@@ -61,13 +61,16 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var rightInset = Math.max(0, Math.round(Number(chrome.rightInset) || 0));
   var toolsTop = Math.max(0, Math.round(Number(chrome.toolsTop) || titleTop + 280));
   var sheetHeight = Math.max(0, Math.round(Number(chrome.sheetHeight) || 0));
+  var movePanel = Math.max(0, Math.round(Number(chrome.movePanel) || 0));
+  var moveTop = Math.max(0, Math.round(Number(chrome.moveTop) || 0));
   var fontScale = Math.max(1, Number(chrome.fontScale) || 1);
   var pinRadius = ${PIN_RADIUS};
   var selectedPinRadius = ${SELECTED_PIN_RADIUS};
   var labelHeight = ${LABEL_HEIGHT} * fontScale;
   var gap = 8;
   var edge = ${CHIP_EDGE_MARGIN};
-  var zoomStack = 96;
+  var zoomWidth = Math.max(48, Math.round(Number(chrome.zoomButton) || 48));
+  var zoomStack = zoomWidth * 2;
   var controlsRight = Math.max(0, Math.round(Number(chrome.controlsRight) || ${NORMAL_CONTROLS_RIGHT}));
   var textSize = ${LABEL_TEXT_SIZE} * fontScale;
   var drop = (1.35 * 24 - 7) * textSize / 24;
@@ -78,10 +81,10 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var tabClearance = 72 + pinRadius + gap;
   var aboveCard = sheetHeight + reach + edge;
   return {
-    top: Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
+    top: movePanel > 0 ? moveTop : Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
     left: controlsRight,
-    right: rightInset + 48 + pinRadius + gap,
-    bottom: focused ? Math.max(tabClearance, aboveCard) : tabClearance
+    right: rightInset + zoomWidth + pinRadius + gap,
+    bottom: movePanel > 0 ? movePanel : (focused ? Math.max(tabClearance, aboveCard) : tabClearance)
   };
 }`;
 

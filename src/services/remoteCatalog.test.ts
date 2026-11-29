@@ -1088,6 +1088,120 @@ describe("staging catalog", () => {
   });
 });
 
+describe("catalog revision", () => {
+  it("keeps a cached catalog when the server revision matches, even if a pin moved and the counts did not", async () => {
+    const records = [
+      {
+        id: "ocotillo",
+        common_name: "Ocotillo",
+        photos: [{ file: "ocotillo.jpg", caption: "Habit" }],
+        locations: [{ id: "spot-1", lat: 31.891, lon: -110.94 }],
+      },
+    ];
+    const cache = memoryCache(JSON.stringify({ format: 2, revision: 4, records }));
+    const seen: string[] = [];
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async (url) => {
+        seen.push(new URL(url).pathname);
+        if (url.includes("catalog_settings")) {
+          return new Response(JSON.stringify([{ catalog_revision: 4 }]), { status: 200 });
+        }
+        throw new Error("full catalog should not be downloaded");
+      },
+      cache,
+      bundled: [
+        {
+          id: "ocotillo",
+          common_name: "Ocotillo",
+          photos: [{ file: "ocotillo.jpg", caption: "Habit" }],
+          locations: [{ id: "spot-1", lat: 31.89, lon: -110.94 }],
+        },
+      ],
+    });
+    expect(result.origin).toBe("remote");
+    expect(result.savedNote).toBe(false);
+    expect(adaptCatalog(result.records)[0]?.locations[0]?.latitude).toBeCloseTo(31.891, 5);
+    expect(seen.some((path) => path.endsWith("/plant_locations"))).toBe(false);
+    expect(cache.writes).toEqual([]);
+  });
+
+  it("downloads again when the revision changes and the plant and photo counts do not", async () => {
+    const cached = [
+      {
+        id: "ocotillo",
+        common_name: "Ocotillo",
+        photos: [{ file: "ocotillo.jpg", caption: "Habit" }],
+        locations: [{ id: "spot-1", lat: 31.89, lon: -110.94 }],
+      },
+    ];
+    const cache = memoryCache(JSON.stringify({ format: 2, revision: 4, records: cached }));
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async (url) => {
+        if (url.includes("catalog_settings")) {
+          return new Response(JSON.stringify([{ catalog_revision: 5 }]), { status: 200 });
+        }
+        if (url.includes("/plants")) return new Response(JSON.stringify([{ id: "ocotillo", common_name: "Ocotillo" }]), { status: 200 });
+        if (url.includes("/photos")) {
+          return new Response(JSON.stringify([{ id: "photo-1", plant_id: "ocotillo", file: "ocotillo.jpg", caption: "Habit", sort_order: 1 }]), { status: 200 });
+        }
+        if (url.includes("/plant_locations")) {
+          return new Response(
+            JSON.stringify([{ id: "spot-1", plant_id: "ocotillo", lat: "31.891", lon: "-110.94", status: "approved" }]),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+      cache,
+      bundled: cached,
+    });
+    expect(result.origin).toBe("remote");
+    expect(adaptCatalog(result.records)[0]?.locations[0]?.latitude).toBeCloseTo(31.891, 5);
+    const stored = JSON.parse(cache.writes.at(-1) ?? "{}") as { revision?: number };
+    expect(stored.revision).toBe(5);
+  });
+
+  it("keeps a revisioned cache offline when the bundle still has the old pin", async () => {
+    const cached = [
+      {
+        id: "ocotillo",
+        common_name: "Ocotillo",
+        photos: [{ file: "ocotillo.jpg", caption: "Habit" }],
+        locations: [{ id: "spot-1", lat: 31.891, lon: -110.94 }],
+      },
+    ];
+    const bundledOld = [
+      {
+        id: "ocotillo",
+        common_name: "Ocotillo",
+        photos: [{ file: "ocotillo.jpg", caption: "Habit" }],
+        locations: [{ id: "spot-1", lat: 31.89, lon: -110.94 }],
+      },
+    ];
+    const result = await loadRemoteCatalog({
+      remote: true,
+      supabaseUrl: projectUrl,
+      anonKey: publishableKey,
+      online: true,
+      fetcher: async () => {
+        throw new Error("offline");
+      },
+      cache: memoryCache(JSON.stringify({ format: 2, revision: 5, records: cached })),
+      bundled: bundledOld,
+    });
+    expect(result.origin).toBe("cache");
+    expect(adaptCatalog(result.records)[0]?.locations[0]?.latitude).toBeCloseTo(31.891, 5);
+  });
+});
+
 function currentCache(records: unknown[]) {
   return JSON.stringify({ format: 2, records });
 }

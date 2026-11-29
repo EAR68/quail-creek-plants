@@ -1,0 +1,475 @@
+import { distanceMeters, type LatLon } from "@/data/distance";
+
+export const LARGE_MOVE_METERS = 50;
+export const SAVE_TIMEOUT_MS = 15_000;
+export const CODE_SEND_TIMEOUT_MS = SAVE_TIMEOUT_MS;
+export const CODE_SEND_SLOW = "This is taking longer than usual. If the email arrived, enter the code. If not, send a new one.";
+
+export type CodeSendNotice = "slow" | "sent" | null;
+
+/** settled undefined means the request is still open. null means it succeeded. */
+export function codeSendView(input: { elapsedMs: number; settled: string | null | undefined }): {
+  busy: boolean;
+  notice: CodeSendNotice;
+  error: string | null;
+  codeStep: boolean;
+} {
+  if (input.settled === undefined && input.elapsedMs < CODE_SEND_TIMEOUT_MS) {
+    return { busy: true, notice: null, error: null, codeStep: false };
+  }
+  if (input.settled === undefined) {
+    return { busy: false, notice: "slow", error: null, codeStep: true };
+  }
+  if (input.settled) {
+    return { busy: false, notice: null, error: input.settled, codeStep: input.elapsedMs >= CODE_SEND_TIMEOUT_MS };
+  }
+  return { busy: false, notice: "sent", error: null, codeStep: true };
+}
+export const UNDO_TOAST_MS = 10_000;
+export const HOLD_REPEAT_MS = 400;
+export const WEAK_GPS_METERS = 15;
+
+export const LONG_PRESS_MS = 500;
+export const LONG_PRESS_SLOP_DP = 10;
+export const PIN_HIT_DP = 60;
+export const HOLD_PIN_SCALE = 1.15;
+export const HOLD_RING = "#1E5A85";
+export const HOLD_HINT = "Tip: press and hold a pin to move it.";
+export const HOLD_HINT_VISITS = 3;
+export const HOLD_HINT_KEY = "quail-creek.field-check-hint-visits.v1";
+export const RESEND_WAIT_MS = 30_000;
+export const RESEND_READY = "You can send a new code now";
+export const RESEND_DISABLED_FILL = "#EADBC2";
+export const CODE_REJECTED = "That code didn't work. Check the email and try again.";
+export const CODE_EXPIRED = "Code expired. Send a new one.";
+/** GoTrue uses one error for a wrong code and an expired code. */
+export const CODE_UNCLEAR = "That code didn't work or has expired. Check the email or send a new code.";
+
+export const PIN_MOVE_HINT = "Double-tap to open. Actions available: move pin.";
+export const PIN_MOVE_ACTION = { name: "move", label: "Move pin" } as const;
+export const PIN_CONFIRM_ACTION = { name: "confirm", label: "Mark position confirmed" } as const;
+
+export type ArrowDirection = "north" | "east" | "south" | "west";
+
+const COMPASS: Record<"up" | "right" | "down" | "left", ArrowDirection> = {
+  up: "north",
+  right: "east",
+  down: "south",
+  left: "west",
+};
+
+export function needsLargeMoveConfirm(meters: number): boolean {
+  return meters > LARGE_MOVE_METERS;
+}
+
+export function nudgeCoordinate(origin: LatLon, direction: ArrowDirection, meters: number): LatLon {
+  const north = direction === "north" ? meters : direction === "south" ? -meters : 0;
+  const east = direction === "east" ? meters : direction === "west" ? -meters : 0;
+  const lat = origin.latitude + north / 111_320;
+  const lon = origin.longitude + east / (111_320 * Math.cos((origin.latitude * Math.PI) / 180));
+  return { latitude: lat, longitude: lon };
+}
+
+export function movedMeters(from: LatLon, to: LatLon): number {
+  return distanceMeters(from, to);
+}
+
+export function arrowAccessibilityLabel(direction: ArrowDirection, stepMeters: number): string {
+  return `Move pin ${direction} ${stepMeters} meters`;
+}
+
+export function arrowDirectionFor(control: "up" | "right" | "down" | "left"): ArrowDirection {
+  return COMPASS[control];
+}
+
+export function stepAccessibilityLabel(stepMeters: number, selected: boolean): string {
+  const base = `Step size ${stepMeters} meters`;
+  return selected ? `${base}, selected` : base;
+}
+
+export function pinMoveAccessibility(name: string, spot: number): {
+  accessibilityLabel: string;
+  accessibilityHint: string;
+  accessibilityActions: readonly [
+    { name: "move"; label: "Move pin" },
+    { name: "confirm"; label: "Mark position confirmed" },
+  ];
+} {
+  return {
+    accessibilityLabel: `${name}, spot ${spot}`,
+    accessibilityHint: PIN_MOVE_HINT,
+    accessibilityActions: [PIN_MOVE_ACTION, PIN_CONFIRM_ACTION],
+  };
+}
+
+export function moveModeAnnouncement(plant: string, spot: number): string {
+  return `Move mode for ${plant} spot ${spot}. Use the arrow buttons or pan the map. The pin stays in the center.`;
+}
+
+export function holdHintVisible(entriesSoFar: number): boolean {
+  return entriesSoFar < HOLD_HINT_VISITS;
+}
+
+export function nextHoldHintCount(entriesSoFar: number): number {
+  return entriesSoFar + 1;
+}
+
+export type LongPressPhase = "idle" | "holding" | "activated" | "cancelled";
+
+export type LongPressState = {
+  phase: LongPressPhase;
+  x: number;
+  y: number;
+  startedAt: number;
+  reduceMotion: boolean;
+};
+
+export type LongPressView = {
+  tracking: boolean;
+  progress: number;
+  scale: number;
+  showRing: boolean;
+  activate: boolean;
+  cancelledAsPan: boolean;
+  dragOnRelease: false;
+};
+
+export function longPressStart(): LongPressState {
+  return { phase: "idle", x: 0, y: 0, startedAt: 0, reduceMotion: false };
+}
+
+export function reduceLongPress(
+  state: LongPressState,
+  event:
+    | { type: "down"; x: number; y: number; insidePin: boolean; fingers: number; fieldCheck: boolean; admin: boolean; reduceMotion: boolean; now: number }
+    | { type: "move"; x: number; y: number; fingers: number; now: number }
+    | { type: "up"; now: number }
+    | { type: "tick"; now: number },
+): { state: LongPressState; view: LongPressView } {
+  const idle = longPressStart();
+  const blank = blankView();
+  if (event.type === "down") {
+    if (!event.fieldCheck || !event.admin || !event.insidePin || event.fingers !== 1) {
+      return { state: idle, view: blank };
+    }
+    const next: LongPressState = {
+      phase: "holding",
+      x: event.x,
+      y: event.y,
+      startedAt: event.now,
+      reduceMotion: event.reduceMotion,
+    };
+    return { state: next, view: paintHold(next, event.now, false) };
+  }
+  if (state.phase !== "holding") return { state, view: blank };
+  if (event.type === "move") {
+    const slipped = Math.hypot(event.x - state.x, event.y - state.y) > LONG_PRESS_SLOP_DP;
+    if (event.fingers >= 2 || slipped) {
+      return { state: { ...state, phase: "cancelled" }, view: { ...blank, cancelledAsPan: true } };
+    }
+    return { state, view: paintHold(state, event.now, false) };
+  }
+  if (event.type === "tick" || event.type === "up") {
+    if (event.now - state.startedAt >= LONG_PRESS_MS) {
+      const next: LongPressState = { ...state, phase: "activated" };
+      return { state: next, view: { ...paintHold(next, event.now, true), activate: true } };
+    }
+    if (event.type === "up") return { state: idle, view: blank };
+    return { state, view: paintHold(state, event.now, false) };
+  }
+  return { state, view: blank };
+}
+
+function blankView(): LongPressView {
+  return {
+    tracking: false,
+    progress: 0,
+    scale: 1,
+    showRing: false,
+    activate: false,
+    cancelledAsPan: false,
+    dragOnRelease: false,
+  };
+}
+
+function paintHold(state: LongPressState, now: number, done: boolean): LongPressView {
+  const elapsed = Math.max(0, now - state.startedAt);
+  const progress = done ? 1 : Math.min(1, elapsed / LONG_PRESS_MS);
+  const scale = state.reduceMotion ? 1 : 1 + (HOLD_PIN_SCALE - 1) * progress;
+  return {
+    tracking: !done,
+    progress,
+    scale,
+    showRing: progress > 0,
+    activate: false,
+    cancelledAsPan: false,
+    dragOnRelease: false,
+  };
+}
+
+export function resendButtonFace(enabled: boolean): {
+  backgroundColor: string;
+  borderColor: string;
+  borderWidth: number;
+  color: string;
+} {
+  if (!enabled) {
+    return {
+      backgroundColor: RESEND_DISABLED_FILL,
+      borderColor: "#1F1A17",
+      borderWidth: 1.5,
+      color: "rgba(31,26,23,0.7)",
+    };
+  }
+  return { backgroundColor: "#FFFFFF", borderColor: "#2F5D3A", borderWidth: 2, color: "#2F5D3A" };
+}
+
+/** Announce once, when the countdown reaches zero. Ticks stay silent. */
+export function resendReadyAnnouncement(wasEnabled: boolean, enabled: boolean): string | null {
+  if (!wasEnabled && enabled) return RESEND_READY;
+  return null;
+}
+
+export function signedInAs(displayName: string | null | undefined): string {
+  const name = displayName?.trim() ?? "";
+  if (!name || name === "Team member") return "Signed in as team member";
+  return `Signed in as ${name}`;
+}
+
+export function resendCodeLabel(sentAt: number, now: number): { enabled: boolean; label: string } {
+  const left = sentAt + RESEND_WAIT_MS - now;
+  if (left <= 0) return { enabled: true, label: "Send a new code" };
+  const seconds = Math.ceil(left / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return { enabled: false, label: `Send a new code in ${minutes}:${String(rest).padStart(2, "0")}` };
+}
+
+/** A code is only expired once this long has passed since it was sent. */
+export const CODE_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * GoTrue reports otp_expired for a wrong code as well as a late one.
+ * The expired sentence is used only after the local window has passed.
+ */
+export function verifyErrorCopy(message: string, elapsedMs?: number): string {
+  const windowPassed = typeof elapsedMs === "number" && elapsedMs >= CODE_WINDOW_MS;
+  if (windowPassed && /expired/i.test(message)) return CODE_EXPIRED;
+  return CODE_UNCLEAR;
+}
+
+export function bigMoveCopy(plant: string, spot: number, meters: number): string {
+  return `This moves ${plant} · Spot ${spot} about ${meters} m. That's farther than usual. Save anyway?`;
+}
+
+export function queuedSaveToast(spot: number): string {
+  return `Spot ${spot} will save when you're online.`;
+}
+
+export function waitingRowCopy(online: boolean): string {
+  return online ? "Waiting to save. Trying again…" : "Waiting to save (offline)";
+}
+
+export function lastCheckedLine(iso: string | null, name: string | null): string {
+  if (!iso || !name) return "Not checked yet";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "Not checked yet";
+  const month = new Intl.DateTimeFormat("en-US", { timeZone: "America/Phoenix", month: "short" }).format(parsed);
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: "America/Phoenix", day: "numeric" }).format(parsed);
+  return `Last checked ${month} ${day} by ${name}`;
+}
+
+export function saveTimedOut(startedAt: number, now: number): boolean {
+  return now - startedAt >= SAVE_TIMEOUT_MS;
+}
+
+export function undoToastVisible(input: {
+  shownAt: number;
+  now: number;
+  screenReader: boolean;
+  dismissed: boolean;
+}): boolean {
+  if (input.dismissed) return false;
+  if (input.screenReader) return true;
+  return input.now - input.shownAt < UNDO_TOAST_MS;
+}
+
+export function cappedFontScale(fontScale: number, cap: number): number {
+  return Math.min(Math.max(fontScale, 1), cap);
+}
+
+/** Sky bar under the status bar. Two title lines at the 1.5x cap, so zoom starts below it. */
+export function fieldCheckBarHeight(fontScale: number): number {
+  const scale = cappedFontScale(fontScale, 1.5);
+  const line = Math.ceil(30 * scale);
+  const done = Math.max(56, Math.ceil(56 * scale));
+  return Math.max(line * 2, done) + 16;
+}
+
+/** A programmatic map jump farther than this is a reload, not a finger pan. */
+export const MOVE_JUMP_METERS = 50;
+
+export function moveDraftAfterMapMove(input: {
+  draft: LatLon;
+  reported: LatLon;
+  gesture: boolean;
+  followMap: boolean;
+}): { draft: LatLon; recenter: boolean } {
+  if (input.gesture && input.followMap) return { draft: input.reported, recenter: false };
+  if (movedMeters(input.draft, input.reported) > MOVE_JUMP_METERS) return { draft: input.draft, recenter: true };
+  return { draft: input.draft, recenter: false };
+}
+
+export function freshSaveToken(refreshed: string | null | undefined, current: string | null | undefined): string | null {
+  const next = (refreshed ?? "").trim() || (current ?? "").trim();
+  return next || null;
+}
+
+export function checkedSpotToday(input: { checkedAt: string | null; now: Date; saved: boolean }): boolean {
+  if (!input.saved) return false;
+  return checkedToday(input.checkedAt, input.now);
+}
+
+/** Bottom padding that lifts the move pin into the map area above the panel. */
+export function movePinPadding(panelHeight: number): number {
+  return Math.max(0, Math.round(panelHeight));
+}
+
+export function pinAbovePanel(input: { height: number; top: number; panel: number }): number {
+  const top = Math.max(0, input.top);
+  const panel = Math.max(0, input.panel);
+  return top + (input.height - top - panel) / 2;
+}
+
+export function offlineSavePlan(online: boolean): "queue" | "send" {
+  return online ? "send" : "queue";
+}
+
+/** Move mode opens at this zoom, so the scale bar and the old pin share one scale. */
+export const MOVE_ZOOM = 18;
+
+export function metersPerPixel(latitude: number, zoom = MOVE_ZOOM): number {
+  const lat = Number.isFinite(latitude) ? latitude : 0;
+  return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
+}
+
+/** Screen offset of the old pin while the new pin stays in the center. Y grows downward. */
+export function wasHereOffset(
+  origin: { latitude: number; longitude: number },
+  draft: { latitude: number; longitude: number },
+  zoom = MOVE_ZOOM,
+): { x: number; y: number } {
+  const mpp = metersPerPixel(draft.latitude, zoom);
+  const north = (origin.latitude - draft.latitude) * 111_320;
+  const east = (origin.longitude - draft.longitude) * 111_320 * Math.cos((draft.latitude * Math.PI) / 180);
+  return { x: east / mpp, y: -north / mpp };
+}
+
+export function fieldChromeTop(input: { safeTop: number; fontScale: number; offline: boolean; tiles?: boolean }): number {
+  const bar = fieldCheckBarHeight(input.fontScale);
+  const banner = input.offline ? 64 : input.tiles ? 72 : 0;
+  return Math.max(0, input.safeTop) + bar + banner + 8;
+}
+
+export function moveInstruction(fontScale: number): string {
+  if (fontScale >= 1.5) return "Pin stays in the center.";
+  return "Drag the map or use the arrows. The pin stays in the center.";
+}
+
+/** Spec chip: the plant name plus the spot number, as in "Ocotillo 2". */
+export function fieldChipLabel(name: string, spot: number): string {
+  const title = name.trim();
+  return `${title} ${spot}`;
+}
+
+export function gpsAccuracyCopy(meters: number | null): { line: string; weak: boolean } {
+  if (meters == null || !Number.isFinite(meters)) {
+    return { line: "GPS accuracy unknown", weak: true };
+  }
+  const rounded = Math.max(1, Math.round(meters));
+  return { line: `GPS accuracy ±${rounded} m`, weak: meters > WEAK_GPS_METERS };
+}
+
+export function wholeMeters(meters: number): number {
+  return Math.max(0, Math.round(meters));
+}
+
+/** The old-pin label sits on the crosshair until the move is about 3 m. */
+export function showWasHereMarker(meters: number): boolean {
+  return Number.isFinite(meters) && meters >= 3;
+}
+
+export type FieldLeave = "move" | "queue";
+
+/** Hardware back and Done ask before dropping an unsaved move or a queued save. */
+export function fieldCheckLeave(input: { moving: boolean; movedMeters: number; queued: number }): FieldLeave | null {
+  if (input.moving && input.movedMeters > 0) return "move";
+  if (input.queued > 0) return "queue";
+  return null;
+}
+
+export function spotWaitingToSave(
+  items: readonly { spotId: string; status: string }[],
+  spotId: string,
+): boolean {
+  return items.some((item) => item.spotId === spotId && (item.status === "pending" || item.status === "saving"));
+}
+
+/** The reconnect flush uses the same undo toast as a save that went through online. */
+export function savedMoveToast(input: {
+  kind: string;
+  requestId: string;
+  spot: number | null;
+}): { spot: number; requestId: string } | null {
+  if (input.kind !== "move" || input.spot == null) return null;
+  return { spot: input.spot, requestId: input.requestId };
+}
+
+const REQUEST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isRequestUuid(value: string): boolean {
+  return REQUEST_UUID.test(value);
+}
+
+/** RFC 4122 version-4 id. Postgres uuid columns reject anything else. */
+export function requestUuid(random?: Uint8Array): string {
+  const bytes = new Uint8Array(16);
+  const source = random && random.length >= 16 ? random : randomRequestBytes();
+  bytes.set(source.subarray(0, 16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function randomRequestBytes(): Uint8Array {
+  const bytes = new Uint8Array(16);
+  const cryptoRef = globalThis.crypto;
+  if (cryptoRef && typeof cryptoRef.getRandomValues === "function") {
+    cryptoRef.getRandomValues(bytes);
+    return bytes;
+  }
+  for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  return bytes;
+}
+
+export function newRequestId(): string {
+  return requestUuid();
+}
+
+/** Calendar day in Quail Creek, which stays on America/Phoenix all year. */
+export function phoenixDay(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Phoenix",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+export function checkedToday(iso: string | null, now: Date): boolean {
+  if (!iso) return false;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return phoenixDay(parsed) === phoenixDay(now);
+}

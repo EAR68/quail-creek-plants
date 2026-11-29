@@ -11,6 +11,7 @@ import {
 import { useOptionalLocation } from "@/hooks/useOptionalLocation";
 import { deviceFavorites } from "@/services/deviceFavorites";
 import { CatalogProvider } from "@/state/CatalogProvider";
+import { TeamAuthProvider } from "@/state/TeamAuth";
 
 export { useCatalog } from "@/state/CatalogProvider";
 
@@ -37,11 +38,13 @@ const FavoritesContext = createContext<{
 export function AppStateProvider({ children }: { children: ReactNode }) {
   return (
     <CatalogProvider>
+      <TeamAuthProvider>
       <LocationProvider>
         <FilterProvider>
           <FavoritesProvider>{children}</FavoritesProvider>
         </FilterProvider>
       </LocationProvider>
+      </TeamAuthProvider>
     </CatalogProvider>
   );
 }

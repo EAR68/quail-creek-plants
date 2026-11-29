@@ -18,6 +18,8 @@ type Frame = {
     restoreView?: (longitude: number, latitude: number, zoom: number) => void;
     retryTiles?: () => void;
     mapHeartbeat?: () => void;
+    setFieldCheck?: (on: boolean, reduceMotion?: boolean) => void;
+    setFieldMarks?: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
   } | null;
 };
 
@@ -32,6 +34,8 @@ export type MapCanvasHandle = {
   retryTiles: () => void;
   ping: () => void;
   reload: () => void;
+  setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
+  setFieldMarks: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
 };
 
 export const MapCanvas = forwardRef<
@@ -83,6 +87,12 @@ export const MapCanvas = forwardRef<
     reload() {
       const frame = frameRef.current?.contentWindow as { location?: { reload?: () => void } } | null | undefined;
       frame?.location?.reload?.();
+    },
+    setFieldCheck(on: boolean, reduceMotion = false) {
+      frameRef.current?.contentWindow?.setFieldCheck?.(on, reduceMotion);
+    },
+    setFieldMarks(marks) {
+      frameRef.current?.contentWindow?.setFieldMarks?.(marks);
     },
   }));
 

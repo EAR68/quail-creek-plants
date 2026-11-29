@@ -22,6 +22,7 @@ function host(name: string) {
 }
 
 vi.mock("react-native", () => ({
+  Modal: host("Modal"),
   Platform: { OS: "android", select: (options: { android?: unknown }) => options.android },
   Pressable: host("Pressable"),
   RefreshControl: host("RefreshControl"),
@@ -95,7 +96,7 @@ describe("about feedback", () => {
       renderer = create(createElement(AboutScreen));
     });
     const page = renderer!;
-    expect(visibleText(page)).toContain(FEEDBACK);
+    expect(visibleText(page).join("").replace(/[\u200b\u2060]/g, "")).toContain(FEEDBACK);
     const button = page.root.findAll(
       (node) => String(node.type) === "Pressable" && node.props?.accessibilityLabel === "Send feedback",
     );

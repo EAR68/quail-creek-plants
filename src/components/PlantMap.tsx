@@ -55,6 +55,11 @@ export function PlantMap({
   reduceMotion = false,
   chrome = null,
   announceList = false,
+  fieldCheck = false,
+  onPinHold,
+  onView,
+  centerRequest = null,
+  centerPadded = false,
 }: {
   pins: MapPinInput[];
   userLocation?: LatLon | null;
@@ -82,10 +87,22 @@ export function PlantMap({
   chrome?: MapChromePayload | null;
   /** On the map tab, point screen readers at Show list. */
   announceList?: boolean;
+  /** Admins only. Long-press on a pin starts the same move flow as Move pin. */
+  fieldCheck?: boolean;
+  onPinHold?: (id: string, spot?: number) => void;
+  onView?: (point: { latitude: number; longitude: number; gesture?: boolean }) => void;
+  centerRequest?: { latitude: number; longitude: number; token: number } | null;
+  centerPadded?: boolean;
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
   const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
-  const html = useMemo(() => buildMapHtml(pins, { label }), [label, pins]);
+  const pinStructure = pins.map((pin) => [pin.id, pin.number, pin.latitude, pin.longitude, pin.chip ?? "", pin.name].join(":")).join("|");
+  const html = useMemo(
+    () => buildMapHtml(pins.map((pin) => ({ ...pin, checked: false, waiting: false })), { label, fieldCheck }),
+    // Badge changes update the live source. Rebuilding the page would blank the map mid-save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fieldCheck, label, pinStructure],
+  );
   const [attempt, setAttempt] = useState(0);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -357,6 +374,27 @@ export function PlantMap({
     else if (ready) onAvailability?.(true);
   }, [failed, onAvailability, ready]);
 
+  useEffect(() => {
+    if (!ready) return;
+    mapRef.current?.setFieldCheck(fieldCheck, reduceMotion);
+  }, [fieldCheck, ready, reduceMotion]);
+
+  useEffect(() => {
+    if (!ready) return;
+    mapRef.current?.setFieldMarks(pins.map((pin) => ({
+      id: pin.id,
+      number: pin.number,
+      checked: pin.checked,
+      waiting: pin.waiting,
+    })));
+  }, [pins, ready]);
+
+  useEffect(() => {
+    if (!ready || !centerRequest) return;
+    if (centerPadded) mapRef.current?.focusOneSpot(centerRequest.longitude, centerRequest.latitude, reduceMotion);
+    else mapRef.current?.restoreView(centerRequest.longitude, centerRequest.latitude, viewZoom.current ?? 18);
+  }, [centerPadded, centerRequest, ready, reduceMotion]);
+
   function onMessage(raw: string) {
     try {
       const message = JSON.parse(raw) as MapBridgeMessage & {
@@ -391,8 +429,19 @@ export function PlantMap({
         const lng = Number((message as { lng?: number }).lng);
         const lat = Number((message as { lat?: number }).lat);
         const zoom = Number((message as { zoom?: number }).zoom);
-        if (Number.isFinite(lng) && Number.isFinite(lat)) viewPoint.current = { longitude: lng, latitude: lat };
+        if (Number.isFinite(lng) && Number.isFinite(lat)) {
+          viewPoint.current = { longitude: lng, latitude: lat };
+          onView?.({ latitude: lat, longitude: lng, gesture: (message as { gesture?: boolean }).gesture === true });
+        }
         if (Number.isFinite(zoom)) viewZoom.current = zoom;
+      }
+      if (message.type === "pin-hold" && message.id) {
+        void import("expo-haptics")
+          .then((Haptics) => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium))
+          .catch(() => undefined);
+        const spot = typeof message.spot === "number" ? message.spot : Number(message.spot);
+        onPinHold?.(message.id, Number.isFinite(spot) && spot > 0 ? spot : undefined);
+        return;
       }
       if (message.type === "webgl-lost") loseProcess("webgl-lost");
       if (message.type === "tiles-incomplete") {

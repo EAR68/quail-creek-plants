@@ -1,3 +1,4 @@
+-- Applied to qcw-production 2026-11-29 (version 20261129181023).
 -- Public photo-to-spot links. The anon role can read photo columns, but not location_id
 -- on the table. Approved, publishable spots are exposed through photo_spots.
 
@@ -15,10 +16,11 @@ select photos.id as photo_id, photos.plant_id, photos.location_id
 from public.photos
 join public.plant_locations
   on plant_locations.id = photos.location_id
+ and plant_locations.plant_id = photos.plant_id
 where plant_locations.status = 'approved'
   and (
     plant_locations.private_yard = false
-    or coalesce((select yard_spots_publishable from public.catalog_settings), false)
+    or coalesce((select catalog_settings.yard_spots_publishable from public.catalog_settings), false)
   );
 
 revoke all on table public.photo_spots from public;

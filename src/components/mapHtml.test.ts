@@ -17,7 +17,7 @@ describe("map html", () => {
         number: 1,
         latitude: 31.89,
         longitude: -110.94,
-        color: "#23402C",
+        color: "#2F5D3A",
       },
     ]);
     const page = withoutMapLibre(html);
@@ -36,7 +36,7 @@ describe("map html", () => {
         number: 1,
         latitude: 31.89,
         longitude: -110.94,
-        color: "#23402C",
+        color: "#2F5D3A",
       },
     ]));
     expect(html).toContain("tiles.openfreemap.org");
@@ -180,7 +180,7 @@ describe("map html", () => {
       number: 1,
       latitude: 31.89,
       longitude: -110.94,
-      color: "#23402C",
+      color: "#2F5D3A",
     };
     let bytecodeHtml = "";
     let nativeHtml = "";
@@ -205,5 +205,25 @@ describe("map html", () => {
     const paddingLine = bytecodeHtml.split("\n").find((line) => line.includes("const mapPadding"));
     expect(paddingLine).toContain("function mapPadding(chrome)");
     expect(paddingLine ?? "").not.toContain("[bytecode]");
+  });
+
+  it("stops clustering at zoom 16 in field check and badges a checked spot", () => {
+    const pin = {
+      id: "ocotillo",
+      name: "Ocotillo",
+      number: 1,
+      latitude: 31.89,
+      longitude: -110.94,
+      color: "#2F5D3A",
+      checked: true,
+    };
+    const html = buildMapHtml([pin], { fieldCheck: true });
+    expect(html).toContain('"text-allow-overlap": false');
+    expect(html).toContain("placeMoveCrosshair");
+    expect(html).toContain("setFieldMarks");
+    expect(html).toContain("clusterMaxZoom: 15");
+    expect(html).toContain("pin-checked");
+    expect(html).toContain("width: 48px !important");
+    expect(html).toContain(".map-credit { display: none !important; }");
   });
 });

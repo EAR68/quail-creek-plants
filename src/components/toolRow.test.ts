@@ -20,7 +20,7 @@ describe("map tool row", () => {
     expect(toolLabelWidth("Show list", 1)).toBeLessThanOrEqual(toolButtonWidth("Show list", 1) - 8);
     const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
     expect(source).toContain("useWindowDimensions");
-    expect(source).toContain("toolRowLayout(fontScale, windowSize.width)");
+    expect(source).toContain("toolRowLayout(fontScale, windowSize.width, zoom.columnWidth)");
     expect(source).toContain('alignSelf: "flex-start"');
     expect(source).toContain('flexBasis: tools.stacked ? "100%" : 0');
     expect(source).not.toContain("width: 200");
@@ -66,6 +66,12 @@ describe("map tool button face", () => {
     const map = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
     expect(map).toContain("MAP_TOOL_FACE");
     expect(toolRowLayout(1, 390).minHeight).toBe(56);
+    const toolStyle = map.slice(map.indexOf("tool: {"), map.indexOf("panel:"));
+    expect(toolStyle).toContain("paddingHorizontal: 16");
+    expect(toolStyle).toContain('alignItems: "center"');
+    expect(toolStyle).toContain('justifyContent: "center"');
+    expect(map).toContain("styles.toolLabel");
+    expect(map.slice(map.indexOf("toolLabel:"), map.indexOf("toolLabel:") + 120)).toContain('textAlign: "center"');
   });
 });
 
