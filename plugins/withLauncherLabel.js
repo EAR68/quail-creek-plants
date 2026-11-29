@@ -3,12 +3,13 @@ const path = require("path");
 
 const { withFinalizedMod } = require("@expo/config-plugins");
 
-const LAUNCHER_LABEL = "Wonder";
+const LAUNCHER_LABEL = "Wendalong";
 
 /**
  * Android home-screen label. expo.name stays "Quail Creek Wonder", which also
  * sets the Gradle project name and the iOS bundle name. This runs after that
- * name plugin and replaces only app_name.
+ * name plugin and replaces only app_name. The label is the full word
+ * Wendalong. Do not shorten it.
  */
 function withLauncherLabel(config) {
   return withFinalizedMod(config, [

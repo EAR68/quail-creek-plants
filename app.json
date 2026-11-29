@@ -13,7 +13,7 @@
       "bundleIdentifier": "com.ear68.quailcreekwonder",
       "buildNumber": "21",
       "infoPlist": {
-        "CFBundleDisplayName": "Wonder",
+        "CFBundleDisplayName": "Wendalong",
         "NSLocationWhenInUseUsageDescription": "Quail Creek Wonder uses your location to show the plants closest to you.",
         "NSMotionUsageDescription": "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.",
         "ITSAppUsesNonExemptEncryption": false
