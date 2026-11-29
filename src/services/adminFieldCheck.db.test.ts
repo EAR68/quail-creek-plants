@@ -10,6 +10,11 @@ const ADMIN = "11111111-1111-4111-8111-111111111111";
 const NEIGHBOR = "22222222-2222-4222-8222-222222222222";
 const MOVE_A = "33333333-3333-4333-8333-333333333333";
 const MOVE_B = "44444444-4444-4444-8444-444444444444";
+const PHOTO_MATCH = "aaaa1111-1111-4111-8111-111111111111";
+const PHOTO_MISMATCH = "aaaa2222-2222-4222-8222-222222222222";
+const PHOTO_ONE = "aaaa3333-3333-4333-8333-333333333333";
+const PHOTO_MESA = "aaaa4444-4444-4444-8444-444444444444";
+const PHOTO_MESA_EXTRA = "aaaa5555-5555-4555-8555-555555555555";
 
 let db: PGlite;
 
@@ -97,7 +102,7 @@ describe("field check database", () => {
         constraint plant_locations_plant_id_lat_lon_key unique (plant_id, lat, lon)
       );
       create table public.photos (
-        id text primary key,
+        id uuid primary key default gen_random_uuid(),
         plant_id text not null references public.plants (id) on delete cascade,
         file text not null,
         caption text,
@@ -304,13 +309,13 @@ describe("field check database", () => {
       insert into public.plants (id, common_name) values ('saguaro', 'Saguaro');
       insert into public.photos (id, plant_id, file, caption, sort_order, location_id)
       values
-        ('photo-match', 'ocotillo', 'ocotillo.jpg', 'Match', 1, 'spot-1'),
-        ('photo-mismatch', 'saguaro', 'saguaro.jpg', 'Mismatch', 1, 'spot-1');
+        ('${PHOTO_MATCH}', 'ocotillo', 'ocotillo.jpg', 'Match', 1, 'spot-1'),
+        ('${PHOTO_MISMATCH}', 'saguaro', 'saguaro.jpg', 'Mismatch', 1, 'spot-1');
     `);
     const rows = await db.query<{ photo_id: string }>(
-      "select photo_id from public.photo_spots where photo_id in ('photo-match', 'photo-mismatch') order by photo_id",
+      `select photo_id from public.photo_spots where photo_id in ('${PHOTO_MATCH}', '${PHOTO_MISMATCH}') order by photo_id`,
     );
-    expect(rows.rows.map((row) => row.photo_id)).toEqual(["photo-match"]);
+    expect(rows.rows.map((row) => row.photo_id)).toEqual([PHOTO_MATCH]);
   });
 
   it("clears the approval bypass before the move function returns", async () => {
@@ -400,7 +405,7 @@ describe("community groundwork", () => {
         constraint plant_locations_plant_id_lat_lon_key unique (plant_id, lat, lon)
       );
       create table public.photos (
-        id text primary key,
+        id uuid primary key default gen_random_uuid(),
         plant_id text not null references public.plants (id) on delete cascade,
         file text not null,
         caption text,
@@ -453,7 +458,7 @@ describe("community groundwork", () => {
         'spot-yard', 'ocotillo', 31.892000, -110.941000, 'approved', true, '2026-11-01T12:00:00Z', 'Pat', 'yard secret'
       );
       insert into public.photos (id, plant_id, file, caption, sort_order, location_id)
-      values ('photo-1', 'ocotillo', 'ocotillo.jpg', 'Habit', 1, 'spot-1');
+      values ('${PHOTO_ONE}', 'ocotillo', 'ocotillo.jpg', 'Habit', 1, 'spot-1');
       insert into auth.users (id, email) values ('${ADMIN}', 'admin@example.com'), ('${OTHER_ADMIN}', 'other@example.com');
       insert into field_admin.admin_emails (email, display_name) values ('admin@example.com', 'Pat');
     `);
@@ -478,7 +483,7 @@ describe("community groundwork", () => {
       "select community_id from public.plant_locations where id = 'spot-1'",
     );
     const photos = await ground.query<{ community_id: string }>(
-      "select community_id from public.photos where id = 'photo-1'",
+      `select community_id from public.photos where id = '${PHOTO_ONE}'`,
     );
     const releases = await ground.query<{ community_id: string }>(
       "select community_id from public.catalog_releases where id = 'release-1'",
@@ -518,13 +523,13 @@ describe("community groundwork", () => {
       insert into public.plant_locations (id, plant_id, lat, lon, status, private_yard, community_id)
       values ('mesa--spot', 'mesa--cactus', 33.400000, -111.800000, 'approved', false, 'mesa');
       insert into public.photos (id, plant_id, file, caption, sort_order, location_id, community_id)
-      values ('mesa--photo', 'mesa--cactus', 'cactus.jpg', 'Arm', 1, 'mesa--spot', 'mesa');
+      values ('${PHOTO_MESA}', 'mesa--cactus', 'cactus.jpg', 'Arm', 1, 'mesa--spot', 'mesa');
     `);
     const reads = await anonCatalog(ground);
     expect(reads.plants.map((row) => (row as { id: string }).id)).not.toContain("mesa--cactus");
     expect(reads.plant_locations.map((row) => (row as { id: string }).id)).not.toContain("mesa--spot");
-    expect(reads.photos.map((row) => (row as { id: string }).id)).not.toContain("mesa--photo");
-    expect(reads.photo_spots.map((row) => (row as { photo_id: string }).photo_id)).not.toContain("mesa--photo");
+    expect(reads.photos.map((row) => (row as { id: string }).id)).not.toContain(PHOTO_MESA);
+    expect(reads.photo_spots.map((row) => (row as { photo_id: string }).photo_id)).not.toContain(PHOTO_MESA);
   });
 
   it("refuses a Quail Creek admin the other community's spot", async () => {
@@ -580,6 +585,17 @@ describe("community groundwork", () => {
         values ('mesa--spot-foreign', 'ocotillo', 33.500000, -111.900000, 'approved', 'mesa')
       `),
     ).rejects.toThrow(/plant_locations_plant_community_fk|foreign key/i);
+    const prefix = await ground.query<{ name: string }>(`
+      select con.conname as name
+      from pg_constraint as con
+      join pg_class as rel on rel.oid = con.conrelid
+      where rel.relname = 'photos' and con.conname = 'photos_community_id_prefix'
+    `);
+    expect(prefix.rows).toEqual([]);
+    await ground.exec(`
+      insert into public.photos (id, plant_id, file, caption, sort_order, location_id, community_id)
+      values ('${PHOTO_MESA_EXTRA}', 'mesa--cactus', 'extra.jpg', 'Arm', 2, 'mesa--spot', 'mesa')
+    `);
   });
 
   it("keeps a repeated request id idempotent", async () => {
@@ -607,7 +623,7 @@ describe("community groundwork", () => {
 
   it("restores the previous policies, view, and functions", async () => {
     await ground.exec(`
-      delete from public.photos where id = 'mesa--photo';
+      delete from public.photos where id = '${PHOTO_MESA}';
       delete from public.plant_locations where id = 'mesa--spot';
       delete from public.plants where id = 'mesa--cactus';
     `);
@@ -721,7 +737,7 @@ describe("photo_spots plant join across migrations", () => {
           constraint plant_locations_plant_id_lat_lon_key unique (plant_id, lat, lon)
         );
         create table public.photos (
-          id text primary key,
+          id uuid primary key default gen_random_uuid(),
           plant_id text not null references public.plants (id) on delete cascade,
           file text not null,
           caption text,
@@ -760,8 +776,8 @@ describe("photo_spots plant join across migrations", () => {
             values ('spot-oco', 'ocotillo', 31.890000, -110.940000, 'approved', false);
             insert into public.photos (id, plant_id, file, caption, sort_order, location_id)
             values
-              ('photo-match', 'ocotillo', 'ocotillo.jpg', 'Habit', 1, 'spot-oco'),
-              ('photo-mismatch', 'red-yucca', 'yucca.jpg', 'Habit', 1, 'spot-oco');
+              ('${PHOTO_MATCH}', 'ocotillo', 'ocotillo.jpg', 'Habit', 1, 'spot-oco'),
+              ('${PHOTO_MISMATCH}', 'red-yucca', 'yucca.jpg', 'Habit', 1, 'spot-oco');
           `);
         }
         const view = await fresh.query<{ def: string }>(
@@ -772,7 +788,7 @@ describe("photo_spots plant join across migrations", () => {
         const spots = await fresh.query<{ photo_id: string }>(
           "select photo_id from public.photo_spots order by photo_id",
         );
-        expect(spots.rows.map((row) => row.photo_id), file).toEqual(["photo-match"]);
+        expect(spots.rows.map((row) => row.photo_id), file).toEqual([PHOTO_MATCH]);
       }
     } finally {
       await fresh.close();

@@ -21,6 +21,8 @@ describe("community groundwork staging check", () => {
     expect(byName.plant_locations.searchParams.get("status")).toBe("eq.approved");
     expect(byName.photo_spots.searchParams.get("select")).toBe(PHOTO_SPOT_COLUMNS.join(","));
     expect(byName.catalog_settings.searchParams.get("select")).toBe("catalog_revision");
-    expect(byName.catalog_settings.searchParams.get("id")).toBe("eq.1");
+    expect(byName.catalog_settings.searchParams.get("id")).toBeNull();
+    expect(byName.catalog_settings.searchParams.get("order")).toBeNull();
+    expect(byName.catalog_settings.search).not.toContain("id=");
   });
 });

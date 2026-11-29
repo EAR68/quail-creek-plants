@@ -132,11 +132,10 @@ alter table public.photos
   references public.plant_locations (id, community_id)
   on delete set null (location_id);
 
-alter table public.photos
-  add constraint photos_community_id_prefix check (
-    community_id = 'quail-creek'
-    or pg_catalog.starts_with(id, community_id || '--')
-  );
+-- photos.id is a uuid. It is already globally unique and cannot carry a
+-- community prefix, so there is no photos_community_id_prefix check and no
+-- cast to text. A photo stays in one community through the composite
+-- foreign keys above. Plants and plant_locations keep their text prefix checks.
 
 alter table field_admin.location_audit
   add column community_id text not null default 'quail-creek' references public.communities (id);

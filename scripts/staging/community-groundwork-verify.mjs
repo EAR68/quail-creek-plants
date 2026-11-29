@@ -74,7 +74,11 @@ export function vc45Requests(origin) {
     ["photos", table("photos", PHOTO_COLUMNS, "sort_order.asc")],
     ["plant_locations", table("plant_locations", LOCATION_COLUMNS, "id.asc", ["status", "eq.approved"])],
     ["photo_spots", table("photo_spots", PHOTO_SPOT_COLUMNS, "photo_id.asc")],
-    ["catalog_settings", table("catalog_settings", ["catalog_revision"], "id.asc", ["id", "eq.1"])],
+    ["catalog_settings", (() => {
+      const url = new URL("/rest/v1/catalog_settings", root);
+      url.searchParams.set("select", "catalog_revision");
+      return url.toString();
+    })()],
   ];
 }
 
