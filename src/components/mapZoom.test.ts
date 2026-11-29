@@ -43,7 +43,7 @@ describe("map zoom controls at large text", () => {
     expect(canvas).toContain("textZoom: 100");
 
     const html = buildMapHtml([
-      { id: "ocotillo", name: "Ocotillo", number: 1, latitude: 31.89, longitude: -110.94, color: "#23402C" },
+      { id: "ocotillo", name: "Ocotillo", number: 1, latitude: 31.89, longitude: -110.94, color: "#2F5D3A" },
     ]);
     expect(html).toContain('textContent = "+"');
     expect(html).toContain('textContent = "\u2212"');

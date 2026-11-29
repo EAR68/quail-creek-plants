@@ -17,7 +17,7 @@ describe("map html", () => {
         number: 1,
         latitude: 31.89,
         longitude: -110.94,
-        color: "#23402C",
+        color: "#2F5D3A",
       },
     ]);
     const page = withoutMapLibre(html);
@@ -36,7 +36,7 @@ describe("map html", () => {
         number: 1,
         latitude: 31.89,
         longitude: -110.94,
-        color: "#23402C",
+        color: "#2F5D3A",
       },
     ]));
     expect(html).toContain("tiles.openfreemap.org");
@@ -180,7 +180,7 @@ describe("map html", () => {
       number: 1,
       latitude: 31.89,
       longitude: -110.94,
-      color: "#23402C",
+      color: "#2F5D3A",
     };
     let bytecodeHtml = "";
     let nativeHtml = "";
@@ -214,7 +214,7 @@ describe("map html", () => {
       number: 1,
       latitude: 31.89,
       longitude: -110.94,
-      color: "#23402C",
+      color: "#2F5D3A",
       checked: true,
     };
     const html = buildMapHtml([pin], { fieldCheck: true });

@@ -65,7 +65,7 @@ describe("font scale camera", () => {
         number: 1,
         latitude: 31.89,
         longitude: -110.94,
-        color: "#23402C",
+        color: "#2F5D3A",
       },
     ]);
     const start = html.indexOf("if (chromeKeepsCamera(previousChrome");
