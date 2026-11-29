@@ -73,6 +73,15 @@ function screenshotDir(): string {
 
 const shots = screenshotDir();
 
+/** One case must not sit on a missed map "idle" event. */
+const MAP_TEST_MS = 60_000;
+/** The file must not run for a quarter hour if the browser socket stays open. */
+const MAP_SUITE_MS = 12 * 60_000;
+/** A framing pass walks the whole catalog, so it needs longer than one pan. */
+const MAP_FRAME_MS = 300_000;
+const MAP_MATRIX_MS = 600_000;
+const TEARDOWN_MS = 5_000;
+
 function keepShot(name: string) {
   const artifacts = process.env.MAP_SCREENSHOT_DIR ? "" : "/opt/cursor/artifacts";
   if (!artifacts) return;
@@ -109,13 +118,44 @@ async function launchBrowser(): Promise<Browser | null> {
 }
 
 describe("map pins stay on the ground", () => {
-  let server: ReturnType<typeof createServer>;
+  let server: ReturnType<typeof createServer> | undefined;
   let url = "";
   let browser: Browser | null = null;
-  let page: Page;
+  let page!: Page;
+  let suiteTimer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
   const warnings: string[] = [];
 
+  async function stopWithin(work: () => Promise<unknown>) {
+    await Promise.race([
+      work().catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, TEARDOWN_MS)),
+    ]);
+  }
+
+  async function teardownCanvas() {
+    if (closed) return;
+    closed = true;
+    if (suiteTimer) clearTimeout(suiteTimer);
+    await stopWithin(async () => {
+      await page?.close();
+    });
+    await stopWithin(async () => {
+      await browser?.close();
+    });
+    browser = null;
+    const listening = server;
+    server = undefined;
+    if (!listening) return;
+    listening.closeAllConnections?.();
+    await stopWithin(() => new Promise<void>((resolve) => listening.close(() => resolve())));
+  }
+
   beforeAll(async () => {
+    suiteTimer = setTimeout(() => {
+      console.error("map pan suite exceeded 12 minutes; closing the browser and server");
+      void teardownCanvas();
+    }, MAP_SUITE_MS);
     const garden = plants.flatMap((plant) =>
       plant.locations.map((spot, index) => ({
         id: plant.id,
@@ -132,16 +172,17 @@ describe("map pins stay on the ground", () => {
       "/colocated": buildMapHtml(stacked),
       "/map": buildMapHtml(garden),
     };
-    server = createServer((req, res) => {
+    const httpServer = createServer((req, res) => {
       const path = (req.url || "/").split("?")[0] || "/";
       const html = pages[path] ?? pages["/"];
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(html);
     });
+    server = httpServer;
     await new Promise<void>((resolve) => {
-      server.listen(0, "127.0.0.1", resolve);
+      httpServer.listen(0, "127.0.0.1", resolve);
     });
-    const address = server.address();
+    const address = httpServer.address();
     if (!address || typeof address === "string") throw new Error("no test server");
     url = `http://127.0.0.1:${address.port}/`;
     browser = await launchBrowser();
@@ -150,6 +191,8 @@ describe("map pins stay on the ground", () => {
       return;
     }
     page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    page.setDefaultTimeout(15_000);
+    page.setDefaultNavigationTimeout(15_000);
     page.on("pageerror", (err) => {
       console.log("PAGEERROR", err.message);
     });
@@ -172,8 +215,12 @@ describe("map pins stay on the ground", () => {
           jumpTo: (camera: { center: [number, number]; zoom: number }) => void;
         };
       }).__qcMap;
-      return new Promise<void>((resolve) => {
-        map.once("idle", resolve);
+      return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+        map.once("idle", () => {
+          clearTimeout(timer);
+          resolve();
+        });
         map.jumpTo({ center: [-110.943, 31.8937], zoom: 17.5 });
       });
     });
@@ -185,15 +232,11 @@ describe("map pins stay on the ground", () => {
       undefined,
       { timeout: 20000 },
     );
-  }, 45000);
+  }, MAP_TEST_MS);
 
   afterAll(async () => {
-    await browser?.close();
-    await new Promise<void>((resolve, reject) => {
-      if (!server) resolve();
-      else server.close((err) => (err ? reject(err) : resolve()));
-    });
-  });
+    await teardownCanvas();
+  }, TEARDOWN_MS * 4);
 
   it("moves every pin by the pan and keeps a long touch drag going", async (ctx) => {
     if (!browser) {
@@ -314,8 +357,12 @@ describe("map pins stay on the ground", () => {
             once: (event: string, fn: () => void) => void;
           };
         }).__qcMap;
-        return new Promise<void>((resolve) => {
-          map.once("idle", resolve);
+        return new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+          map.once("idle", () => {
+            clearTimeout(timer);
+            resolve();
+          });
           map.panBy([x, y], { duration: 0 });
         });
       },
@@ -392,8 +439,12 @@ describe("map pins stay on the ground", () => {
         setChrome: (chrome: Record<string, number>) => void;
         __qcMap: { once: (event: string, fn: () => void) => void };
       };
-      return new Promise<void>((resolve) => {
-        win.__qcMap.once("idle", resolve);
+      return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+        win.__qcMap.once("idle", () => {
+          clearTimeout(timer);
+          resolve();
+        });
         win.setChrome({
           statusBottom: 40,
           titleTop: 52,
@@ -459,8 +510,12 @@ describe("map pins stay on the ground", () => {
         };
       });
       map.setSelected("red-bird");
-      await new Promise<void>((resolve) => {
-        map.__qcMap.once("idle", resolve);
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+        map.__qcMap.once("idle", () => {
+          clearTimeout(timer);
+          resolve();
+        });
       });
       const maxWidth = map.__qcMap.getLayoutProperty("pin-label", "text-max-width");
       const overlap = map.__qcMap.getLayoutProperty("pin-label", "text-allow-overlap");
@@ -491,7 +546,7 @@ describe("map pins stay on the ground", () => {
     await page.screenshot({ path: join(shots, "map-gl-label.png") });
     keepShot("map-gl-label.png");
     expect(pinIcons.cactus.rgb[1]).toBeGreaterThan(pinIcons.cactus.rgb[0]);
-  }, 40000);
+  }, MAP_TEST_MS);
 
   it("shows a count when plants share one spot, even at maximum zoom", async (ctx) => {
     if (!browser) {
@@ -520,8 +575,10 @@ describe("map pins stay on the ground", () => {
           queryRenderedFeatures: (options: { layers: string[] }) => { properties?: { point_count?: number } }[];
         };
       }).__qcMap;
-      return new Promise<number[]>((resolve) => {
+      return new Promise<number[]>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
         map.once("idle", () => {
+          clearTimeout(timer);
           const features = map.queryRenderedFeatures({ layers: ["cluster-count"] });
           resolve(features.map((feature) => Number(feature.properties?.point_count || 0)));
         });
@@ -533,7 +590,7 @@ describe("map pins stay on the ground", () => {
     await clusterPage.close();
     expect(counts).toContain(3);
     expect(clusterWarnings.filter((text) => text.includes("could not be loaded"))).toEqual([]);
-  }, 40000);
+  }, MAP_TEST_MS);
 
   it("zooms in when a tapped cluster can split", async (ctx) => {
     if (!browser) {
@@ -564,8 +621,10 @@ describe("map pins stay on the ground", () => {
           }[];
         };
       }).__qcMap;
-      return new Promise<{ zoom: number; x: number; y: number; count: number }>((resolve) => {
+      return new Promise<{ zoom: number; x: number; y: number; count: number }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
         map.once("idle", () => {
+          clearTimeout(timer);
           const feature = map.queryRenderedFeatures({ layers: ["clusters"] })[0];
           const coords = feature?.geometry?.coordinates;
           if (!coords) {
@@ -613,7 +672,7 @@ describe("map pins stay on the ground", () => {
     await clusterPage.close();
     expect(log).not.toMatch(/is not a function|cluster/);
     expect(next).toBeGreaterThan(spot.zoom + 0.4);
-  }, 40000);
+  }, MAP_TEST_MS);
 
   it("zooms in from a fractional zoom just under the expansion zoom", async (ctx) => {
     if (!browser) {
@@ -645,7 +704,13 @@ describe("map pins stay on the ground", () => {
           }[];
         };
       }).__qcMap;
-      const idle = () => new Promise<void>((resolve) => map.once("idle", resolve));
+      const idle = () => new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+        map.once("idle", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
       return (async () => {
         map.jumpTo({ center: [-110.943, 31.8937], zoom: 10 });
         await idle();
@@ -716,7 +781,7 @@ describe("map pins stay on the ground", () => {
     await clusterPage.close();
     expect(opened ?? null).toBeNull();
     expect(next).toBeGreaterThan(spot.zoom + 0.5);
-  }, 40000);
+  }, MAP_TEST_MS);
 
   it("opens the plant list when a tapped cluster cannot split", async (ctx) => {
     if (!browser) {
@@ -747,8 +812,10 @@ describe("map pins stay on the ground", () => {
           }[];
         };
       }).__qcMap;
-      return new Promise<{ zoom: number; x: number; y: number; count: number }>((resolve) => {
+      return new Promise<{ zoom: number; x: number; y: number; count: number }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
         map.once("idle", () => {
+          clearTimeout(timer);
           const feature = map.queryRenderedFeatures({ layers: ["clusters"] })[0];
           const coords = feature?.geometry?.coordinates;
           if (!coords) {
@@ -807,7 +874,7 @@ describe("map pins stay on the ground", () => {
     expect(opened.zoom).toBeCloseTo(spot.zoom, 1);
     expect(opened.message?.type).toBe("cluster");
     expect([...(opened.message?.ids || [])].sort()).toEqual(["lantana", "red-bird", "yucca"]);
-  }, 40000);
+  }, MAP_TEST_MS);
 
   it("posts a fatal error when WebGL is unavailable", async (ctx) => {
     if (!browser) {
@@ -847,7 +914,7 @@ describe("map pins stay on the ground", () => {
     expect(posted.some((item) => item.includes("script-start"))).toBe(true);
     expect(posted.some((item) => item.includes("map-loaded"))).toBe(false);
     expect(posted.some((item) => item.includes('"reason":"webgl"') && item.includes('"fatal":true'))).toBe(true);
-  }, 40000);
+  }, MAP_TEST_MS);
 
   async function openGarden(focus: Page, plantId?: string) {
     const target = plantId ? `${url}map?plant=${plantId}` : `${url}map`;
@@ -903,8 +970,12 @@ describe("map pins stay on the ground", () => {
           return originalWarn.apply(console, args);
         };
         const settle = (move: () => void) =>
-          new Promise<void>((resolve) => {
-            win.__qcMap.once("idle", resolve);
+          new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+            win.__qcMap.once("idle", () => {
+              clearTimeout(timer);
+              resolve();
+            });
             move();
           });
         await settle(() => win.setChrome(base));
@@ -1111,7 +1182,7 @@ describe("map pins stay on the ground", () => {
     } finally {
       await focus.close();
     }
-  }, 300000);
+  }, MAP_FRAME_MS);
 
   it("frames every plant above a card capped at 55% of the screen", async (ctx) => {
     if (!browser) {
@@ -1139,7 +1210,7 @@ describe("map pins stay on the ground", () => {
     } finally {
       await focus.close();
     }
-  }, 300000);
+  }, MAP_FRAME_MS);
 
   it("frames the pin and label on a short screen and in landscape at 200% text", async (ctx) => {
     if (!browser) {
@@ -1180,7 +1251,7 @@ describe("map pins stay on the ground", () => {
     }
     }
     expect(failures).toEqual([]);
-  }, 300000);
+  }, MAP_FRAME_MS);
 
   it("keeps every plant and its chip clear at 390x600 and 360x780 at 200% text", async (ctx) => {
     if (!browser) {
@@ -1217,7 +1288,7 @@ describe("map pins stay on the ground", () => {
       }
     }
     expect(failures).toEqual([]);
-  }, 300000);
+  }, MAP_FRAME_MS);
 
   it("frames a plant opened from the cluster list like a direct pin tap", async (ctx) => {
     if (!browser) {
@@ -1244,8 +1315,12 @@ describe("map pins stay on the ground", () => {
           };
         };
         const settle = (move: () => void) =>
-          new Promise<void>((resolve) => {
-            win.__qcMap.once("idle", resolve);
+          new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+            win.__qcMap.once("idle", () => {
+              clearTimeout(timer);
+              resolve();
+            });
             move();
           });
         await settle(() => win.__qcMap.jumpTo({ center: [-110.9428, 31.8938], zoom: 19 }));
@@ -1279,7 +1354,7 @@ describe("map pins stay on the ground", () => {
     } finally {
       await focus.close();
     }
-  }, 60000);
+  }, MAP_TEST_MS);
 
   it("frames every plant at three sizes and three text scales", async (ctx) => {
     if (!browser) {
@@ -1339,8 +1414,12 @@ describe("map pins stay on the ground", () => {
               };
             };
             const settle = (move: () => void) =>
-              new Promise<void>((resolve) => {
-                win.__qcMap.once("idle", resolve);
+              new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+                win.__qcMap.once("idle", () => {
+                  clearTimeout(timer);
+                  resolve();
+                });
                 move();
               });
             await settle(() => win.__qcMap.jumpTo({ center: [-110.9428, 31.8938], zoom: 19 }));
@@ -1386,5 +1465,5 @@ describe("map pins stay on the ground", () => {
     }
     console.log(summary.join("\n"));
     expect(failures).toEqual([]);
-  }, 600000);
+  }, MAP_MATRIX_MS);
 });
