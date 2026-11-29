@@ -1,6 +1,5 @@
 -- Follow-up for staging after 20261112230000_field_check. Do not edit the
--- applied migrations. Apply this file on qcw-staging only until Eric
--- approves production.
+-- applied migrations. Applied to qcw-production 2026-11-29 (version 20261129181114).
 
 -- Who am I runs as the owner, so a signed-in admin can learn their own
 -- name without a grant on field_admin.admins.

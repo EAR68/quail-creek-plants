@@ -1,6 +1,6 @@
 -- Follow-ups after 20261129140000_community_groundwork.sql. That file is
--- already applied on qcw-staging. Do not edit it. Do not apply this file
--- to qcw-production (uagcaktdfuydmthawjig) until Eric approves.
+-- already applied on qcw-staging. Do not edit it. Applied to qcw-production
+-- 2026-11-29 (version 20261129181151).
 -- See docs/prod-migration-plan.md.
 
 -- The backup table holds the pre-community policies and function bodies.

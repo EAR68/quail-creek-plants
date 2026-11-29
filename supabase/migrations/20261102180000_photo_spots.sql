@@ -1,3 +1,4 @@
+-- Applied to qcw-production 2026-11-29 (version 20261129181023).
 -- Public photo-to-spot links. The anon role can read photo columns, but not location_id
 -- on the table. Approved, publishable spots are exposed through photo_spots.
 

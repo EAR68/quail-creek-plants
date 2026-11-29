@@ -1,16 +1,28 @@
 # Production migration plan
 
-Plan only. Do not run this on qcw-production (`uagcaktdfuydmthawjig`) until Eric approves that run.
+Migrations 1 through 5 are applied on qcw-production (`uagcaktdfuydmthawjig`). Eric approved that run directly. The record is in Applied, below. Do not apply these files again.
 
-Staging already has migrations 1 through 5. QA passed migration 4 and migration 5 there. Those two files stay as applied and are not edited. Production has none of this chain. The `Do not apply to qcw-production` headers stay until Eric approves the production run, and only then are they updated.
+Staging already has migrations 1 through 5. QA passed migration 4 and migration 5 there. Those two files stay as applied and are not edited. The old `Do not apply to qcw-production` header comments now say the file was applied, with the production version.
 
-## What production is missing
+## Applied
 
-Production has no `field_admin` schema, no `catalog_settings.catalog_revision`, and no migration-history rows for these five files. Its public tables match staging: `photos.id` is uuid, and `plants.id` and `plant_locations.id` are text. It has 44 plants, 210 photos, and 65 spots. It already has `photos.location_id`, the `photo_spots` view, and an empty `catalog_releases` table. The live remote catalog depends on the photo-spot objects. Migration 1 uses `add column if not exists`, `create index if not exists`, and `create or replace view`, so running it replaces the view with the same-plant join instead of failing on the existing column.
+Applied to qcw-production on November 29, 2026, from 1:10 PM to 1:12 PM ET, with Eric's direct approval. `apply_migration` wrote one history row per file. `version` is the apply timestamp. `name` is the file stem.
+
+| File | Recorded version |
+| --- | --- |
+| `20261102180000_photo_spots` | `20261129181023` |
+| `20261112230000_admin_field_check_draft` | `20261129181101` |
+| `20261113000100_field_check_identity_and_photo_spots` | `20261129181114` |
+| `20261129140000_community_groundwork` | `20261129181128` |
+| `20261129180000_community_followups` | `20261129181151` |
+
+## What production was missing
+
+Before that run, production had no `field_admin` schema, no `catalog_settings.catalog_revision`, and no migration-history rows for these five files. Its public tables match staging: `photos.id` is uuid, and `plants.id` and `plant_locations.id` are text. It has 44 plants, 210 photos, and 65 spots. It already has `photos.location_id`, the `photo_spots` view, and an empty `catalog_releases` table. The live remote catalog depends on the photo-spot objects. Migration 1 uses `add column if not exists`, `create index if not exists`, and `create or replace view`, so running it replaces the view with the same-plant join instead of failing on the existing column.
 
 ## How the history rows get written
 
-Each file is applied with Supabase `apply_migration`, one file at a time. That call commits before the next file starts. It inserts one row into `supabase_migrations.schema_migrations` per file. The `version` column is the apply timestamp (staging recorded `20261129155026` for migration 4 and `20261129163625` for migration 5). The `name` column is the file stem (`20261129140000_community_groundwork`, `20261129180000_community_followups`, and the same pattern for files 1 through 3). The undo scripts delete a row by that name when the column exists, and also by the filename version or the known staging timestamp. They do nothing when the history table or those columns are absent.
+Each file is applied with Supabase `apply_migration`, one file at a time. That call commits before the next file starts. It inserts one row into `supabase_migrations.schema_migrations` per file. The `version` column is the apply timestamp (staging recorded `20261129155026` for migration 4 and `20261129163625` for migration 5; production's versions are in Applied). The `name` column is the file stem (`20261129140000_community_groundwork`, `20261129180000_community_followups`, and the same pattern for files 1 through 3). The undo scripts delete a row by that name when the column exists, and also by the filename version or the known staging timestamp. They do nothing when the history table or those columns are absent.
 
 There is no single transaction around all five files. Apply them in this order and stop at the first error:
 
@@ -94,4 +106,4 @@ Do not add `field_admin` to Exposed schemas.
 
 ## Headers
 
-The `Do not apply to qcw-production` lines stay as they are. Update them only after Eric approves the production run, in the same change that records that the run happened.
+The header comments now say `Applied to qcw-production 2026-11-29 (version X)`, using the version from the Applied table. The SQL under those comments is unchanged.

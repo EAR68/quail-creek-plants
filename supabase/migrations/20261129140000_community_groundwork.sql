@@ -1,7 +1,6 @@
--- Multi-community groundwork. Do not apply this file. Eric applies it to
--- qcw-staging only after a separate approval. Do not apply it to
--- qcw-production (uagcaktdfuydmthawjig). Do not edit the three earlier
--- field-check migrations.
+-- Multi-community groundwork. Applied to qcw-staging, and applied to
+-- qcw-production 2026-11-29 (version 20261129181128). Do not edit the three
+-- earlier field-check migrations.
 --
 -- Public admin_* signatures and return shapes stay the same. Anon column
 -- grants stay column-specific, so community_id is not part of the public

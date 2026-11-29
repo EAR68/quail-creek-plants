@@ -1,11 +1,10 @@
 -- Field check. Apply on qcw-staging only, after
 -- 20261102180000_photo_spots.sql, using docs/staging-field-check-runbook.md.
--- Do not apply to qcw-production (uagcaktdfuydmthawjig) until Eric approves.
+-- Applied to qcw-production 2026-11-29 (version 20261129181101).
 -- This file does not insert an admin email. The staging seed is
 -- scripts/staging/seed-admin.sql. See docs/admin-field-check-plan.md.
 --
--- Apply to staging only after that plan is approved. Apply to production
--- only with Eric's separate approval. This file does not insert an admin
+-- Applied on staging and on production. This file does not insert an admin
 -- email, does not grant the plant-photos uploader, and does not change
 -- storage policies or photo_spots.
 --
