@@ -18,9 +18,18 @@ Applied to qcw-production on November 29, 2026, from 1:10 PM to 1:12 PM ET, with
 
 ## Pending
 
-Migration 6 is not applied. It needs Eric's OK before anyone runs it on staging or production.
+QA passed migration 6 at `23e7e4b`. It is not applied on production or staging. Production and staging use the same order. Do not invite an unconfirmed user before this file is applied.
 
-`supabase/migrations/20261129190000_admin_grant_requires_confirmed_email.sql` changes the allow-list grant. Today an insert into `auth.users` grants admin when the email is on the allow-list, even if `email_confirmed_at` is null. After this file, a grant happens on insert only when `email_confirmed_at` is already set, and on update only when `email_confirmed_at` goes from null to a time. An already confirmed email change still matches the allow-list. A second grant does not add a second row. The undo is `supabase/rollback/20261129190000_admin_grant_requires_confirmed_email_down.sql`. Do not apply either file until Eric approves.
+`supabase/migrations/20261129190000_admin_grant_requires_confirmed_email.sql` changes the allow-list grant. Today an insert into `auth.users` grants admin when the email is on the allow-list, even if `email_confirmed_at` is null. After this file, a grant happens on insert only when `email_confirmed_at` is already set, and on update only when `email_confirmed_at` goes from null to a time. An already confirmed email change still matches the allow-list. A second grant does not add a second row. The undo is `supabase/rollback/20261129190000_admin_grant_requires_confirmed_email_down.sql`.
+
+Migration 6 does not backfill a grant that was missed, and it does not revoke a grant made before it. Removing an address from the allow-list does not revoke an existing `field_admin.admins` row. That matches migrations 1 through 5.
+
+On production, and again on staging:
+
+1. Apply migration 6.
+2. Create Eric's user with the Auth admin API, already confirmed, and send no email. His address must already be on the allow-list (`docs/add-admin.sql` on production; the staging seed on staging). Do not copy a staging auth id onto production.
+3. Verify `field_admin.admins` and `field_admin.admin_communities` both have that project's `user_id` for `quail-creek`.
+4. Set `disable_signup=true`.
 
 ## What production was missing
 
@@ -100,13 +109,7 @@ Neither step is a substitute for the other. Both are Eric's choice.
 
 ## Admin seed
 
-Do not copy staging auth user ids onto production. The seed is not inside the five files.
-
-Only after 1 through 5 have committed:
-
-1. Allow-list Eric's Gmail with `docs/add-admin.sql`, using the production display name. Do not run `scripts/staging/seed-admin.sql` on production.
-2. Invite that address, or sign in on production. Sign-ups stay off. The trigger copies the production auth user into `field_admin.admins`.
-3. Confirm `field_admin.admin_communities` has that production `user_id` for `quail-creek`. The id will not match staging's user id.
+Do not copy staging auth user ids onto production. The seed is not inside the migration files. Do not run `scripts/staging/seed-admin.sql` on production. The order for creating Eric's confirmed user is in Pending, above. Do not invite an unconfirmed user before migration 6.
 
 Do not add `field_admin` to Exposed schemas.
 
