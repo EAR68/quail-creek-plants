@@ -16,6 +16,12 @@ Applied to qcw-production on November 29, 2026, from 1:10 PM to 1:12 PM ET, with
 | `20261129140000_community_groundwork` | `20261129181128` |
 | `20261129180000_community_followups` | `20261129181151` |
 
+## Pending
+
+Migration 6 is not applied. It needs Eric's OK before anyone runs it on staging or production.
+
+`supabase/migrations/20261129190000_admin_grant_requires_confirmed_email.sql` changes the allow-list grant. Today an insert into `auth.users` grants admin when the email is on the allow-list, even if `email_confirmed_at` is null. After this file, a grant happens on insert only when `email_confirmed_at` is already set, and on update only when `email_confirmed_at` goes from null to a time. An already confirmed email change still matches the allow-list. A second grant does not add a second row. The undo is `supabase/rollback/20261129190000_admin_grant_requires_confirmed_email_down.sql`. Do not apply either file until Eric approves.
+
 ## What production was missing
 
 Before that run, production had no `field_admin` schema, no `catalog_settings.catalog_revision`, and no migration-history rows for these five files. Its public tables match staging: `photos.id` is uuid, and `plants.id` and `plant_locations.id` are text. It has 44 plants, 210 photos, and 65 spots. It already has `photos.location_id`, the `photo_spots` view, and an empty `catalog_releases` table. The live remote catalog depends on the photo-spot objects. Migration 1 uses `add column if not exists`, `create index if not exists`, and `create or replace view`, so running it replaces the view with the same-plant join instead of failing on the existing column.

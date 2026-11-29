@@ -958,6 +958,139 @@ describe("photo_spots plant join across migrations", () => {
   });
 });
 
+const UNCONFIRMED = "77777777-7777-4777-8777-777777777777";
+const CONFIRMED = "88888888-8888-4888-8888-888888888888";
+
+describe("confirmed admin grant", () => {
+  let confirmDb: PGlite;
+
+  beforeAll(async () => {
+    confirmDb = new PGlite();
+    await confirmDb.exec(`
+      create role anon nologin;
+      create role authenticated nologin;
+      create role service_role nologin bypassrls;
+      create role supabase_auth_admin nologin;
+      create schema auth;
+      create table auth.users (
+        id uuid primary key,
+        email text,
+        email_confirmed_at timestamptz
+      );
+      create or replace function auth.uid()
+      returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+      $$;
+      create table public.plants (id text primary key, common_name text not null);
+      create table public.catalog_settings (
+        id integer primary key,
+        yard_spots_publishable boolean not null default false,
+        constraint catalog_settings_one_row check (id = 1)
+      );
+      insert into public.catalog_settings (id, yard_spots_publishable) values (1, false);
+      create table public.plant_locations (
+        id text primary key,
+        plant_id text not null references public.plants (id) on delete cascade,
+        lat numeric(10, 6) not null,
+        lon numeric(10, 6) not null,
+        status text not null default 'pending',
+        private_yard boolean not null default false
+      );
+      create table public.photos (
+        id uuid primary key default gen_random_uuid(),
+        plant_id text not null references public.plants (id) on delete cascade,
+        file text not null,
+        caption text,
+        sort_order integer not null default 0
+      );
+    `);
+    for (const file of [
+      "supabase/migrations/20261102180000_photo_spots.sql",
+      "supabase/migrations/20261112230000_admin_field_check_draft.sql",
+      "supabase/migrations/20261113000100_field_check_identity_and_photo_spots.sql",
+      "supabase/migrations/20261129140000_community_groundwork.sql",
+      "supabase/migrations/20261129180000_community_followups.sql",
+      "supabase/migrations/20261129190000_admin_grant_requires_confirmed_email.sql",
+    ]) {
+      await applyOn(confirmDb, file);
+    }
+    await applyOn(confirmDb, "supabase/migrations/20261129190000_admin_grant_requires_confirmed_email.sql");
+    await confirmDb.exec(`
+      insert into field_admin.admin_emails (email, display_name) values
+        ('unconfirmed@example.com', 'Unconfirmed'),
+        ('ready@example.com', 'Ready');
+    `);
+  });
+
+  afterAll(async () => {
+    await confirmDb?.close();
+  });
+
+  it("does not grant an allow-listed user until the email is confirmed", async () => {
+    await confirmDb.exec(`
+      insert into auth.users (id, email, email_confirmed_at)
+      values ('${UNCONFIRMED}', 'unconfirmed@example.com', null);
+    `);
+    const before = await confirmDb.query<{ n: number }>(
+      `select count(*)::int as n from field_admin.admins where user_id = '${UNCONFIRMED}'`,
+    );
+    expect(before.rows[0]?.n).toBe(0);
+    await confirmDb.exec(`
+      update auth.users
+      set email_confirmed_at = '2026-11-29T18:10:00Z'
+      where id = '${UNCONFIRMED}';
+    `);
+    const after = await confirmDb.query<{ n: number; display_name: string }>(`
+      select count(*)::int as n, min(display_name) as display_name
+      from field_admin.admins where user_id = '${UNCONFIRMED}'
+    `);
+    expect(after.rows[0]).toEqual({ n: 1, display_name: "Unconfirmed" });
+    const membership = await confirmDb.query<{ n: number }>(
+      `select count(*)::int as n from field_admin.admin_communities where user_id = '${UNCONFIRMED}'`,
+    );
+    expect(membership.rows[0]?.n).toBe(1);
+  });
+
+  it("grants an insert that is already confirmed and does not add a second row", async () => {
+    await confirmDb.exec(`
+      insert into auth.users (id, email, email_confirmed_at)
+      values ('${CONFIRMED}', 'ready@example.com', '2026-11-29T18:00:00Z');
+    `);
+    const once = await confirmDb.query<{ n: number }>(
+      `select count(*)::int as n from field_admin.admins where user_id = '${CONFIRMED}'`,
+    );
+    expect(once.rows[0]?.n).toBe(1);
+    await confirmDb.exec(`
+      update auth.users
+      set email_confirmed_at = '2026-11-29T18:20:00Z'
+      where id = '${CONFIRMED}';
+      update field_admin.admin_emails
+      set display_name = 'Ready'
+      where email = 'ready@example.com';
+    `);
+    const twice = await confirmDb.query<{ admins: number; communities: number }>(`
+      select
+        (select count(*)::int from field_admin.admins where user_id = '${CONFIRMED}') as admins,
+        (select count(*)::int from field_admin.admin_communities where user_id = '${CONFIRMED}') as communities
+    `);
+    expect(twice.rows[0]).toEqual({ admins: 1, communities: 1 });
+  });
+
+  it("undo restores the earlier grant and can run twice", async () => {
+    const down = "supabase/rollback/20261129190000_admin_grant_requires_confirmed_email_down.sql";
+    await applyOn(confirmDb, down);
+    await applyOn(confirmDb, down);
+    const trigger = await confirmDb.query<{ def: string }>(
+      "select pg_get_triggerdef(oid) as def from pg_trigger where tgname = 'field_admin_grant_on_user'",
+    );
+    expect(trigger.rows[0]?.def ?? "").not.toContain("email_confirmed_at");
+    const body = await confirmDb.query<{ src: string }>(
+      "select prosrc as src from pg_proc where proname = 'grant_matching_admins'",
+    );
+    expect(body.rows[0]?.src ?? "").not.toContain("email_confirmed_at");
+  });
+});
+
 async function applyOn(database: PGlite, relative: string) {
   await database.exec(readFileSync(path.join(process.cwd(), relative), "utf8"));
 }
