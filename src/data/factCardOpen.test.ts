@@ -79,19 +79,19 @@ describe("fact card opens the plant it names", () => {
     expect(plantNamedOnCard({ plantId: "missing", commonName: "" }, saved)).toBeUndefined();
   });
 
-  it("keeps today's bundled fact on Pink Muhly, with Purple-leaf Plum as the next fact", () => {
+  it("keeps today's bundled fact on Bottlebrush, with its second fact as the next fact", () => {
     const date = new Date("2026-10-25T19:00:00.000Z");
     const shown = factOfTheDay(bundled, date, 0);
     const rotated = factOfTheDay(bundled, date, nextFactOffset(0, dailyFactEntries(bundled).length));
-    expect(shown?.plantId).toBe("pink-muhly");
-    expect(shown?.commonName).toBe("Pink Muhly");
+    expect(shown?.plantId).toBe("bottlebrush");
+    expect(shown?.commonName).toBe("Bottlebrush");
     expect(shown?.text).toBe(
-      "Pink muhly can handle both drought and flooding.",
+      "Bottlebrush flowers are mostly long red stamens, which is what makes them look like a brush.",
     );
-    expect(rotated?.plantId).toBe("purple-leaf-plum");
-    expect(rotated?.commonName).toBe("Purple-leaf Plum");
+    expect(rotated?.plantId).toBe("bottlebrush");
+    expect(rotated?.commonName).toBe("Bottlebrush");
     expect(rotated?.text).toBe(
-      "Purple-leaf plum leaves stay purple from spring until they drop in fall.",
+      "Bottlebrush is from Australia and is safe for dogs and cats, according to the ASPCA.",
     );
   });
 });

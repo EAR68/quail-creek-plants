@@ -20,8 +20,10 @@ const TRUE_SPOTS = [
   "chain-fruit-cholla-1",
   "chain-fruit-cholla-2",
   "date-palm-1",
+  "desert-ironwood-1",
   "engelmann-prickly-pear-1",
   "engelmann-prickly-pear-2",
+  "hopbush-1",
   "jojoba-1",
   "juniper-1",
   "lantana-1",
@@ -33,6 +35,7 @@ const TRUE_SPOTS = [
   "mulga-1",
   "olive-2",
   "palo-verde-1",
+  "palo-verde-2",
   "parrys-agave-1",
   "pencil-cholla-1",
   "purple-leaf-plum-1",
@@ -72,10 +75,10 @@ describe("bundled catalog matches the curated source", () => {
     expect(bundled).toEqual(source);
 
     const photos = source.flatMap((plant) => plant.photos?.map((photo) => photo.file ?? "") ?? []);
-    expect(photos).toHaveLength(204);
+    expect(photos).toHaveLength(210);
     expect(new Set(photos).size).toBe(photos.length);
-    expect(source).toHaveLength(42);
-    expect(source.reduce((count, plant) => count + (plant.daily_facts?.length ?? 0), 0)).toBe(97);
+    expect(source).toHaveLength(44);
+    expect(source.reduce((count, plant) => count + (plant.daily_facts?.length ?? 0), 0)).toBe(102);
 
     const onDisk = (dir: string) =>
       readdirSync(dir)
@@ -96,7 +99,7 @@ describe("bundled catalog matches the curated source", () => {
     expect(datura?.photos?.[0]?.caption).toMatch(/^Desert Thorn-apple:/);
 
     const flags = source.flatMap((plant) => plant.locations ?? []);
-    expect(flags).toHaveLength(62);
+    expect(flags).toHaveLength(65);
     expect(flags.every((spot) => typeof spot.species_unconfirmed === "boolean")).toBe(true);
     expect(flags.filter((spot) => spot.species_unconfirmed).map((spot) => spot.id).sort()).toEqual(TRUE_SPOTS);
     expect(flags.some((spot) => spot.status === "pending")).toBe(false);

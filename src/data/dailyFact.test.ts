@@ -61,10 +61,10 @@ describe("fact of the day", () => {
     const afterMidnightUtc = new Date("2026-10-26T02:00:00.000Z");
     expect(factDayKey(afterMidnightUtc)).toBe("2026-10-25");
     const shown = stableFactOfTheDay(afterMidnightUtc);
-    expect(shown?.plantId).toBe("pink-muhly");
-    expect(shown?.commonName).toBe("Pink Muhly");
+    expect(shown?.plantId).toBe("bottlebrush");
+    expect(shown?.commonName).toBe("Bottlebrush");
     expect(shown?.text).toBe(
-      "Pink muhly can handle both drought and flooding.",
+      "Bottlebrush flowers are mostly long red stamens, which is what makes them look like a brush.",
     );
     const otherList = plants.map((plant) => ({ ...plant, dailyFacts: [`A different fact about ${plant.commonName}.`] }));
     expect(factOfTheDay(otherList, afterMidnightUtc)?.plantId).not.toBe(shown?.plantId);
@@ -84,7 +84,7 @@ describe("fact of the day", () => {
     });
     expect(hidden.fact?.text).toBe(shown?.text);
     expect(settled.fact?.text).toBe(shown?.text);
-    expect(settled.fact?.plantId).toBe("pink-muhly");
+    expect(settled.fact?.plantId).toBe("bottlebrush");
   });
 
   it("falls back to the first sentence of the summary", () => {

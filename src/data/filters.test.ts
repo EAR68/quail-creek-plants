@@ -82,13 +82,16 @@ describe("filters and nearby", () => {
     expect(everyTrait.every((plant) => plant.edible && plant.attractsWildlife)).toBe(true);
     expect(everyTrait.map((plant) => plant.id)).toEqual([
       "autumn-sage",
+      "date-palm",
       "elephant-bush",
       "engelmann-prickly-pear",
       "jojoba",
       "live-oak",
       "mexican-fan-palm",
       "olive",
+      "parrys-agave",
       "purple-leaf-plum",
+      "rosemary",
       "saguaro",
       "santa-rita-prickly-pear",
       "texas-olive",
