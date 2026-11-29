@@ -474,12 +474,49 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           if (Number(chrome.movePanel) > 0) {
             var room = ${MIN_MAP_VIEW};
             var overflow = pad.top + pad.bottom + room - viewport.height;
-            if (overflow > 0) pad = { top: Math.max(0, pad.top - overflow), right: pad.right, bottom: pad.bottom, left: pad.left };
+            if (overflow > 0) {
+              var nextTop = Math.max(0, pad.top - overflow);
+              var still = nextTop + pad.bottom + room - viewport.height;
+              var nextBottom = still > 0 ? Math.max(0, pad.bottom - still) : pad.bottom;
+              pad = { top: nextTop, right: pad.right, bottom: nextBottom, left: pad.left };
+            }
           } else {
             pad = clampMapPadding(pad, viewport, ${MIN_MAP_VIEW});
           }
         }
-        return applyPadding(pad);
+        const applied = applyPadding(pad);
+        placeMoveCrosshair();
+        return applied;
+      }
+      function placeMoveCrosshair() {
+        let node = document.getElementById("move-crosshair");
+        const chrome = window.__chrome || {};
+        const panel = Number(chrome.movePanel) || 0;
+        if (!(panel > 0)) {
+          if (node) node.style.display = "none";
+          return;
+        }
+        const container = map.getContainer();
+        if (!node) {
+          node = document.createElement("div");
+          node.id = "move-crosshair";
+          node.style.position = "absolute";
+          node.style.width = "28px";
+          node.style.height = "28px";
+          node.style.marginLeft = "-14px";
+          node.style.marginTop = "-14px";
+          node.style.pointerEvents = "none";
+          node.style.zIndex = "5";
+          node.style.background = "linear-gradient(#FFFFFF,#FFFFFF) center/6px 28px no-repeat, linear-gradient(#FFFFFF,#FFFFFF) center/28px 6px no-repeat, linear-gradient(#1F1A17,#1F1A17) center/2px 28px no-repeat, linear-gradient(#1F1A17,#1F1A17) center/28px 2px no-repeat";
+          container.appendChild(node);
+        }
+        const pad = map.getPadding ? map.getPadding() : { top: 0, right: 0, bottom: 0, left: 0 };
+        const size = container.getBoundingClientRect();
+        const x = (Number(pad.left) || 0) + (size.width - (Number(pad.left) || 0) - (Number(pad.right) || 0)) / 2;
+        const y = (Number(pad.top) || 0) + (size.height - (Number(pad.top) || 0) - (Number(pad.bottom) || 0)) / 2;
+        node.style.display = "block";
+        node.style.setProperty("left", x + "px");
+        node.style.setProperty("top", y + "px");
       }
       function noteCamera(reason, options) {
         let text = "camera " + reason;
@@ -906,7 +943,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (sameCamera) {
           var previousPanel = previousChrome && previousChrome.movePanel ? Number(previousChrome.movePanel) : 0;
           var nextPanel = Number(chrome.movePanel) || 0;
-          if (previousPanel !== nextPanel) cameraPadding();
+          var previousTop = previousChrome && previousChrome.moveTop ? Number(previousChrome.moveTop) : 0;
+          var nextTop = Number(chrome.moveTop) || 0;
+          if (previousPanel !== nextPanel || previousTop !== nextTop) cameraPadding();
           if (!selectedId && map.getSource && map.getSource("plants")) {
             cullReject = {};
             cullMiss = {};
@@ -1318,13 +1357,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "text-max-width": 10,
           "text-anchor": "top",
           "text-offset": ["match", ["get", "chipShift"], 1, ["literal", [2.4, 1.8]], 2, ["literal", [-2.4, 1.8]], ["literal", [0, 1.8]]],
-          "text-allow-overlap": true,
-          "text-ignore-placement": true,
+          "text-allow-overlap": false,
+          "text-ignore-placement": false,
           "icon-image": "field-chip",
           "icon-text-fit": "both",
           "icon-text-fit-padding": [4, 8, 4, 8],
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true
+          "icon-allow-overlap": false,
+          "icon-ignore-placement": false
         };
       }
       function labelLayout(overlap, sortKey) {
@@ -1569,9 +1608,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           if (spotMode && pin.numbered) plantPins.push(pin);
           else contextPins.push(pin);
         });
+        plantFeatures = contextPins.map(toFeature);
         map.addSource("plants", {
           type: "geojson",
-          data: { type: "FeatureCollection", features: contextPins.map(toFeature) },
+          data: { type: "FeatureCollection", features: plantFeatures },
           cluster: true,
           clusterRadius: CLUSTER_PX,
           clusterMaxZoom: ${options?.fieldCheck ? 15 : "MAX_ZOOM"},
@@ -1668,9 +1708,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           minzoom: LABEL_ZOOM,
           filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "checked"], 1]],
           paint: {
-            "circle-radius": 12,
+            "circle-radius": 14,
             "circle-color": "#2F5D3A",
-            "circle-translate": [18, -18]
+            "circle-stroke-width": 2,
+            "circle-stroke-color": "#FFFFFF",
+            "circle-translate": [26, -26]
           }
         });
         map.addLayer({
@@ -1681,8 +1723,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "checked"], 1]],
           layout: {
             "text-field": "✓",
-            "text-size": 18,
-            "text-offset": [1.15, -1.15],
+            "text-size": 16,
+            "text-offset": [1.6, -1.6],
             "text-allow-overlap": true,
             "text-ignore-placement": true
           },
@@ -2061,6 +2103,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let lastTap = 0;
       let touchStart = null;
       let fieldCheckOn = false;
+      let plantFeatures = [];
       let reduceMotionOn = false;
       let holdTimer = null;
       let holdPoint = null;
@@ -2235,6 +2278,22 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (dx * dx + dy * dy > 64) return;
         handleTap(event.point);
       });
+      window.setFieldMarks = function (marks) {
+        const source = map.getSource("plants");
+        if (!source || !source.setData || !plantFeatures) return;
+        const byKey = {};
+        (marks || []).forEach(function (mark) {
+          byKey[String(mark.id) + ":" + String(mark.number || 1)] = mark;
+        });
+        plantFeatures.forEach(function (feature) {
+          const props = feature.properties || {};
+          const mark = byKey[String(props.id) + ":" + String(props.number || 1)];
+          if (!mark) return;
+          props.checked = mark.checked ? 1 : 0;
+          props.waiting = mark.waiting ? 1 : 0;
+        });
+        source.setData({ type: "FeatureCollection", features: plantFeatures });
+      };
       window.setFieldCheck = function (on, calm) {
         fieldCheckOn = !!on;
         reduceMotionOn = !!calm;

@@ -376,6 +376,12 @@ export function moveInstruction(fontScale: number): string {
   return "Drag the map or use the arrows. The pin stays in the center.";
 }
 
+/** Spec chip: the plant name plus the spot number, as in "Ocotillo 2". */
+export function fieldChipLabel(name: string, spot: number): string {
+  const title = name.trim();
+  return `${title} ${spot}`;
+}
+
 export function gpsAccuracyCopy(meters: number | null): { line: string; weak: boolean } {
   if (meters == null || !Number.isFinite(meters)) {
     return { line: "GPS accuracy unknown", weak: true };

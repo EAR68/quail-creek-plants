@@ -96,7 +96,13 @@ export function PlantMap({
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
   const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
-  const html = useMemo(() => buildMapHtml(pins, { label, fieldCheck }), [fieldCheck, label, pins]);
+  const pinStructure = pins.map((pin) => [pin.id, pin.number, pin.latitude, pin.longitude, pin.chip ?? "", pin.name].join(":")).join("|");
+  const html = useMemo(
+    () => buildMapHtml(pins.map((pin) => ({ ...pin, checked: false, waiting: false })), { label, fieldCheck }),
+    // Badge changes update the live source. Rebuilding the page would blank the map mid-save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fieldCheck, label, pinStructure],
+  );
   const [attempt, setAttempt] = useState(0);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -372,6 +378,16 @@ export function PlantMap({
     if (!ready) return;
     mapRef.current?.setFieldCheck(fieldCheck, reduceMotion);
   }, [fieldCheck, ready, reduceMotion]);
+
+  useEffect(() => {
+    if (!ready) return;
+    mapRef.current?.setFieldMarks(pins.map((pin) => ({
+      id: pin.id,
+      number: pin.number,
+      checked: pin.checked,
+      waiting: pin.waiting,
+    })));
+  }, [pins, ready]);
 
   useEffect(() => {
     if (!ready || !centerRequest) return;

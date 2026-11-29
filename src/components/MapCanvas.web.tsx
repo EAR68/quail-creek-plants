@@ -19,6 +19,7 @@ type Frame = {
     retryTiles?: () => void;
     mapHeartbeat?: () => void;
     setFieldCheck?: (on: boolean, reduceMotion?: boolean) => void;
+    setFieldMarks?: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
   } | null;
 };
 
@@ -34,6 +35,7 @@ export type MapCanvasHandle = {
   ping: () => void;
   reload: () => void;
   setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
+  setFieldMarks: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
 };
 
 export const MapCanvas = forwardRef<
@@ -88,6 +90,9 @@ export const MapCanvas = forwardRef<
     },
     setFieldCheck(on: boolean, reduceMotion = false) {
       frameRef.current?.contentWindow?.setFieldCheck?.(on, reduceMotion);
+    },
+    setFieldMarks(marks) {
+      frameRef.current?.contentWindow?.setFieldMarks?.(marks);
     },
   }));
 

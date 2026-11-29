@@ -37,7 +37,7 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { fieldCheckBarHeight, fieldChromeTop } from "@/data/fieldCheck";
+import { fieldCheckBarHeight, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -106,6 +106,8 @@ export default function MapScreen() {
   const [mapGesture, setMapGesture] = useState(false);
   const [fieldMoving, setFieldMoving] = useState(false);
   const [movePanel, setMovePanel] = useState(0);
+  const [fieldCover, setFieldCover] = useState(0);
+  const [fieldTop, setFieldTop] = useState(0);
   const [checkedToday, setCheckedToday] = useState<ReadonlySet<string>>(new Set());
   const [queuedPins, setQueuedPins] = useState<Record<string, { latitude: number; longitude: number }>>({});
   const [fieldOffline, setFieldOffline] = useState(false);
@@ -115,18 +117,16 @@ export default function MapScreen() {
     return () => setFieldCheckTabsHidden(false);
   }, [fieldCheck]);
   useEffect(() => {
+    if (fieldCheck) setSelectedId(null);
+    const bar = fieldCheck ? theme.colors.sky : theme.colors.sand;
+    StatusBar.setBarStyle(fieldCheck ? "light-content" : "dark-content", true);
+    StatusBar.setBackgroundColor(bar, true);
+    StatusBar.setTranslucent(false);
     if (!fieldCheck) {
       setMovePanel(0);
-      return;
+      setFieldCover(0);
+      setFieldTop(0);
     }
-    StatusBar.setBarStyle("light-content", true);
-    StatusBar.setBackgroundColor(theme.colors.sky, true);
-    StatusBar.setTranslucent(false);
-    return () => {
-      StatusBar.setBarStyle("dark-content", true);
-      StatusBar.setBackgroundColor("transparent", true);
-      StatusBar.setTranslucent(true);
-    };
   }, [fieldCheck]);
   const plants = useMemo(() => {
     const list = catalog.plants;
@@ -368,12 +368,13 @@ export default function MapScreen() {
       zoomButton: zoom.size,
       zoomFont: zoom.fontSize,
       movePanel,
-      moveTop: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : 0,
+      fieldCover,
+      moveTop: fieldCheck ? fieldTop || fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : 0,
       controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fieldMoving, fieldOffline, fontScale, movePanel, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
+  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fieldCover, fieldMoving, fieldOffline, fieldTop, fontScale, movePanel, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,
@@ -433,7 +434,7 @@ export default function MapScreen() {
         numbered: false,
         accessLabel: spotAccessLabel(plant.commonName, index + 1),
         checked: Boolean(spot.id && checkedToday.has(spot.id)),
-        chip: `${privateYardPinName(plant.commonName, spot.privateYard)} ${index + 1}`,
+        chip: fieldChipLabel(privateYardPinName(plant.commonName, spot.privateYard), index + 1),
         waiting: Boolean(spot.id && queuedPins[spot.id]),
         chipShift: 0,
       })),
@@ -613,8 +614,8 @@ export default function MapScreen() {
 
   return (
     <View ref={screenRef} style={styles.screen} onLayout={onAreaLayout} role="main" accessibilityLabel="Map">
-      {fieldCheck ? <StatusBar barStyle="light-content" backgroundColor={theme.colors.sky} /> : null}
-      {fieldCheck ? <View pointerEvents="none" style={[styles.statusFill, { height: safeTop }]} /> : null}
+      <StatusBar barStyle={fieldCheck ? "light-content" : "dark-content"} backgroundColor={fieldCheck ? theme.colors.sky : theme.colors.sand} />
+      <View pointerEvents="none" style={[styles.statusFill, { height: safeTop, backgroundColor: fieldCheck ? theme.colors.sky : theme.colors.sand }]} />
       <AppText kind="title1" accessibilityRole="header" style={styles.srOnly}>
         Map
       </AppText>
@@ -993,7 +994,7 @@ export default function MapScreen() {
           </AppText>
         </View>
       ) : null}
-      {selected && whereOffline.showPlantCard ? (
+      {selected && whereOffline.showPlantCard && !fieldCheck ? (
         <View
           style={[styles.sheet, { maxHeight: Math.min(mapHeight, cardLimit) }]}
           collapsable={false}
@@ -1296,6 +1297,8 @@ export default function MapScreen() {
           mapGesture={mapGesture}
           onMoveChange={setFieldMoving}
           onPanelHeight={setMovePanel}
+          onCoverHeight={setFieldCover}
+          onTopHeight={setFieldTop}
           onCheckedToday={(ids) => setCheckedToday(new Set(ids))}
           onQueued={(items) => {
             setQueuedPins((current) => {

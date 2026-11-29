@@ -218,6 +218,9 @@ describe("map html", () => {
       checked: true,
     };
     const html = buildMapHtml([pin], { fieldCheck: true });
+    expect(html).toContain('"text-allow-overlap": false');
+    expect(html).toContain("placeMoveCrosshair");
+    expect(html).toContain("setFieldMarks");
     expect(html).toContain("clusterMaxZoom: 15");
     expect(html).toContain("pin-checked");
     expect(html).toContain("width: 48px !important");

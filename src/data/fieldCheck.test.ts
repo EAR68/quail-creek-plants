@@ -26,6 +26,7 @@ import {
   UNDO_TOAST_MS,
   arrowAccessibilityLabel,
   cappedFontScale,
+  fieldChipLabel,
   gpsAccuracyCopy,
   holdHintVisible,
   lastCheckedLine,
@@ -266,6 +267,23 @@ describe("field check move rules", () => {
     expect(mode).toContain("BackHandler");
     expect(mode).toContain("spotWaitingToSave");
     expect(mode).toContain("fieldCheckLeave");
+    const toastAt = mode.indexOf("styles.toast");
+    const toastStyle = mode.slice(toastAt, mode.indexOf("modal:", toastAt));
+    expect(toastStyle).toContain('flexDirection: "column"');
+    expect(mode).toContain("maxFontSizeMultiplier={1.5}>Undo for 10 sec");
+    expect(mode).toContain("styles.toastUndo");
+    const undoStyle = mode.slice(mode.indexOf("toastUndo:"), mode.indexOf("gpsLine:"));
+    expect(undoStyle).toContain("minHeight: 56");
+    expect(undoStyle).toContain("minWidth: 48");
+    const undoAt = mode.indexOf("async function undoLast");
+    const undoBody = mode.slice(undoAt, mode.indexOf("const holdTimers"));
+    expect(undoBody).toContain("clearCheck(");
+    expect(mode).toContain("paddingHorizontal: 4");
+    expect(mode).toContain("styles.gpsLine");
+    const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(map).toContain("selected && whereOffline.showPlantCard && !fieldCheck");
+    expect(map).toContain("fieldCover");
+    expect(map).toContain("fieldCheck ? theme.colors.sky : theme.colors.sand");
   });
 
   it("queues an offline save and sends it when the connection returns", () => {
@@ -281,8 +299,8 @@ describe("field check move rules", () => {
     expect(mode).toContain("Was here");
     expect(mode).toContain(">5 m<");
     const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
-    expect(map).toContain('barStyle="light-content"');
-    expect(map).toContain("backgroundColor={theme.colors.sky}");
+    expect(map).toContain('barStyle={fieldCheck ? "light-content" : "dark-content"}');
+    expect(map).toContain("fieldCheck ? theme.colors.sky : theme.colors.sand");
     expect(map).toContain("centerPadded={fieldMoving || movePanel > 0}");
     expect(map).toContain("fieldMoving ? null");
     const screen = readFileSync("src/app/team-sign-in.tsx", "utf8");
@@ -412,6 +430,8 @@ describe("field check move rules", () => {
   });
 
   it("names GPS accuracy and warns when it is weak or unknown", () => {
+    expect(fieldChipLabel("Red Yucca", 1)).toBe("Red Yucca 1");
+    expect(fieldChipLabel("Ocotillo", 2)).toBe("Ocotillo 2");
     expect(gpsAccuracyCopy(6)).toEqual({ line: "GPS accuracy ±6 m", weak: false });
     expect(gpsAccuracyCopy(15)).toEqual({ line: "GPS accuracy ±15 m", weak: false });
     expect(gpsAccuracyCopy(16).weak).toBe(true);

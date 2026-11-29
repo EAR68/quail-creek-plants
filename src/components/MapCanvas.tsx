@@ -17,6 +17,7 @@ export type MapCanvasHandle = {
   ping: () => void;
   reload: () => void;
   setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
+  setFieldMarks: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
 };
 
 type MapWebView = {
@@ -86,6 +87,10 @@ export const MapCanvas = forwardRef<
       webRef.current?.injectJavaScript(
         `window.setFieldCheck && window.setFieldCheck(${on ? "true" : "false"}, ${reduceMotion ? "true" : "false"}); true;`,
       );
+    },
+    setFieldMarks(marks) {
+      const value = JSON.stringify(marks);
+      webRef.current?.injectJavaScript(`window.setFieldMarks && window.setFieldMarks(${value}); true;`);
     },
   }));
 

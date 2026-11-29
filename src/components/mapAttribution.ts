@@ -19,7 +19,7 @@ export const placeAttributionSource = `function attributionBottom(sheetHeight) {
   return 8 + sheet;
 }
 function placeAttribution(chrome) {
-  var cover = Math.max(Number(chrome && chrome.sheetHeight) || 0, Number(chrome && chrome.movePanel) || 0);
+  var cover = Math.max(Number(chrome && chrome.sheetHeight) || 0, Number(chrome && chrome.movePanel) || 0, Number(chrome && chrome.fieldCover) || 0);
   var bottom = attributionBottom(cover) + "px";
   var nodes = document.querySelectorAll(".map-credit, .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left");
   for (var i = 0; i < nodes.length; i += 1) {

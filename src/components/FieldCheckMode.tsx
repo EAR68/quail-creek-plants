@@ -76,6 +76,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   onCenter: (latitude: number, longitude: number) => void;
   onMoveChange?: (moving: boolean) => void;
   onPanelHeight?: (height: number) => void;
+  onCoverHeight?: (height: number) => void;
+  onTopHeight?: (height: number) => void;
   onCheckedToday?: (locationIds: readonly string[]) => void;
   onQueued?: (items: readonly { spotId: string; latitude: number; longitude: number }[]) => void;
   onOfflineChange?: (offline: boolean) => void;
@@ -229,7 +231,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     });
     if (next.draft.latitude !== draft.latitude || next.draft.longitude !== draft.longitude) setDraft(next.draft);
     const key = `${props.mapCenter.latitude},${props.mapCenter.longitude}`;
-    if (next.recenter && pulledCenter.current !== key) {
+    if (phase !== "saving" && next.recenter && pulledCenter.current !== key) {
       pulledCenter.current = key;
       props.onCenter(draft.latitude, draft.longitude);
     }
@@ -310,6 +312,15 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
 
   function persist(next: FieldQueueItem[]) {
     setQueue(next);
+  }
+
+  function clearCheck(locationId: string) {
+    setChecks((current) => {
+      if (!current[locationId]) return current;
+      const next = { ...current };
+      delete next[locationId];
+      return next;
+    });
   }
 
   async function send(item: FieldQueueItem, allowFar: boolean, token: string) {
@@ -538,7 +549,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
 
   return (
     <View style={styles.wrap} pointerEvents="box-none">
-      <View>
+      <View onLayout={(event) => props.onTopHeight?.(Math.round(event.nativeEvent.layout.height))}>
       <StatusBar barStyle="light-content" backgroundColor="#1E5A85" />
       <View style={{ paddingTop: props.safeTop }}>
         <View style={styles.bar}>
@@ -565,10 +576,6 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       </View>
       {moving && draft && origin ? (
         <View pointerEvents={phase === "saving" ? "auto" : "none"} style={styles.hud}>
-          <View style={styles.crosshair} accessibilityElementsHidden>
-            <View style={styles.crosshairArm} />
-            <View style={[styles.crosshairArm, styles.crosshairArmAcross]} />
-          </View>
           {showWasHereMarker(movedMeters(origin, draft)) ? (
             <View style={[styles.wasHere, { transform: [{ translateX: wasHereOffset(origin, draft).x }, { translateY: wasHereOffset(origin, draft).y }] }]}>
               <AppText>Was here</AppText>
@@ -589,16 +596,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height <= 0) return;
             props.onPanelHeight?.(height);
+            props.onCoverHeight?.(height);
             if (panelSeen.current === height) return;
             panelSeen.current = height;
             if (movedMeters(origin, draft) < 1) props.onCenter(origin.latitude, origin.longitude);
           }}
         >
         <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
+        {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
+        {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
         <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panel}>
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
-          {gpsLine ? <AppText>{gpsLine}</AppText> : null}
-          {gpsWeak ? <AppText>GPS is weak here. Check the pin before saving.</AppText> : null}
           <View style={styles.cross}>
             <View style={styles.crossRow}>{arrowButton("up")}</View>
             <View style={styles.crossRow}>
@@ -659,7 +667,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height <= 0) return;
-            props.onPanelHeight?.(height);
+            props.onPanelHeight?.(0);
+            props.onCoverHeight?.(height);
             props.onCenter(selected.latitude, selected.longitude);
           }}
         >
@@ -695,7 +704,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           </ScrollView>
         </View>
       ) : (
-        <View style={styles.idle}>
+        <View style={styles.idle} onLayout={(event) => props.onCoverHeight?.(Math.round(event.nativeEvent.layout.height))}>
           <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
           {showHint ? <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText> : null}
           <AppText maxFontSizeMultiplier={1.5} numberOfLines={2}>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
@@ -734,10 +743,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       </View>
       {toastOpen && toast ? (
         <View style={styles.toast}>
-          <AppText color={theme.colors.onColor}>{toast.queued ? queuedSaveToast(toast.spot) : `Spot ${toast.spot} moved.`}</AppText>
-          <AppText color={theme.colors.onColor}>Undo for 10 sec</AppText>
-          <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={() => void undoLast()} style={styles.done}>
-            <AppText kind="button">Undo</AppText>
+          <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>{toast.queued ? queuedSaveToast(toast.spot) : `Spot ${toast.spot} moved.`}</AppText>
+          <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>Undo for 10 sec</AppText>
+          <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={() => void undoLast()} style={styles.toastUndo}>
+            <AppText kind="button" maxFontSizeMultiplier={1.5}>Undo</AppText>
           </Pressable>
         </View>
       ) : null}
@@ -816,6 +825,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const pending = mine.find((item) => item.spotId === selected.locationId && item.status !== "saving");
     if (pending && pending.status !== "failed") {
       persist(undoQueuedEdit(queue, { userId: props.userId, spotId: selected.locationId }));
+      clearCheck(selected.locationId);
       AccessibilityInfo.announceForAccessibility(`Move undone. Spot ${selected.number} is back where it was.`);
       setToast(null);
       return;
@@ -840,6 +850,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const result = online && undoToken ? await send(item, false, undoToken) : { ok: false as const, code: "could_not_save" };
     if (!online) persist(enqueueFieldEdit(queue, item));
     if (result.ok) {
+      clearCheck(selected.locationId);
       setToast(null);
       props.onRefreshCatalog();
       AccessibilityInfo.announceForAccessibility(`Move undone. Spot ${selected.number} is back where it was.`);
@@ -919,7 +930,7 @@ const styles = StyleSheet.create({
   moved: { minWidth: 96, textAlign: "center" },
   hud: { flex: 1, alignItems: "center", justifyContent: "center" },
   hudSheet: { minHeight: 180 },
-  sheetWrap: { flexShrink: 1, maxHeight: "70%", backgroundColor: theme.colors.sand },
+  sheetWrap: { flexShrink: 1, maxHeight: "70%", backgroundColor: theme.colors.sand, paddingHorizontal: 4 },
   sheetButton: {
     minHeight: 60,
     borderRadius: theme.radius.md,
@@ -1042,10 +1053,20 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.ink,
     borderRadius: theme.radius.md,
     padding: theme.space.md,
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: "column",
+    alignItems: "stretch",
     gap: theme.space.sm,
   },
+  toastUndo: {
+    minHeight: 56,
+    minWidth: 48,
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+  },
+  gpsLine: { paddingHorizontal: theme.space.md, color: theme.colors.ink },
   modal: { flex: 1, backgroundColor: "rgba(31,26,23,0.45)", justifyContent: "center", padding: theme.space.lg },
   dialog: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, padding: theme.space.lg, gap: theme.space.md },
   srOnly: { position: "absolute", width: 1, height: 1, overflow: "hidden" },
