@@ -4,6 +4,8 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { LOCATION_COLUMNS, PHOTO_COLUMNS, PHOTO_SPOT_COLUMNS, PLANT_COLUMNS } from "@/services/remoteCatalog";
+
 const ADMIN = "11111111-1111-4111-8111-111111111111";
 const NEIGHBOR = "22222222-2222-4222-8222-222222222222";
 const MOVE_A = "33333333-3333-4333-8333-333333333333";
@@ -145,6 +147,7 @@ describe("field check database", () => {
       insert into field_admin.admin_emails (email, display_name)
       values ('admin@example.com', 'Pat');
     `);
+    await applyFile("supabase/migrations/20261129140000_community_groundwork.sql");
   });
 
   afterAll(async () => {
@@ -339,6 +342,371 @@ describe("field check database", () => {
     }
   });
 });
+
+const OTHER_ADMIN = "55555555-5555-4555-8555-555555555555";
+const OTHER_MOVE = "66666666-6666-4666-8666-666666666666";
+
+describe("community groundwork", () => {
+  let ground: PGlite;
+  let beforeReads: Record<string, unknown[]>;
+
+  beforeAll(async () => {
+    ground = new PGlite();
+    const plantExtras = PLANT_COLUMNS.filter((column) => column !== "id" && column !== "common_name")
+      .map((column) => `${column} text`)
+      .join(",\n");
+    await ground.exec(`
+      create role anon nologin;
+      create role authenticated nologin;
+      create role service_role nologin bypassrls;
+      create role supabase_auth_admin nologin;
+      create schema auth;
+      create table auth.users (id uuid primary key, email text);
+      create or replace function auth.uid()
+      returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+      $$;
+      grant usage on schema auth to anon, authenticated;
+      grant execute on function auth.uid() to anon, authenticated;
+      create table public.plants (
+        id text primary key,
+        common_name text not null,
+        ${plantExtras}
+      );
+      create table public.catalog_settings (
+        id integer primary key,
+        yard_spots_publishable boolean not null default false,
+        constraint catalog_settings_one_row check (id = 1)
+      );
+      insert into public.catalog_settings (id, yard_spots_publishable) values (1, false);
+      create table public.plant_locations (
+        id text primary key,
+        plant_id text not null references public.plants (id) on delete cascade,
+        lat numeric(10, 6) not null,
+        lon numeric(10, 6) not null,
+        accuracy numeric,
+        recorded_on text,
+        path_name text,
+        path_name_note text,
+        status text not null default 'pending',
+        private_yard boolean not null default false,
+        species_unconfirmed boolean,
+        public_note text,
+        private_note text,
+        owner_ok_at timestamptz,
+        owner_ok_by text,
+        updated_at timestamptz not null default now(),
+        constraint location_status check (status = any (array['pending', 'approved'])),
+        constraint plant_locations_plant_id_lat_lon_key unique (plant_id, lat, lon)
+      );
+      create table public.photos (
+        id text primary key,
+        plant_id text not null references public.plants (id) on delete cascade,
+        file text not null,
+        caption text,
+        sort_order integer not null default 0,
+        unique (plant_id, file)
+      );
+      create table public.catalog_releases (
+        id text primary key,
+        released_at timestamptz not null default now()
+      );
+      insert into public.catalog_releases (id) values ('release-1');
+      create or replace function public.plant_locations_guard()
+      returns trigger language plpgsql as $fn$
+      begin
+        return new;
+      end;
+      $fn$;
+      create trigger plant_locations_guard
+        before insert or update on public.plant_locations
+        for each row execute function public.plant_locations_guard();
+    `);
+    await applyOn(ground, "supabase/migrations/20261102180000_photo_spots.sql");
+    await applyOn(ground, "supabase/migrations/20261112230000_admin_field_check_draft.sql");
+    await applyOn(ground, "supabase/migrations/20261113000100_field_check_identity_and_photo_spots.sql");
+    await ground.exec(`
+      alter table public.plants enable row level security;
+      alter table public.photos enable row level security;
+      alter table public.plant_locations enable row level security;
+      grant select (${PLANT_COLUMNS.join(", ")}) on public.plants to anon, authenticated;
+      grant select (${LOCATION_COLUMNS.join(", ")}) on public.plant_locations to anon, authenticated;
+      grant select on table public.catalog_settings to anon, authenticated;
+      create policy plants_public_read on public.plants for select to anon, authenticated using (true);
+      create policy photos_public_read on public.photos for select to anon, authenticated using (true);
+      create policy locations_public_exact on public.plant_locations for select to anon, authenticated
+        using (
+          status = 'approved'
+          and (
+            private_yard = false
+            or coalesce((select yard_spots_publishable from public.catalog_settings where id = 1), false)
+          )
+        );
+      insert into public.plants (id, common_name) values ('ocotillo', 'Ocotillo');
+      insert into public.plant_locations (id, plant_id, lat, lon, status, private_yard, private_note)
+      values
+        ('spot-1', 'ocotillo', 31.890000, -110.940000, 'approved', false, 'secret path'),
+        ('spot-pending', 'ocotillo', 31.894000, -110.940000, 'pending', false, 'not yet');
+      insert into public.plant_locations (
+        id, plant_id, lat, lon, status, private_yard, owner_ok_at, owner_ok_by, private_note
+      ) values (
+        'spot-yard', 'ocotillo', 31.892000, -110.941000, 'approved', true, '2026-11-01T12:00:00Z', 'Pat', 'yard secret'
+      );
+      insert into public.photos (id, plant_id, file, caption, sort_order, location_id)
+      values ('photo-1', 'ocotillo', 'ocotillo.jpg', 'Habit', 1, 'spot-1');
+      insert into auth.users (id, email) values ('${ADMIN}', 'admin@example.com'), ('${OTHER_ADMIN}', 'other@example.com');
+      insert into field_admin.admin_emails (email, display_name) values ('admin@example.com', 'Pat');
+    `);
+    try {
+      beforeReads = await anonCatalog(ground);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`anon catalog before migration failed: ${detail}`);
+    }
+    await applyOn(ground, "supabase/migrations/20261129140000_community_groundwork.sql");
+  });
+
+  afterAll(async () => {
+    await ground?.close();
+  });
+
+  it("gives existing rows the quail-creek community", async () => {
+    const plants = await ground.query<{ community_id: string }>(
+      "select community_id from public.plants where id = 'ocotillo'",
+    );
+    const spots = await ground.query<{ community_id: string }>(
+      "select community_id from public.plant_locations where id = 'spot-1'",
+    );
+    const photos = await ground.query<{ community_id: string }>(
+      "select community_id from public.photos where id = 'photo-1'",
+    );
+    const releases = await ground.query<{ community_id: string }>(
+      "select community_id from public.catalog_releases where id = 'release-1'",
+    );
+    expect(plants.rows[0]?.community_id).toBe("quail-creek");
+    expect(spots.rows[0]?.community_id).toBe("quail-creek");
+    expect(photos.rows[0]?.community_id).toBe("quail-creek");
+    expect(releases.rows[0]?.community_id).toBe("quail-creek");
+    const settings = await ground.query<{ count: string }>(
+      "select count(*)::text as count from public.catalog_settings",
+    );
+    expect(settings.rows[0]?.count).toBe("1");
+  });
+
+  it("returns the same anon rows and columns as vc45 after the migration", async () => {
+    expect(await anonCatalog(ground)).toEqual(beforeReads);
+    const columns = await ground.query<{ column_name: string }>(`
+      select column_name
+      from information_schema.column_privileges
+      where grantee = 'anon' and table_schema = 'public' and table_name = 'plants' and column_name = 'community_id'
+    `);
+    expect(columns.rows).toEqual([]);
+  });
+
+  it("keeps private fields and pending spots hidden from anon", async () => {
+    await expect(asRole(ground, "anon", "select private_note from public.plant_locations")).rejects.toThrow(/permission denied/i);
+    const ids = (await anonCatalog(ground)).plant_locations.map((row) => (row as { id: string }).id);
+    expect(ids).toContain("spot-1");
+    expect(ids).not.toContain("spot-pending");
+    expect(ids).not.toContain("spot-yard");
+  });
+
+  it("hides another community from anon and from photo_spots", async () => {
+    await ground.exec(`
+      insert into public.communities (id, name) values ('mesa', 'Mesa');
+      insert into public.plants (id, common_name, community_id) values ('mesa--cactus', 'Cactus', 'mesa');
+      insert into public.plant_locations (id, plant_id, lat, lon, status, private_yard, community_id)
+      values ('mesa--spot', 'mesa--cactus', 33.400000, -111.800000, 'approved', false, 'mesa');
+      insert into public.photos (id, plant_id, file, caption, sort_order, location_id, community_id)
+      values ('mesa--photo', 'mesa--cactus', 'cactus.jpg', 'Arm', 1, 'mesa--spot', 'mesa');
+    `);
+    const reads = await anonCatalog(ground);
+    expect(reads.plants.map((row) => (row as { id: string }).id)).not.toContain("mesa--cactus");
+    expect(reads.plant_locations.map((row) => (row as { id: string }).id)).not.toContain("mesa--spot");
+    expect(reads.photos.map((row) => (row as { id: string }).id)).not.toContain("mesa--photo");
+    expect(reads.photo_spots.map((row) => (row as { photo_id: string }).photo_id)).not.toContain("mesa--photo");
+  });
+
+  it("refuses a Quail Creek admin the other community's spot", async () => {
+    await expect(
+      asRole(
+        ground,
+        "authenticated",
+        `select public.admin_move_spot('mesa--spot', 33.400100, -111.800000, 33.400000, -111.800000, '${OTHER_MOVE}', 'arrows', false)`,
+        ADMIN,
+      ),
+    ).rejects.toThrow(/not_admin/);
+    await expect(
+      asRole(
+        ground,
+        "authenticated",
+        `select public.admin_confirm_spot('mesa--spot', 33.400000, -111.800000, '${OTHER_MOVE}')`,
+        ADMIN,
+      ),
+    ).rejects.toThrow(/not_admin/);
+    await expect(
+      asRole(
+        ground,
+        "authenticated",
+        `select public.admin_undo_spot('mesa--spot', '${OTHER_MOVE}', '${MOVE_A}')`,
+        ADMIN,
+      ),
+    ).rejects.toThrow(/not_admin/);
+  });
+
+  it("bumps the revision only for quail-creek", async () => {
+    const before = await ground.query<{ catalog_revision: string }>(
+      "select catalog_revision::text as catalog_revision from public.catalog_settings where id = 1",
+    );
+    await ground.query("select field_admin.bump_revision('mesa')");
+    const held = await ground.query<{ catalog_revision: string }>(
+      "select catalog_revision::text as catalog_revision from public.catalog_settings where id = 1",
+    );
+    expect(held.rows[0]?.catalog_revision).toBe(before.rows[0]?.catalog_revision);
+    await ground.query("select field_admin.bump_revision()");
+    const bumped = await ground.query<{ catalog_revision: string }>(
+      "select catalog_revision::text as catalog_revision from public.catalog_settings where id = 1",
+    );
+    expect(Number(bumped.rows[0]?.catalog_revision)).toBe(Number(before.rows[0]?.catalog_revision) + 1);
+  });
+
+  it("rejects a cross-community link and an unprefixed id", async () => {
+    await expect(
+      ground.exec("insert into public.plants (id, common_name, community_id) values ('cactus', 'Cactus', 'mesa')"),
+    ).rejects.toThrow(/plants_community_id_prefix|check/i);
+    await expect(
+      ground.exec(`
+        insert into public.plant_locations (id, plant_id, lat, lon, status, community_id)
+        values ('mesa--spot-foreign', 'ocotillo', 33.500000, -111.900000, 'approved', 'mesa')
+      `),
+    ).rejects.toThrow(/plant_locations_plant_community_fk|foreign key/i);
+  });
+
+  it("keeps a repeated request id idempotent", async () => {
+    const first = await asRole<{ admin_move_spot: { replayed?: boolean; revision: number } }>(
+      ground,
+      "authenticated",
+      `select public.admin_move_spot(
+        'spot-1', 31.890100, -110.940000, 31.890000, -110.940000, '${MOVE_A}', 'arrows', false
+      ) as admin_move_spot`,
+      ADMIN,
+      true,
+    );
+    const again = await asRole<{ admin_move_spot: { replayed?: boolean; revision: number } }>(
+      ground,
+      "authenticated",
+      `select public.admin_move_spot(
+        'spot-1', 31.890100, -110.940000, 31.890000, -110.940000, '${MOVE_A}', 'arrows', false
+      ) as admin_move_spot`,
+      ADMIN,
+      true,
+    );
+    expect(again[0]?.admin_move_spot.replayed).toBe(true);
+    expect(again[0]?.admin_move_spot.revision).toBe(first[0]?.admin_move_spot.revision);
+  });
+
+  it("restores the previous policies, view, and functions", async () => {
+    await ground.exec(`
+      delete from public.photos where id = 'mesa--photo';
+      delete from public.plant_locations where id = 'mesa--spot';
+      delete from public.plants where id = 'mesa--cactus';
+    `);
+    const revisionBefore = await ground.query<{ catalog_revision: string }>(
+      "select catalog_revision::text as catalog_revision from public.catalog_settings where id = 1",
+    );
+    await applyOn(ground, "supabase/rollback/20261129140000_community_groundwork_down.sql");
+    const plants = await ground.query<{ column_name: string }>(`
+      select column_name from information_schema.columns
+      where table_schema = 'public' and table_name = 'plants' and column_name = 'community_id'
+    `);
+    expect(plants.rows).toEqual([]);
+    const communities = await ground.query<{ name: string | null }>(
+      "select to_regclass('public.communities')::text as name",
+    );
+    expect(communities.rows[0]?.name).toBeNull();
+    const policy = await ground.query<{ qual: string }>(`
+      select pg_get_expr(pol.polqual, pol.polrelid) as qual
+      from pg_policy as pol
+      join pg_class as rel on rel.oid = pol.polrelid
+      where rel.relname = 'plants'
+    `);
+    expect(policy.rows[0]?.qual).toBe("true");
+    const view = await ground.query<{ def: string }>(
+      "select pg_get_viewdef('public.photo_spots'::regclass, true) as def",
+    );
+    expect(view.rows[0]?.def ?? "").not.toContain("quail-creek");
+    const signature = await ground.query<{ name: string }>(`
+      select functions.oid::regprocedure::text as name
+      from pg_proc as functions
+      join pg_namespace as nsp on nsp.oid = functions.pronamespace
+      where nsp.nspname = 'field_admin' and functions.proname = 'bump_revision'
+    `);
+    expect(signature.rows.map((row) => row.name)).toEqual(["field_admin.bump_revision()"]);
+    const restored = await anonCatalog(ground);
+    expect(restored.plants).toEqual(beforeReads.plants);
+    expect(restored.photos).toEqual(beforeReads.photos);
+    expect(restored.photo_spots).toEqual(beforeReads.photo_spots);
+    const withoutLat = (rows: unknown[]) => rows.map((row) => {
+      const copy = { ...(row as Record<string, unknown>) };
+      delete copy.lat;
+      return copy;
+    });
+    expect(withoutLat(restored.plant_locations)).toEqual(withoutLat(beforeReads.plant_locations));
+    const revisionAfter = await ground.query<{ catalog_revision: string }>(
+      "select catalog_revision::text as catalog_revision from public.catalog_settings where id = 1",
+    );
+    expect(revisionAfter.rows[0]?.catalog_revision).toBe(revisionBefore.rows[0]?.catalog_revision);
+  });
+});
+
+async function applyOn(database: PGlite, relative: string) {
+  await database.exec(readFileSync(path.join(process.cwd(), relative), "utf8"));
+}
+
+async function asRole<T>(
+  database: PGlite,
+  role: "anon" | "authenticated",
+  sql: string,
+  uid?: string,
+  commit = false,
+): Promise<T[]> {
+  await database.exec("begin");
+  try {
+    await database.exec(`set local role ${role}`);
+    if (uid) await database.exec(`select set_config('request.jwt.claim.sub', '${uid}', true)`);
+    const result = await database.query<T>(sql);
+    await database.exec(commit ? "commit" : "rollback");
+    return result.rows;
+  } catch (error) {
+    await database.exec("rollback");
+    throw error;
+  }
+}
+
+async function anonCatalog(database: PGlite): Promise<Record<string, unknown[]>> {
+  const plants = PLANT_COLUMNS.join(", ");
+  const photos = PHOTO_COLUMNS.join(", ");
+  const locations = LOCATION_COLUMNS.join(", ");
+  const spots = PHOTO_SPOT_COLUMNS.join(", ");
+  const plantRows = await asRole(database, "anon", `select ${plants} from public.plants order by id`).catch((error: unknown) => {
+    throw new Error(`plants: ${error instanceof Error ? error.message : String(error)}`);
+  });
+  const photoRows = await asRole(database, "anon", `select ${photos} from public.photos order by sort_order, id`);
+  const locationRows = await asRole(
+    database,
+    "anon",
+    `select ${locations} from public.plant_locations where status = 'approved' order by id`,
+  );
+  const spotRows = await asRole(database, "anon", `select ${spots} from public.photo_spots order by photo_id`);
+  const settingsRows = await asRole(database, "anon", "select catalog_revision from public.catalog_settings where id = 1");
+  return {
+    plants: plantRows,
+    photos: photoRows,
+    plant_locations: locationRows,
+    photo_spots: spotRows,
+    catalog_settings: settingsRows,
+  };
+}
 
 async function asUser<T>(uid: string, sql: string): Promise<T[]> {
   await db.exec("begin");
