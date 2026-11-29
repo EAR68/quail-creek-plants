@@ -659,6 +659,127 @@ describe("community groundwork", () => {
   });
 });
 
+const PHOTO_SPOT_MIGRATIONS = [
+  "supabase/migrations/20261102180000_photo_spots.sql",
+  "supabase/migrations/20261112230000_admin_field_check_draft.sql",
+  "supabase/migrations/20261113000100_field_check_identity_and_photo_spots.sql",
+  "supabase/migrations/20261129140000_community_groundwork.sql",
+] as const;
+
+describe("photo_spots plant join across migrations", () => {
+  it("keeps the plant_id join after each of migrations 1 through 4", async () => {
+    const fresh = new PGlite();
+    try {
+      await fresh.exec(`
+        create role anon nologin;
+        create role authenticated nologin;
+        create role service_role nologin bypassrls;
+        create role supabase_auth_admin nologin;
+        create schema auth;
+        create table auth.users (
+          id uuid primary key,
+          email text
+        );
+        create or replace function auth.uid()
+        returns uuid
+        language sql
+        stable
+        as $$
+          select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+        $$;
+        grant usage on schema auth to anon, authenticated;
+        grant execute on function auth.uid() to anon, authenticated;
+        create table public.plants (
+          id text primary key,
+          common_name text not null
+        );
+        create table public.catalog_settings (
+          id integer primary key,
+          yard_spots_publishable boolean not null default false,
+          constraint catalog_settings_one_row check (id = 1)
+        );
+        insert into public.catalog_settings (id, yard_spots_publishable) values (1, false);
+        create table public.plant_locations (
+          id text primary key,
+          plant_id text not null references public.plants (id) on delete cascade,
+          lat numeric(10, 6) not null,
+          lon numeric(10, 6) not null,
+          status text not null default 'pending',
+          private_yard boolean not null default false,
+          owner_ok_at timestamptz,
+          owner_ok_by text,
+          updated_at timestamptz not null default now(),
+          constraint location_lat check (lat >= -90 and lat <= 90),
+          constraint location_lon check (lon >= -180 and lon <= 180),
+          constraint location_status check (status = any (array['pending', 'approved'])),
+          constraint location_owner_ok check (
+            private_yard = false or status <> 'approved' or owner_ok_at is not null
+          ),
+          constraint owner_ok_by_present check (
+            owner_ok_at is null or length(btrim(coalesce(owner_ok_by, ''))) > 0
+          ),
+          constraint plant_locations_plant_id_lat_lon_key unique (plant_id, lat, lon)
+        );
+        create table public.photos (
+          id text primary key,
+          plant_id text not null references public.plants (id) on delete cascade,
+          file text not null,
+          caption text,
+          sort_order integer not null default 0,
+          unique (plant_id, file)
+        );
+        create or replace function public.plant_locations_guard()
+        returns trigger
+        language plpgsql
+        set search_path to 'public'
+        as $fn$
+        begin
+          if tg_op = 'UPDATE'
+             and (new.lat is distinct from old.lat or new.lon is distinct from old.lon) then
+            new.owner_ok_at := null;
+            new.owner_ok_by := null;
+            if old.status = 'approved' then
+              new.status := 'pending';
+            end if;
+          end if;
+          return new;
+        end;
+        $fn$;
+        create trigger plant_locations_guard
+          before insert or update on public.plant_locations
+          for each row execute function public.plant_locations_guard();
+      `);
+      for (const [index, file] of PHOTO_SPOT_MIGRATIONS.entries()) {
+        await applyOn(fresh, file);
+        if (index === 0) {
+          await fresh.exec(`
+            insert into public.plants (id, common_name) values
+              ('ocotillo', 'Ocotillo'),
+              ('red-yucca', 'Red Yucca');
+            insert into public.plant_locations (id, plant_id, lat, lon, status, private_yard)
+            values ('spot-oco', 'ocotillo', 31.890000, -110.940000, 'approved', false);
+            insert into public.photos (id, plant_id, file, caption, sort_order, location_id)
+            values
+              ('photo-match', 'ocotillo', 'ocotillo.jpg', 'Habit', 1, 'spot-oco'),
+              ('photo-mismatch', 'red-yucca', 'yucca.jpg', 'Habit', 1, 'spot-oco');
+          `);
+        }
+        const view = await fresh.query<{ def: string }>(
+          "select pg_get_viewdef('public.photo_spots'::regclass, true) as def",
+        );
+        const def = view.rows[0]?.def ?? "";
+        expect(def, file).toMatch(/plant_locations\.plant_id\s*=\s*photos\.plant_id|photos\.plant_id\s*=\s*plant_locations\.plant_id/);
+        const spots = await fresh.query<{ photo_id: string }>(
+          "select photo_id from public.photo_spots order by photo_id",
+        );
+        expect(spots.rows.map((row) => row.photo_id), file).toEqual(["photo-match"]);
+      }
+    } finally {
+      await fresh.close();
+    }
+  });
+});
+
 async function applyOn(database: PGlite, relative: string) {
   await database.exec(readFileSync(path.join(process.cwd(), relative), "utf8"));
 }
