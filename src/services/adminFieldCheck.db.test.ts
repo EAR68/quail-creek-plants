@@ -881,6 +881,19 @@ describe("photo_spots plant join across migrations", () => {
       await expect(
         asRole(fresh, "anon", "select private_note from public.photo_spots"),
       ).rejects.toThrow(/private_note|column/i);
+      await fresh.exec(`
+        create schema if not exists supabase_migrations;
+        create table if not exists supabase_migrations.schema_migrations (
+          version text primary key,
+          name text
+        );
+        insert into supabase_migrations.schema_migrations (version, name) values
+          ('20261102163600', '20261102180000_photo_spots'),
+          ('20261112233600', '20261112230000_admin_field_check_draft'),
+          ('20261113003600', '20261113000100_field_check_identity_and_photo_spots'),
+          ('20261129155026', '20261129140000_community_groundwork'),
+          ('20261129163625', '20261129180000_community_followups');
+      `);
       await applyOn(fresh, "supabase/rollback/20261129180000_community_followups_down.sql");
       const afterUndo = await fresh.query<{ indexname: string }>(`
         select indexname from pg_indexes
@@ -903,6 +916,42 @@ describe("photo_spots plant join across migrations", () => {
         where nsp.nspname = 'field_admin' and rel.relname = 'community_groundwork_backup'
       `);
       expect(unshielded.rows[0]).toEqual({ relrowsecurity: false, relforcerowsecurity: false });
+      const afterFive = await fresh.query<{ name: string }>(
+        "select name from supabase_migrations.schema_migrations where name = '20261129180000_community_followups'",
+      );
+      expect(afterFive.rows).toEqual([]);
+      await applyOn(fresh, "supabase/rollback/20261129140000_community_groundwork_down.sql");
+      await applyOn(fresh, "supabase/rollback/20261113000100_field_check_identity_and_photo_spots_down.sql");
+      await applyOn(fresh, "supabase/rollback/20261112230000_admin_field_check_draft_down.sql");
+      await applyOn(fresh, "supabase/rollback/20261102180000_photo_spots_down.sql");
+      const history = await fresh.query<{ name: string }>(
+        "select name from supabase_migrations.schema_migrations order by name",
+      );
+      expect(history.rows).toEqual([]);
+      const shape = await fresh.query<{ photos_id: string; plants_id: string; field_admin: string | null; photo_spots: string | null; location_id: string | null; revision: string | null }>(`
+        select
+          (select data_type from information_schema.columns where table_schema = 'public' and table_name = 'photos' and column_name = 'id') as photos_id,
+          (select data_type from information_schema.columns where table_schema = 'public' and table_name = 'plants' and column_name = 'id') as plants_id,
+          to_regnamespace('field_admin')::text as field_admin,
+          to_regclass('public.photo_spots')::text as photo_spots,
+          (select column_name from information_schema.columns where table_schema = 'public' and table_name = 'photos' and column_name = 'location_id') as location_id,
+          (select column_name from information_schema.columns where table_schema = 'public' and table_name = 'catalog_settings' and column_name = 'catalog_revision') as revision
+      `);
+      expect(shape.rows[0]).toEqual({
+        photos_id: "uuid",
+        plants_id: "text",
+        field_admin: null,
+        photo_spots: null,
+        location_id: null,
+        revision: null,
+      });
+      await fresh.exec("drop table supabase_migrations.schema_migrations");
+      await fresh.exec("drop schema supabase_migrations");
+      await applyOn(fresh, "supabase/rollback/20261129180000_community_followups_down.sql");
+      await applyOn(fresh, "supabase/rollback/20261129140000_community_groundwork_down.sql");
+      await applyOn(fresh, "supabase/rollback/20261113000100_field_check_identity_and_photo_spots_down.sql");
+      await applyOn(fresh, "supabase/rollback/20261112230000_admin_field_check_draft_down.sql");
+      await applyOn(fresh, "supabase/rollback/20261102180000_photo_spots_down.sql");
     } finally {
       await fresh.close();
     }

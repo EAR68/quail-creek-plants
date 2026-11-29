@@ -17,7 +17,13 @@ begin
 end;
 $unshield_backup$;
 
-drop trigger if exists field_admin_stamp_audit_community on field_admin.location_audit;
+do $drop_stamp_trigger$
+begin
+  if to_regclass('field_admin.location_audit') is not null then
+    execute 'drop trigger if exists field_admin_stamp_audit_community on field_admin.location_audit';
+  end if;
+end;
+$drop_stamp_trigger$;
 
 do $restore_functions$
 declare
@@ -40,9 +46,15 @@ begin
 end;
 $restore_functions$;
 
-drop function if exists field_admin.bump_revision(text);
-drop function if exists field_admin.require_spot_admin(text);
-drop function if exists field_admin.stamp_audit_community();
+do $drop_groundwork_functions$
+begin
+  if to_regnamespace('field_admin') is not null then
+    execute 'drop function if exists field_admin.bump_revision(text)';
+    execute 'drop function if exists field_admin.require_spot_admin(text)';
+    execute 'drop function if exists field_admin.stamp_audit_community()';
+  end if;
+end;
+$drop_groundwork_functions$;
 
 do $restore_policies$
 declare
@@ -130,16 +142,40 @@ drop table if exists field_admin.admin_communities;
 drop table if exists public.communities;
 drop table if exists field_admin.community_groundwork_backup;
 
--- Optional. Removes this version from Supabase's migration history so the
--- file can be applied again. Skipped when that table is absent, which is
--- the case in local tests. Leave the row in place if the history should
--- still say this version ran.
+-- apply_migration stores an apply-time version, not the filename.
+-- Staging recorded 20261129155026 for 20261129140000_community_groundwork.
+-- Delete that row by name when the column exists, and also by either version.
+-- No-op when the table or those columns are absent.
 do $forget_groundwork_version$
+declare
+  has_name boolean;
+  has_version boolean;
 begin
-  if to_regclass('supabase_migrations.schema_migrations') is not null then
+  if to_regclass('supabase_migrations.schema_migrations') is null then
+    return;
+  end if;
+  select exists (
+    select 1 from information_schema.columns
+    where table_schema = 'supabase_migrations'
+      and table_name = 'schema_migrations'
+      and column_name = 'name'
+  ) into has_name;
+  select exists (
+    select 1 from information_schema.columns
+    where table_schema = 'supabase_migrations'
+      and table_name = 'schema_migrations'
+      and column_name = 'version'
+  ) into has_version;
+  if has_name then
     execute $sql$
       delete from supabase_migrations.schema_migrations
-      where version = '20261129140000'
+      where name = '20261129140000_community_groundwork'
+    $sql$;
+  end if;
+  if has_version then
+    execute $sql$
+      delete from supabase_migrations.schema_migrations
+      where version in ('20261129140000', '20261129155026')
     $sql$;
   end if;
 end;

@@ -24,5 +24,27 @@ describe("community groundwork staging check", () => {
     expect(byName.catalog_settings.searchParams.get("id")).toBeNull();
     expect(byName.catalog_settings.searchParams.get("order")).toBeNull();
     expect(byName.catalog_settings.search).not.toContain("id=");
+
+    const pre = mod.preM2Requests("https://example.test") as [string, string][];
+    const preNames = pre.map(([name]) => name);
+    expect(preNames).toEqual(["plants", "photos", "plant_locations", "photo_spots"]);
+    const same = { status: 200, body: "[]" };
+    const unchanged = mod.compareCaptures(
+      { plants: same, photos: same, plant_locations: same, photo_spots: same },
+      {
+        plants: same,
+        photos: same,
+        plant_locations: same,
+        photo_spots: same,
+        catalog_settings: { status: 200, body: "[{\"catalog_revision\":1}]" },
+      },
+    );
+    expect(unchanged.changes).toEqual([]);
+    expect(unchanged.knownAdditions).toEqual(["catalog_settings"]);
+    const drifted = mod.compareCaptures(
+      { plants: same },
+      { plants: { status: 200, body: "[{\"id\":\"ocotillo\"}]" } },
+    );
+    expect(drifted.changes).toEqual(["plants"]);
   });
 });

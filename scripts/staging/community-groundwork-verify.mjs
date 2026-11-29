@@ -1,9 +1,14 @@
 // Read-only before/after capture of the vc45 catalog requests.
 // Do not run this until Eric approves applying the community migration.
 //
-//   SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/staging/community-groundwork-verify.mjs before
+//   SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/staging/community-groundwork-verify.mjs pre-m2
 //   SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/staging/community-groundwork-verify.mjs after
 //   node scripts/staging/community-groundwork-verify.mjs diff
+//
+// pre-m2 is the production before-capture. Current production has no
+// catalog_revision column, so that read is omitted. after includes it.
+// diff treats catalog_settings as a known addition and still compares the
+// four catalog reads.
 //
 // Snapshots land in scripts/staging/community-groundwork-snapshots/<label>.json
 
@@ -60,6 +65,28 @@ const LOCATION_COLUMNS = [
 ];
 const PHOTO_SPOT_COLUMNS = ["photo_id", "location_id"];
 
+export function catalogRequests(origin, { includeRevision = true } = {}) {
+  const requests = vc45Requests(origin);
+  if (includeRevision) return requests;
+  return requests.filter(([name]) => name !== "catalog_settings");
+}
+
+export function preM2Requests(origin) {
+  return catalogRequests(origin, { includeRevision: false });
+}
+
+export function compareCaptures(before, after) {
+  const changes = [];
+  const knownAdditions = [];
+  for (const name of Object.keys(before)) {
+    if (before[name]?.body !== after[name]?.body || before[name]?.status !== after[name]?.status) {
+      changes.push(name);
+    }
+  }
+  if (!before.catalog_settings && after.catalog_settings) knownAdditions.push("catalog_settings");
+  return { changes, knownAdditions };
+}
+
 export function vc45Requests(origin) {
   const root = origin.replace(/\/$/, "");
   const table = (name, columns, order, extra) => {
@@ -84,13 +111,13 @@ export function vc45Requests(origin) {
 
 const snapshotDir = path.join(process.cwd(), "scripts/staging/community-groundwork-snapshots");
 
-async function capture(label) {
+async function capture(label, { includeRevision = true } = {}) {
   const origin = process.env.SUPABASE_URL;
   const anonKey = process.env.SUPABASE_ANON_KEY;
   if (!origin || !anonKey) throw new Error("Set SUPABASE_URL and SUPABASE_ANON_KEY. This script only reads.");
   const headers = { apikey: anonKey, Authorization: `Bearer ${anonKey}`, Accept: "application/json" };
   const body = {};
-  for (const [name, url] of vc45Requests(origin)) {
+  for (const [name, url] of catalogRequests(origin, { includeRevision })) {
     const response = await fetch(url, { headers });
     const text = await response.text();
     body[name] = { status: response.status, url, body: text };
@@ -103,14 +130,12 @@ async function capture(label) {
 async function diff() {
   const before = JSON.parse(await readFile(path.join(snapshotDir, "before.json"), "utf8"));
   const after = JSON.parse(await readFile(path.join(snapshotDir, "after.json"), "utf8"));
-  const changes = [];
-  for (const name of Object.keys(before)) {
-    if (before[name].body !== after[name]?.body || before[name].status !== after[name]?.status) {
-      changes.push(name);
-    }
+  const compared = compareCaptures(before, after);
+  if (compared.knownAdditions.length) {
+    console.log(`Known addition after migration 2: ${compared.knownAdditions.join(", ")}.catalog_revision`);
   }
-  if (changes.length) {
-    console.error(`Catalog reads changed: ${changes.join(", ")}`);
+  if (compared.changes.length) {
+    console.error(`Catalog reads changed: ${compared.changes.join(", ")}`);
     process.exitCode = 1;
     return;
   }
@@ -120,10 +145,11 @@ async function diff() {
 const invoked = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invoked) {
   const command = process.argv[2];
-  if (command === "before" || command === "after") await capture(command);
+  if (command === "pre-m2") await capture("before", { includeRevision: false });
+  else if (command === "before" || command === "after") await capture(command);
   else if (command === "diff") await diff();
   else {
-    console.error("Use before, after, or diff.");
+    console.error("Use pre-m2, before, after, or diff.");
     process.exitCode = 1;
   }
 }

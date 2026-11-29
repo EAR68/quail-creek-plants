@@ -1,16 +1,18 @@
 # Production migration plan
 
-Plan only. Do not run these steps on qcw-production (`uagcaktdfuydmthawjig`) until Eric approves that run. Do not apply migration 5 to staging from this document either; staging already has migration 4, and migration 5 waits for its own approval.
+Plan only. Do not run this on qcw-production (`uagcaktdfuydmthawjig`) until Eric approves that run.
 
-This describes how production would receive migrations 1 through 5. It does not change the `Do not apply to qcw-production` headers. Those headers stay until Eric approves the production run, and only then are they updated.
+Staging already has migrations 1 through 5. QA passed migration 4 and migration 5 there. Those two files stay as applied and are not edited. Production has none of this chain. The `Do not apply to qcw-production` headers stay until Eric approves the production run, and only then are they updated.
 
 ## What production is missing
 
-Production does not have the `field_admin` schema, does not have `catalog_settings.catalog_revision`, and has no migration-history rows for these five files. Its public tables match staging: `photos.id` is a uuid, and `plants.id` and `plant_locations.id` are text. `photo_spots` may already exist there. Migration 1 uses `add column if not exists`, `create index if not exists`, and `create or replace view`, so running it on that database replaces the view with the same-plant join instead of failing on the existing column.
+Production has no `field_admin` schema, no `catalog_settings.catalog_revision`, and no migration-history rows for these five files. Its public tables match staging: `photos.id` is uuid, and `plants.id` and `plant_locations.id` are text. It has 44 plants, 210 photos, and 65 spots. `photo_spots` may already exist. Migration 1 uses `add column if not exists`, `create index if not exists`, and `create or replace view`, so running it replaces the view with the same-plant join instead of failing on an existing `location_id`.
 
-## One transaction, or a strict sequence
+## How the history rows get written
 
-Run the five files in this order. Prefer a single transaction so a failure rolls everything back. If the session cannot hold one transaction across all five, run them strictly in this order and stop at the first error. Do not skip ahead.
+Each file is applied with Supabase `apply_migration`, one file at a time. That call commits before the next file starts. It inserts one row into `supabase_migrations.schema_migrations` per file. The `version` column is the apply timestamp (staging recorded `20261129155026` for migration 4 and `20261129163625` for migration 5). The `name` column is the file stem (`20261129140000_community_groundwork`, `20261129180000_community_followups`, and the same pattern for files 1 through 3). The undo scripts delete a row by that name when the column exists, and also by the filename version or the known staging timestamp. They do nothing when the history table or those columns are absent.
+
+There is no single transaction around all five files. Apply them in this order and stop at the first error:
 
 1. `supabase/migrations/20261102180000_photo_spots.sql`
 2. `supabase/migrations/20261112230000_admin_field_check_draft.sql`
@@ -18,40 +20,74 @@ Run the five files in this order. Prefer a single transaction so a failure rolls
 4. `supabase/migrations/20261129140000_community_groundwork.sql`
 5. `supabase/migrations/20261129180000_community_followups.sql`
 
-Migration 4 is already applied on qcw-staging and must not be edited. Migration 5 is the follow-up: forced row security on the backup table, indexes for the `community_id` foreign keys, and the comment that records why `photo_spots` stays a definer view.
+If file N fails, the files before it are already committed. Undo only the files that committed, newest first, then stop. Do not continue to a later file.
 
-## Admin seed
+| Failure during | Undo, in this order |
+| --- | --- |
+| 1 | `supabase/rollback/20261102180000_photo_spots_down.sql` |
+| 2 | undo 2, then undo 1 |
+| 3 | undo 3, then 2, then 1 |
+| 4 | undo 4, then 3, then 2, then 1 |
+| 5 | undo 5, then 4, then 3, then 2, then 1 |
 
-The seed is not part of the migration files, so a migrate of 1 through 5 does not create an admin.
+Undo files:
 
-After migration 2, and before inviting anyone from the app, run a production allow-list insert in the SQL editor as the database owner. Use `docs/add-admin.sql` with the real address and display name. Do not run `scripts/staging/seed-admin.sql` on production. That file is staging only.
+1. `supabase/rollback/20261129180000_community_followups_down.sql`
+2. `supabase/rollback/20261129140000_community_groundwork_down.sql`
+3. `supabase/rollback/20261113000100_field_check_identity_and_photo_spots_down.sql`
+4. `supabase/rollback/20261112230000_admin_field_check_draft_down.sql`
+5. `supabase/rollback/20261102180000_photo_spots_down.sql`
 
-Then, if that person does not already have an auth user, invite the same address from Authentication → Users. The trigger copies a matching user into `field_admin.admins`. Leave sign-ups off. Do not add `field_admin` to Exposed schemas.
+Each undo is safe to run again. Undo 1 drops `photo_spots` and `photos.location_id`. On production, if that view existed before this project, the backup below is what puts it back. Do not undo 1 without that backup.
 
 ## Before and after capture
 
-Capture the public catalog before the transaction, and again after it commits. Use the read-only script. It selects only columns anon can read. It does not filter or order `catalog_settings` by `id`.
+Current production has no `catalog_revision`, so the before-capture must not ask for it. `pre-m2` reads only plants, photos, approved `plant_locations`, and `photo_spots`. After migration 2, `catalog_settings.catalog_revision` is a known addition. `diff` still requires the four catalog reads to match, and it does not treat the new revision read as a failure.
 
 ```sh
-SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/staging/community-groundwork-verify.mjs before
-# run migrations 1 through 5, then:
+SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/staging/community-groundwork-verify.mjs pre-m2
+# apply files 1 through 5, stopping at the first error
 SUPABASE_URL=... SUPABASE_ANON_KEY=... node scripts/staging/community-groundwork-verify.mjs after
 node scripts/staging/community-groundwork-verify.mjs diff
 ```
 
-Point the URL and key at production only for that approved run. `diff` must print `Catalog reads match.` A changed read means stop and undo. Do not run the script as part of writing this plan.
+Point the URL and key at production only for the approved run. `diff` must print `Catalog reads match.` A changed plant, photo, location, or photo-spot read means stop and undo. Do not run the script against production while writing this plan.
 
-## Undo order
+## Dry run
 
-Undo the newest file first. Both scripts are safe to run again.
+Rehearse the whole path on a local PGlite database seeded from the repo's production-like fixture. That fixture uses `photos.id uuid`, text ids for plants and locations, and no `catalog_revision`. It does not open a Supabase branch.
 
-1. `supabase/rollback/20261129180000_community_followups_down.sql`
-2. `supabase/rollback/20261129140000_community_groundwork_down.sql`
+```sh
+node scripts/staging/prod-migration-rehearsal.mjs
+```
 
-There is no undo script here for migrations 1 through 3. Reversing those is a separate decision.
+The script applies 1 through 5, checks that `catalog_revision` appeared, undoes 5 through 1, and checks the public rows and id types are back. `src/services/prodMigrationRehearsal.test.ts` runs that script. The fresh-database test in `src/services/adminFieldCheck.db.test.ts` applies 1 through 5 and undoes 5 through 1 on the same kind of base, including history rows stored under apply timestamps.
 
-Each community undo deletes its own version from `supabase_migrations.schema_migrations` when that table exists (`20261129180000`, then `20261129140000`). That is what lets the file be applied again. Local tests have no such table, so the delete is skipped. Leave the history row in place only if Eric wants the history to keep saying that version ran. In that case, delete the optional `schema_migrations` block from the script before running it.
+## Backup
+
+Eric's Supabase plan has daily backups only. It does not have point-in-time recovery. Do not add a paid backup add-on for this run. Before applying, Eric chooses either or both of these free checks:
+
+- Open the Supabase dashboard and confirm the latest daily backup timestamp is from the last night, so a restore has a recent base.
+- Take a schema-plus-data `pg_dump` with Eric's own database token, and keep that file off the repo. The agent does not run `pg_dump` and does not hold the token.
+
+Neither step is a substitute for the other. Both are Eric's choice.
+
+## Locks and downtime
+
+`CREATE INDEX` in migration 5 is not `CONCURRENTLY`, so each index takes a brief lock on its table. At production's size, 44 plants, 210 photos, and 65 spots, that lock lasts milliseconds, not a maintenance window. Still apply during a quiet hour so a walker is not mid-save if a statement waits on that lock. The other files change functions, one view, and empty-or-small admin tables. They do not rewrite the photo files.
+
+## Admin seed
+
+Do not copy staging auth user ids onto production. The seed is not inside the five files.
+
+Only after 1 through 5 have committed:
+
+1. Allow-list Eric's Gmail with `docs/add-admin.sql`, using the production display name. Do not run `scripts/staging/seed-admin.sql` on production.
+2. Invite that address, or sign in on production. Sign-ups stay off. The trigger copies the production auth user into `field_admin.admins`.
+3. Confirm `field_admin.admin_communities` has that production `user_id` for `quail-creek`. The id will not match staging's user id.
+
+Do not add `field_admin` to Exposed schemas.
 
 ## Headers
 
-The `Do not apply to qcw-production` lines in the migration files stay as they are for this plan. Update them only after Eric approves the production run, in the same change that records that the run happened. Do not update them earlier.
+The `Do not apply to qcw-production` lines stay as they are. Update them only after Eric approves the production run, in the same change that records that the run happened.

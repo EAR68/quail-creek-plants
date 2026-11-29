@@ -30,16 +30,40 @@ begin
 end;
 $clear_view_comment$;
 
--- Optional. Removes this version from Supabase's migration history so the
--- file can be applied again. Skipped when that table is absent, which is
--- the case in local tests. Leave the row in place if the history should
--- still say this version ran.
+-- apply_migration stores an apply-time version, not the filename.
+-- Staging recorded 20261129163625 for 20261129180000_community_followups.
+-- Delete that row by name when the column exists, and also by either version.
+-- No-op when the table or those columns are absent.
 do $forget_followups_version$
+declare
+  has_name boolean;
+  has_version boolean;
 begin
-  if to_regclass('supabase_migrations.schema_migrations') is not null then
+  if to_regclass('supabase_migrations.schema_migrations') is null then
+    return;
+  end if;
+  select exists (
+    select 1 from information_schema.columns
+    where table_schema = 'supabase_migrations'
+      and table_name = 'schema_migrations'
+      and column_name = 'name'
+  ) into has_name;
+  select exists (
+    select 1 from information_schema.columns
+    where table_schema = 'supabase_migrations'
+      and table_name = 'schema_migrations'
+      and column_name = 'version'
+  ) into has_version;
+  if has_name then
     execute $sql$
       delete from supabase_migrations.schema_migrations
-      where version = '20261129180000'
+      where name = '20261129180000_community_followups'
+    $sql$;
+  end if;
+  if has_version then
+    execute $sql$
+      delete from supabase_migrations.schema_migrations
+      where version in ('20261129180000', '20261129163625')
     $sql$;
   end if;
 end;
