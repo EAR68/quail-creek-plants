@@ -261,7 +261,7 @@ describe("field check move rules", () => {
     expect(fieldCheckLeave({ moving: false, movedMeters: 0, queued: 1 })).toBe("queue");
     expect(fieldCheckLeave({ moving: true, movedMeters: 0, queued: 0 })).toBeNull();
     const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
-    const flush = mode.slice(mode.indexOf("wasOffline.current = false"), mode.indexOf("function cancelMove"));
+    const flush = mode.slice(mode.indexOf("async function flushQueue"), mode.indexOf("const flushRef"));
     expect(flush).toContain("setToast");
     expect(flush).toContain("savedMoveToast");
     expect(mode).toContain("BackHandler");

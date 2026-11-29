@@ -1,3 +1,4 @@
+import type { MapPinInput } from "@/components/mapHtml";
 import { createElement, forwardRef, useImperativeHandle, useRef, type ComponentType } from "react";
 import { StyleSheet } from "react-native";
 import WebView, { type WebViewMessageEvent } from "react-native-webview";
@@ -18,6 +19,8 @@ export type MapCanvasHandle = {
   reload: () => void;
   setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
   setFieldMarks: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
+  /** Replaces the pins in the open page. Never reloads the WebView. */
+  setPins: (pins: MapPinInput[]) => void;
 };
 
 type MapWebView = {
@@ -87,6 +90,10 @@ export const MapCanvas = forwardRef<
       webRef.current?.injectJavaScript(
         `window.setFieldCheck && window.setFieldCheck(${on ? "true" : "false"}, ${reduceMotion ? "true" : "false"}); true;`,
       );
+    },
+    setPins(pins) {
+      const value = JSON.stringify(pins).replace(/</g, "\\u003c");
+      webRef.current?.injectJavaScript(`window.setPins && window.setPins(${value}); true;`);
     },
     setFieldMarks(marks) {
       const value = JSON.stringify(marks);

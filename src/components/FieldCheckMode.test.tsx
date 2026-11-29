@@ -1,0 +1,287 @@
+import { createElement, createRef, forwardRef, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { PlantView } from "@/data/types";
+import type { FieldQueueItem } from "@/services/fieldQueue";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const env = vi.hoisted(() => {
+  process.env.EXPO_PUBLIC_CATALOG_SOURCE = "remote";
+  process.env.EXPO_PUBLIC_SUPABASE_URL = ["https://", "test-project", ".supabase", ".co"].join("");
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = "sb_publishable_test";
+  return {
+    store: new Map<string, string>(),
+    online: true,
+    netListeners: [] as ((state: { isConnected: boolean; isInternetReachable: boolean }) => void)[],
+    appListeners: [] as ((state: string) => void)[],
+    rpc: vi.fn(async (_input: { name: string; body: Record<string, unknown> }) => ({ ok: true as const, data: null })),
+  };
+});
+
+function host(name: string) {
+  return function Host(props: { children?: ReactNode }) {
+    return createElement(name, props, props.children);
+  };
+}
+
+vi.mock("react-native", () => ({
+  AccessibilityInfo: {
+    announceForAccessibility() {},
+    isScreenReaderEnabled: () => Promise.resolve(false),
+    addEventListener: () => ({ remove() {} }),
+  },
+  AppState: {
+    currentState: "active",
+    addEventListener: (_type: string, fn: (state: string) => void) => {
+      env.appListeners.push(fn);
+      return { remove() {} };
+    },
+  },
+  BackHandler: { addEventListener: () => ({ remove() {} }) },
+  Modal: function Modal(props: { visible?: boolean; children?: ReactNode }) {
+    return props.visible ? createElement("Modal", props, props.children) : null;
+  },
+  Pressable: host("Pressable"),
+  ScrollView: forwardRef(function ScrollView(props: { children?: ReactNode }, ref: Ref<{ scrollTo: () => void }>) {
+    useImperativeHandle(ref, () => ({ scrollTo() {} }));
+    return createElement("ScrollView", props, props.children);
+  }),
+  StatusBar: host("StatusBar"),
+  StyleSheet: { create: (styles: unknown) => styles, absoluteFill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } },
+  View: host("View"),
+  useWindowDimensions: () => ({ width: 400, height: 800, scale: 1, fontScale: 1 }),
+}));
+
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: (key: string) => Promise.resolve(env.store.get(key) ?? null),
+    setItem: (key: string, value: string) => {
+      env.store.set(key, value);
+      return Promise.resolve();
+    },
+  },
+}));
+
+vi.mock("expo-network", () => ({
+  getNetworkStateAsync: () => Promise.resolve({ isConnected: env.online, isInternetReachable: env.online }),
+  addNetworkStateListener: (fn: (state: { isConnected: boolean; isInternetReachable: boolean }) => void) => {
+    env.netListeners.push(fn);
+    return { remove() {} };
+  },
+}));
+
+vi.mock("expo-location", () => ({
+  requestForegroundPermissionsAsync: () => Promise.resolve({ status: "denied" }),
+  getCurrentPositionAsync: () => Promise.reject(new Error("no gps")),
+  Accuracy: { High: 4 },
+}));
+
+vi.mock("@/components/ui", () => ({ AppText: host("AppText") }));
+
+vi.mock("@/services/adminRpc", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/services/adminRpc")>();
+  return { ...real, callAdminRpc: env.rpc };
+});
+
+import { FieldCheckMode, type FieldCheckHandle } from "@/components/FieldCheckMode";
+import { CONFIRM_SPOT_QUESTION } from "@/data/fieldCheck";
+import { adminErrorCopy } from "@/services/adminRpc";
+import { FIELD_QUEUE_KEY } from "@/services/fieldQueue";
+
+const plants = [
+  {
+    id: "ocotillo",
+    commonName: "Ocotillo",
+    locations: [
+      { id: "ocotillo-1", latitude: 31.89368, longitude: -110.94342, status: "approved" },
+      { id: "ocotillo-2", latitude: 31.8939, longitude: -110.9431, status: "approved" },
+    ],
+  },
+] as unknown as PlantView[];
+
+type Props = Parameters<typeof FieldCheckMode>[0];
+
+function props(extra: Partial<Props> = {}): Props {
+  return {
+    plants,
+    userId: "u1",
+    accessToken: "token",
+    fontScale: 1,
+    safeTop: 0,
+    mapCenter: null,
+    mapGesture: false,
+    onCenter() {},
+    refreshAccessToken: () => Promise.resolve("token"),
+    onClose() {},
+    onRefreshCatalog() {},
+    checkerName: "Eric",
+    ...extra,
+  } as Props;
+}
+
+async function render(extra: Partial<Props> = {}) {
+  const ref = createRef<FieldCheckHandle>();
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(createElement(FieldCheckMode, { ...props(extra), ref }));
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return { tree, ref };
+}
+
+function byLabel(tree: ReactTestRenderer, label: string): ReactTestInstance[] {
+  return tree.root.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === label);
+}
+
+function texts(tree: ReactTestRenderer): string {
+  return tree.root
+    .findAll((node) => String(node.type) === "AppText")
+    .map((node) => [node.props.children].flat().join(""))
+    .join("\n");
+}
+
+async function press(node: ReactTestInstance) {
+  await act(async () => {
+    node.props.onPress();
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+async function openSheet(tree: ReactTestRenderer, ref: { current: FieldCheckHandle | null }) {
+  await act(async () => {
+    ref.current?.selectSpot("ocotillo", 1);
+  });
+  expect(byLabel(tree, "Position confirmed")).toHaveLength(1);
+}
+
+const confirmCalls = () => env.rpc.mock.calls.filter(([input]) => input.name === "admin_confirm_spot");
+
+describe("FieldCheckMode", () => {
+  beforeEach(() => {
+    env.store.clear();
+    env.online = true;
+    env.netListeners = [];
+    env.appListeners = [];
+    env.rpc.mockReset();
+    env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("VC47-03: Position confirmed asks first and writes nothing until Yes", async () => {
+    const { tree, ref } = await render();
+    await openSheet(tree, ref);
+    await press(byLabel(tree, "Position confirmed")[0]);
+    expect(confirmCalls()).toHaveLength(0);
+    expect(texts(tree)).toContain(CONFIRM_SPOT_QUESTION);
+    await press(byLabel(tree, "Cancel")[0]);
+    expect(texts(tree)).not.toContain(CONFIRM_SPOT_QUESTION);
+    expect(confirmCalls()).toHaveLength(0);
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    expect(confirmCalls()).toHaveLength(1);
+    expect(confirmCalls()[0][0].body).toMatchObject({ location_id: "ocotillo-1" });
+  });
+
+  it("VC47-03: the screen-reader confirm action opens the same question", async () => {
+    const { tree } = await render();
+    const pin = tree.root.findAll((node) => String(node.type) === "Pressable" && Array.isArray(node.props.accessibilityActions) && node.props.accessibilityActions.some((action: { name: string }) => action.name === "confirm"))[0];
+    await act(async () => {
+      pin.props.onAccessibilityAction({ nativeEvent: { actionName: "confirm" } });
+    });
+    expect(confirmCalls()).toHaveLength(0);
+    expect(texts(tree)).toContain(CONFIRM_SPOT_QUESTION);
+    await press(byLabel(tree, "Yes")[0]);
+    expect(confirmCalls()).toHaveLength(1);
+  });
+
+  it("VC47-03: a failed confirm shows an error with Try again", async () => {
+    env.rpc.mockImplementation(async () => ({ ok: false as const, code: "could_not_save" }) as never);
+    const { tree, ref } = await render();
+    await openSheet(tree, ref);
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    const alert = tree.root.findAll((node) => String(node.type) === "View" && node.props.accessibilityRole === "alert");
+    expect(alert.length).toBeGreaterThan(0);
+    expect(texts(tree)).toContain(adminErrorCopy("could_not_save"));
+    env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
+    await press(byLabel(tree, "Try again")[0]);
+    expect(confirmCalls()).toHaveLength(2);
+    expect(texts(tree)).not.toContain(adminErrorCopy("could_not_save"));
+  });
+
+  it("VC47-03: a confirm with no session token says so instead of doing nothing", async () => {
+    const { tree, ref } = await render({ accessToken: null, refreshAccessToken: () => Promise.resolve(null) });
+    await openSheet(tree, ref);
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    expect(confirmCalls()).toHaveLength(0);
+    expect(texts(tree)).toContain(adminErrorCopy("could_not_save"));
+    expect(byLabel(tree, "Try again")).toHaveLength(1);
+  });
+
+  it("VC47-06: a queue saved by an earlier session flushes in order when field check opens online", async () => {
+    const item = (requestId: string, spotId: string, kind: FieldQueueItem["kind"], userId = "u1", updatedAt = 1): FieldQueueItem => ({
+      requestId, userId, spotId, kind, baseLat: 31.89368, baseLon: -110.94342, lat: 31.8938, lon: -110.9434,
+      source: kind === "move" ? "arrows" : null, allowFar: false, undoOf: null, status: "pending", updatedAt,
+    });
+    env.store.set(FIELD_QUEUE_KEY, JSON.stringify([
+      item("r1", "ocotillo-1", "move"),
+      item("r2", "ocotillo-2", "confirm"),
+      item("r3", "ocotillo-1", "move", "someone-else"),
+    ]));
+    await render();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const sent = env.rpc.mock.calls.map(([input]) => input.body.request_id);
+    expect(sent).toEqual(["r1", "r2"]);
+    const left = JSON.parse(env.store.get(FIELD_QUEUE_KEY) ?? "[]") as FieldQueueItem[];
+    expect(left.map((entry) => entry.requestId)).toEqual(["r3"]);
+  });
+
+  it("VC47-06: a queue waiting for a session flushes when the app comes back to the foreground", async () => {
+    env.store.set(FIELD_QUEUE_KEY, JSON.stringify([{
+      requestId: "r9", userId: "u1", spotId: "ocotillo-1", kind: "confirm", baseLat: 31.89368, baseLon: -110.94342,
+      lat: 31.89368, lon: -110.94342, source: null, allowFar: false, undoOf: null, status: "pending", updatedAt: 1,
+    }]));
+    let token: string | null = null;
+    await render({ accessToken: null, refreshAccessToken: () => Promise.resolve(token) });
+    expect(env.rpc).not.toHaveBeenCalled();
+    token = "fresh";
+    await act(async () => {
+      env.appListeners.forEach((fn) => fn("active"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(env.rpc.mock.calls.map(([input]) => input.body.request_id)).toEqual(["r9"]);
+  });
+
+  it("VC47-01: field-check chrome stacks above the map failure card", async () => {
+    const { tree } = await render();
+    const wrap = tree.root.findAll((node) => String(node.type) === "View")[0];
+    expect(Number(wrap.props.style.zIndex)).toBeGreaterThan(6);
+  });
+
+  it("VC47-05: move mode keeps a map strip of at least 40% and draws the pin at its center", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const strip = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-strip");
+    const style = [strip.props.style].flat().reduce((all: Record<string, unknown>, part: Record<string, unknown> | null) => ({ ...all, ...(part ?? {}) }), {});
+    expect(Number(style.minHeight)).toBeGreaterThanOrEqual(320);
+    const pin = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-pin");
+    expect(pin.props.pointerEvents).toBe("none");
+    expect(strip.props.style).toBeDefined();
+    const panel = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-panel");
+    const panelStyle = [panel.props.style].flat().reduce((all: Record<string, unknown>, part: Record<string, unknown> | null) => ({ ...all, ...(part ?? {}) }), {});
+    expect(panelStyle.flexShrink).toBe(1);
+  });
+});

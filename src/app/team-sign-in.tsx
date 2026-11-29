@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { AccessibilityInfo, Keyboard, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
 
 import { Screen } from "@/components/Screen";
@@ -47,6 +47,21 @@ export default function TeamSignInScreen() {
     const timer = setTimeout(() => codeRef.current?.focus(), 50);
     return () => clearTimeout(timer);
   }, [stage.codeField]);
+
+  // At large text the keyboard opens after the field is focused and the
+  // screen shrinks. Scroll again once it is up so Sign in stays above it (VC47-04).
+  useEffect(() => {
+    if (!stage.codeField) return;
+    const shown = Keyboard.addListener("keyboardDidShow", () => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    });
+    return () => shown.remove();
+  }, [stage.codeField]);
+
+  function submitCode() {
+    if (busy || code.replace(/\D/g, "").length !== 6) return;
+    void verify();
+  }
 
   function submitEmail() {
     if (!emailLooksValid(email) || busy) return;
@@ -129,6 +144,8 @@ export default function TeamSignInScreen() {
             autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
             autoFocus
             onFocus={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            returnKeyType="done"
+            onSubmitEditing={() => submitCode()}
             accessibilityLabel="6-digit code"
             maxLength={6}
             style={[styles.field, error ? styles.fieldError : null]}

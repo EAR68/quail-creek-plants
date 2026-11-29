@@ -11,6 +11,7 @@ import {
 import { useOptionalLocation } from "@/hooks/useOptionalLocation";
 import { deviceFavorites } from "@/services/deviceFavorites";
 import { CatalogProvider } from "@/state/CatalogProvider";
+import { FieldQueueFlusher } from "@/state/FieldQueueFlusher";
 import { TeamAuthProvider } from "@/state/TeamAuth";
 
 export { useCatalog } from "@/state/CatalogProvider";
@@ -39,6 +40,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   return (
     <CatalogProvider>
       <TeamAuthProvider>
+      <FieldQueueFlusher />
       <LocationProvider>
         <FilterProvider>
           <FavoritesProvider>{children}</FavoritesProvider>

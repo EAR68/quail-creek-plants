@@ -48,7 +48,7 @@ describe("launcher name", () => {
     expect(exp.ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
     expect(exp.ios?.buildNumber).toBe("21");
     expect(exp.android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(exp.android?.versionCode).toBe(47);
+    expect(exp.android?.versionCode).toBe(48);
     expect(exp.ios?.infoPlist?.CFBundleDisplayName).toBe(HOME_LABEL);
     expect(exp.ios?.infoPlist?.CFBundleDisplayName).not.toBe(SHORT_MARK);
     expect(exp.ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toContain("Quail Creek Wonder");

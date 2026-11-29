@@ -2,6 +2,9 @@
  * OpenStreetMap credit, in pixels from the bottom of the map.
  * An open plant card covers that many pixels, so the credit sits just above it.
  */
+/** Height of the OpenStreetMap credit bar (14px text, 24px row, or the 24px info button). */
+export const FIELD_ATTRIBUTION_BAR = 24;
+
 /** At 1.5x and above the long credit collapses into MapLibre's info button. */
 export function attributionCompact(fontScale: number): boolean {
   const scale = Number(fontScale);

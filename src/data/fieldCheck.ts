@@ -473,3 +473,6 @@ export function checkedToday(iso: string | null, now: Date): boolean {
   if (Number.isNaN(parsed.getTime())) return false;
   return phoenixDay(parsed) === phoenixDay(now);
 }
+
+/** Asked before "Position confirmed" writes. Plain words, large text, Yes or Cancel. */
+export const CONFIRM_SPOT_QUESTION = "Mark this spot as checked?";

@@ -1,3 +1,4 @@
+import { FIELD_ATTRIBUTION_BAR } from "@/components/mapAttribution";
 import { NORMAL_CONTROLS_RIGHT } from "@/components/toolRow";
 
 /**
@@ -80,6 +81,24 @@ export const mapPaddingSource = `function mapPadding(chrome) {
   var belowZoom = zoomTop + zoomStack + pinRadius + gap;
   var tabClearance = 72 + pinRadius + gap;
   var aboveCard = sheetHeight + reach + edge;
+  if (movePanel > 0) {
+    // Move mode: the pin sits at the true center of the strip between the
+    // field-check bar and the move panel. The zoom column floats over the map
+    // and does not shift the center (VC47-05).
+    return { top: moveTop, left: 0, right: 0, bottom: movePanel };
+  }
+  if (Number(chrome.fieldCheck) > 0) {
+    // Field check: Center on me and cluster taps land in the middle of the
+    // visible map, below the button stack and above the credit bar.
+    var fieldCover = Math.max(0, Math.round(Number(chrome.fieldCover) || 0));
+    var stackBottom = Math.max(0, Math.round(Number(chrome.toolsTop) || 0));
+    return {
+      top: Math.max(stackBottom, moveTop + gap),
+      left: 0,
+      right: 0,
+      bottom: fieldCover + 8 + ${FIELD_ATTRIBUTION_BAR} + gap
+    };
+  }
   return {
     top: movePanel > 0 ? moveTop : Math.max(belowControls, belowZoom, titleTop + 56 + pinRadius + gap),
     left: controlsRight,

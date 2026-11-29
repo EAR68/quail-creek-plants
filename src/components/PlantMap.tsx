@@ -9,6 +9,7 @@ import { AppText } from "@/components/ui";
 import { TILE_BANNER } from "@/components/mapTiles";
 import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
 import type { TryAgainResult } from "@/components/mapRetry";
+import { pinStructureKey, pinsForPage } from "@/components/mapPinSync";
 import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
 import {
   mapRetryDelayMs,
@@ -96,13 +97,22 @@ export function PlantMap({
 }) {
   const mapRef = useRef<MapCanvasHandle>(null);
   const label = mapAnnouncement(plantCount(pins.map((pin) => pin.id)), { list: announceList });
-  const pinStructure = pins.map((pin) => [pin.id, pin.number, pin.latitude, pin.longitude, pin.chip ?? "", pin.name].join(":")).join("|");
-  const html = useMemo(
-    () => buildMapHtml(pins.map((pin) => ({ ...pin, checked: false, waiting: false })), { label, fieldCheck }),
-    // Badge changes update the live source. Rebuilding the page would blank the map mid-save.
+  const pinKey = pinStructureKey(pins);
+  const hasPins = pins.length > 0;
+  // The page is built once from the first pins. Later pin changes (a queued
+  // move, Show all plants) go into the open page through setPins. Reloading
+  // the WebView needs the network for the style and tiles, so offline it
+  // would cover field check with the map card (VC47-01, VC47-02).
+  const page = useMemo(
+    () => ({
+      html: buildMapHtml(pins.map((pin) => ({ ...pin, checked: false, waiting: false })), { label, fieldCheck }),
+      key: pinKey,
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fieldCheck, label, pinStructure],
+    [fieldCheck, label, hasPins],
   );
+  const html = page.html;
+  const pushedKey = useRef(page.key);
   const [attempt, setAttempt] = useState(0);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [generation, setGeneration] = useState(0);
@@ -314,6 +324,18 @@ export function PlantMap({
     if (!ready || !chrome) return;
     mapRef.current?.setChrome(chrome);
   }, [chrome, ready]);
+
+  // Before the selection effect: on Show all plants the page gets the new
+  // pins first, then clearSpotZoom and setSelected.
+  useEffect(() => {
+    if (!ready) {
+      pushedKey.current = page.key;
+      return;
+    }
+    if (pushedKey.current === pinKey) return;
+    pushedKey.current = pinKey;
+    mapRef.current?.setPins(pinsForPage(pins));
+  }, [page.key, pinKey, pins, ready]);
 
   function applyRecovery(command: { name: string; args: unknown[] }) {
     const map = mapRef.current;

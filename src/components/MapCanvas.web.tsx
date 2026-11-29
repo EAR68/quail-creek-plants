@@ -1,3 +1,4 @@
+import type { MapPinInput } from "@/components/mapHtml";
 import {
   createElement,
   forwardRef,
@@ -20,6 +21,7 @@ type Frame = {
     mapHeartbeat?: () => void;
     setFieldCheck?: (on: boolean, reduceMotion?: boolean) => void;
     setFieldMarks?: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
+    setPins?: (pins: MapPinInput[]) => void;
   } | null;
 };
 
@@ -36,6 +38,8 @@ export type MapCanvasHandle = {
   reload: () => void;
   setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
   setFieldMarks: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
+  /** Replaces the pins in the open page. Never reloads the WebView. */
+  setPins: (pins: MapPinInput[]) => void;
 };
 
 export const MapCanvas = forwardRef<
@@ -90,6 +94,9 @@ export const MapCanvas = forwardRef<
     },
     setFieldCheck(on: boolean, reduceMotion = false) {
       frameRef.current?.contentWindow?.setFieldCheck?.(on, reduceMotion);
+    },
+    setPins(pins) {
+      frameRef.current?.contentWindow?.setPins?.(pins);
     },
     setFieldMarks(marks) {
       frameRef.current?.contentWindow?.setFieldMarks?.(marks);

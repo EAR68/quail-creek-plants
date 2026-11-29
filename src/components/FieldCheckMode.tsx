@@ -2,9 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import * as Network from "expo-network";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, AppState, BackHandler, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from "react-native";
 
 import {
+  CONFIRM_SPOT_QUESTION,
   HOLD_HINT,
   HOLD_HINT_KEY,
   HOLD_REPEAT_MS,
@@ -41,7 +42,7 @@ import {
 } from "@/data/fieldCheck";
 import { visibleSpots } from "@/data/plantSpots";
 import type { PlantView } from "@/data/types";
-import { adminErrorCopy, callAdminRpc } from "@/services/adminRpc";
+import { adminErrorCopy } from "@/services/adminRpc";
 import {
   FIELD_QUEUE_KEY,
   enqueueFieldEdit,
@@ -50,7 +51,7 @@ import {
   undoQueuedEdit,
   type FieldQueueItem,
 } from "@/services/fieldQueue";
-import { readCatalogEnv } from "@/services/remoteCatalog";
+import { applyFlush, flushPending, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
 import { AppText } from "@/components/ui";
 import { theme } from "@/theme/theme";
 
@@ -101,6 +102,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [screenReader, setScreenReader] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [queue, setQueue] = useState<FieldQueueItem[]>([]);
+  const [queueLoaded, setQueueLoaded] = useState(false);
+  const [netKnown, setNetKnown] = useState(false);
+  const [askConfirm, setAskConfirm] = useState<SpotRef | null>(null);
+  const [notice, setNotice] = useState<{ message: string; retry: () => void } | null>(null);
+  const screen = useWindowDimensions();
+  /** The move-mode map strip is at least 40% of the screen. The panel scrolls instead. */
+  const moveStripMin = Math.ceil(screen.height * 0.4);
   const [checks, setChecks] = useState<Record<string, { at: string; by: string }>>({});
   const [gpsLine, setGpsLine] = useState<string | null>(null);
   const [gpsWeak, setGpsWeak] = useState(false);
@@ -113,6 +121,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const saveToken = useRef(0);
 
   useEffect(() => {
+    setFieldCheckOpen(true);
     AsyncStorage.getItem(FIELD_QUEUE_KEY).then((text) => {
       if (!text) return;
       try {
@@ -121,12 +130,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       } catch {
         // A broken queue is ignored. The catalog is unchanged.
       }
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => setQueueLoaded(true));
     AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader).catch(() => undefined);
     const sub = AccessibilityInfo.addEventListener("screenReaderChanged", setScreenReader);
     Network.getNetworkStateAsync().then((state) => {
       setOnline(state.isConnected !== false && state.isInternetReachable !== false);
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => setNetKnown(true));
     const net = Network.addNetworkStateListener((state) => {
       setOnline(state.isConnected !== false && state.isInternetReachable !== false);
     });
@@ -139,12 +148,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     return () => {
       sub.remove();
       net.remove();
+      setFieldCheckOpen(false);
     };
   }, []);
 
   useEffect(() => {
+    if (!queueLoaded) return;
     AsyncStorage.setItem(FIELD_QUEUE_KEY, JSON.stringify(queue)).catch(() => undefined);
-  }, [queue]);
+  }, [queue, queueLoaded]);
 
   useEffect(() => {
     if (!toast) return;
@@ -323,35 +334,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     });
   }
 
-  async function send(item: FieldQueueItem, allowFar: boolean, token: string) {
-    const env = readCatalogEnv({
-      EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
-      EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
-    });
-    if (!env.supabaseUrl || !env.anonKey || !token) return { ok: false as const, code: "could_not_save" };
-    const name = item.kind === "confirm" ? "admin_confirm_spot" : item.kind === "undo" ? "admin_undo_spot" : "admin_move_spot";
-    const body = item.kind === "undo"
-      ? { location_id: item.spotId, request_id: item.requestId, undo_of: item.undoOf }
-      : item.kind === "confirm"
-        ? { location_id: item.spotId, base_lat: item.baseLat, base_lon: item.baseLon, request_id: item.requestId }
-        : {
-            location_id: item.spotId,
-            lat: item.lat,
-            lon: item.lon,
-            base_lat: item.baseLat,
-            base_lon: item.baseLon,
-            request_id: item.requestId,
-            source: item.source,
-            allow_far: allowFar,
-          };
-    return callAdminRpc({
-      origin: env.supabaseUrl,
-      anonKey: env.anonKey,
-      accessToken: token,
-      name,
-      body,
-    });
+  function send(item: FieldQueueItem, allowFar: boolean, token: string) {
+    return sendFieldEdit(item, allowFar, token);
   }
 
   async function save(allowFar: boolean) {
@@ -455,52 +439,83 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     void save(retried.allowFar);
   }
 
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
+
+  /**
+   * Sends this admin's queued edits in order, one at a time. Runs when field
+   * check opens online, when the app returns to the foreground, and when the
+   * connection comes back. A connection or session failure stops the flush so
+   * later edits keep their order. A spot the server says changed is marked
+   * failed (the server writes nothing for it) and the rest keep going.
+   */
+  async function flushQueue() {
+    if (!props.userId || !onlineRef.current) return;
+    const userId = props.userId;
+    const pending = queueRef.current.filter((item) => item.userId === userId && item.status === "pending");
+    if (!pending.length) {
+      setWaiting(false);
+      return;
+    }
+    await withFlushLock(async () => {
+      const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+      if (!token) return;
+      const outcome = await flushPending({
+        items: pending,
+        token,
+        refresh: props.refreshAccessToken,
+        send: (item, current) => send(item, item.allowFar, current),
+      });
+      setQueue((current) => applyFlush(current, outcome));
+      setWaiting(false);
+      const sentItems = pending.filter((item) => outcome.sent.includes(item.requestId));
+      if (sentItems.length) {
+        const at = new Date().toISOString();
+        setChecks((current) => {
+          const next = { ...current };
+          for (const item of sentItems) if (item.kind !== "undo") next[item.spotId] = { at, by: props.checkerName };
+          return next;
+        });
+        let toasted: { spot: number; requestId: string } | null = null;
+        for (const item of sentItems) {
+          const shown = savedMoveToast({ kind: item.kind, requestId: item.requestId, spot: spotNumber(item.spotId) });
+          if (shown) toasted = shown;
+        }
+        if (toasted) {
+          setToast({ spot: toasted.spot, at: Date.now(), requestId: toasted.requestId });
+          AccessibilityInfo.announceForAccessibility(`Spot ${toasted.spot} moved. Undo available.`);
+        }
+        props.onRefreshCatalog();
+      }
+      if (outcome.rejected.length) {
+        setNotice({ message: adminErrorCopy(outcome.rejected[0]?.code ?? "spot_changed"), retry: () => setNotice(null) });
+      }
+      if (outcome.stopped) {
+        setNotice({ message: adminErrorCopy("could_not_save"), retry: () => { setNotice(null); void flushRef.current(); } });
+      }
+    });
+  }
+  const flushRef = useRef(flushQueue);
+  flushRef.current = flushQueue;
+
   useEffect(() => {
     if (!online) {
       wasOffline.current = true;
       return;
     }
-    if (!wasOffline.current) return;
     wasOffline.current = false;
-    const pending = queue.filter((item) => item.userId === props.userId && item.status === "pending");
-    if (!pending.length) {
-      setWaiting(false);
-      return;
-    }
-    void (async () => {
-      const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
-      if (!token) return;
-      let next = queue;
-      let failed = false;
-      let toasted: { spot: number; requestId: string } | null = null;
-      for (const item of pending) {
-        const result = await send(item, item.allowFar, token);
-        if (result.ok) {
-          next = next.filter((entry) => entry.requestId !== item.requestId);
-          const toast = savedMoveToast({ kind: item.kind, requestId: item.requestId, spot: spotNumber(item.spotId) });
-          if (toast) toasted = toast;
-        } else failed = true;
-      }
-      persist(next);
-      setWaiting(false);
-      if (failed) {
-        setPhase("error");
-        setErrorCode("could_not_save");
-        setError(adminErrorCopy("could_not_save"));
-        return;
-      }
-      if (selected) {
-        setChecks((current) => ({ ...current, [selected.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
-      }
-      if (toasted) {
-        setToast({ spot: toasted.spot, at: Date.now(), requestId: toasted.requestId });
-        AccessibilityInfo.announceForAccessibility(`Spot ${toasted.spot} moved. Undo available.`);
-      }
-      setMoving(false);
-      setPhase("edit");
-      props.onRefreshCatalog();
-    })();
-  }, [online]);
+    if (!queueLoaded || !netKnown) return;
+    void flushRef.current();
+  }, [online, queueLoaded, netKnown, props.userId]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void flushRef.current();
+    });
+    return () => sub.remove();
+  }, []);
 
   function cancelMove() {
     setMoving(false);
@@ -575,7 +590,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       ) : null}
       </View>
       {moving && draft && origin ? (
-        <View pointerEvents={phase === "saving" ? "auto" : "none"} style={styles.hud}>
+        <View testID="move-strip" pointerEvents={phase === "saving" ? "auto" : "none"} style={[styles.hud, { minHeight: moveStripMin }]}>
+          <View testID="move-pin" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.movePin}>
+            <View style={styles.movePinDot} />
+          </View>
           {showWasHereMarker(movedMeters(origin, draft)) ? (
             <View style={[styles.wasHere, { transform: [{ translateX: wasHereOffset(origin, draft).x }, { translateY: wasHereOffset(origin, draft).y }] }]}>
               <AppText>Was here</AppText>
@@ -591,6 +609,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       )}
       {moving && draft && origin ? (
         <View
+          testID="move-panel"
           style={styles.panelWrap}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
@@ -681,7 +700,16 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 <AppText style={styles.errorText}>{waitingRowCopy(online)}</AppText>
               </View>
             ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => void confirmSpot()} style={styles.sheetButton}>
+{notice ? (
+              <View accessibilityRole="alert" style={[styles.error, styles.noticeBox]}>
+                <AppText style={styles.warnIcon}>⚠</AppText>
+                <AppText style={styles.errorText}>{notice.message}</AppText>
+                <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={notice.retry} style={[styles.cancel, styles.noticeRetry]}>
+                  <AppText kind="button">Try again</AppText>
+                </Pressable>
+              </View>
+            ) : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => askToConfirm(selected)} style={styles.sheetButton}>
               <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>✓</AppText>
               <AppText kind="button" color={theme.colors.onColor}>Position confirmed</AppText>
             </Pressable>
@@ -707,6 +735,15 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         <View style={styles.idle} onLayout={(event) => props.onCoverHeight?.(Math.round(event.nativeEvent.layout.height))}>
           <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
           {showHint ? <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText> : null}
+          {notice ? (
+            <View accessibilityRole="alert" style={[styles.error, styles.noticeBox]}>
+              <AppText style={styles.warnIcon}>⚠</AppText>
+              <AppText style={styles.errorText}>{notice.message}</AppText>
+              <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={notice.retry} style={[styles.cancel, styles.noticeRetry]}>
+                <AppText kind="button">Try again</AppText>
+              </Pressable>
+            </View>
+          ) : null}
           <AppText maxFontSizeMultiplier={1.5} numberOfLines={2}>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
         </View>
       )}
@@ -726,7 +763,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 if (event.nativeEvent.actionName === "move") beginMove(spot, spot, "drag", null, false);
                 if (event.nativeEvent.actionName === "confirm") {
                   setSelected(spot);
-                  void confirmSpot(spot);
+                  askToConfirm(spot);
                 }
               }}
               onLongPress={() => {
@@ -750,6 +787,29 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           </Pressable>
         </View>
       ) : null}
+      <Modal visible={askConfirm != null} transparent animationType="fade" onRequestClose={() => setAskConfirm(null)}>
+        <View style={styles.modal}>
+          <View style={styles.dialog} accessibilityViewIsModal>
+            <AppText kind="title2" accessibilityRole="header">{CONFIRM_SPOT_QUESTION}</AppText>
+            {askConfirm ? <AppText kind="title3">{`${askConfirm.name} · Spot ${askConfirm.number}`}</AppText> : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Yes"
+              onPress={() => {
+                const target = askConfirm;
+                setAskConfirm(null);
+                if (target) void confirmSpot(target);
+              }}
+              style={[styles.arrow, styles.confirmButton]}
+            >
+              <AppText kind="button" color={theme.colors.onColor}>Yes</AppText>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => setAskConfirm(null)} style={[styles.cancel, styles.confirmButton]}>
+              <AppText kind="button">Cancel</AppText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={askLarge} transparent animationType="fade" onRequestClose={() => setAskLarge(false)}>
         <View style={styles.modal}>
           <View style={styles.dialog}>
@@ -789,9 +849,16 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     </View>
   );
 
+  function askToConfirm(spot: SpotRef | null) {
+    if (!spot) return;
+    setNotice(null);
+    setAskConfirm(spot);
+  }
+
   async function confirmSpot(spot?: SpotRef) {
     const target = spot ?? selected;
     if (!target || !props.userId) return;
+    setNotice(null);
     const item: FieldQueueItem = {
       requestId: newRequestId(),
       userId: props.userId,
@@ -807,14 +874,27 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       status: "pending",
       updatedAt: Date.now(),
     };
+    const failedConfirm = (code: string) => {
+      setNotice({ message: adminErrorCopy(code), retry: () => void confirmSpot(target) });
+      AccessibilityInfo.announceForAccessibility(adminErrorCopy(code));
+    };
     if (!online) {
       persist(enqueueFieldEdit(queue, item));
       return;
     }
     const tokenNow = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
-    if (!tokenNow) return;
-    const result = await send(item, false, tokenNow);
-    if (!result.ok) return;
+    if (!tokenNow) {
+      failedConfirm("could_not_save");
+      return;
+    }
+    let result = await send(item, false, tokenNow);
+    if (!result.ok && result.code === "request_mismatch") {
+      result = await send(item, false, freshSaveToken(await props.refreshAccessToken(), tokenNow) ?? tokenNow);
+    }
+    if (!result.ok) {
+      failedConfirm(result.code);
+      return;
+    }
     setChecks((current) => ({ ...current, [target.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
     AccessibilityInfo.announceForAccessibility(`Spot ${target.number} confirmed`);
     props.onRefreshCatalog();
@@ -861,7 +941,27 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
 const holdTimers = new Map<string, ReturnType<typeof setInterval>>();
 
 const styles = StyleSheet.create({
-  wrap: { ...StyleSheet.absoluteFill, justifyContent: "space-between" },
+  /** Above the map's "needs internet" card (zIndex 6) so Done, the sheet and Undo stay usable offline. */
+  wrap: { ...StyleSheet.absoluteFill, justifyContent: "space-between", zIndex: 20, elevation: 20 },
+  movePin: {
+    position: "absolute",
+    left: "50%",
+    top: "50%",
+    width: 36,
+    height: 36,
+    marginLeft: -18,
+    marginTop: -18,
+    borderRadius: 18,
+    borderWidth: 4,
+    borderColor: "#A3402A",
+    backgroundColor: "rgba(255,255,255,0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  movePinDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#A3402A" },
+  confirmButton: { minHeight: 60, flex: 0, alignSelf: "stretch" },
+  noticeBox: { flexWrap: "wrap", marginHorizontal: 0 },
+  noticeRetry: { flex: 0, minHeight: 48, paddingHorizontal: theme.space.md },
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -918,7 +1018,7 @@ const styles = StyleSheet.create({
   },
   sheet: { gap: theme.space.sm },
   panelWrap: {
-    maxHeight: "72%",
+    flexShrink: 1,
     backgroundColor: theme.colors.sand,
     borderTopWidth: 2,
     borderColor: theme.colors.ink,

@@ -30,3 +30,8 @@ export function mapZoomButtonBox(fontScale: number, viewportWidth: number): {
   const fontSize = Math.min(size - 8, Math.max(22, Math.round(size * 0.62)));
   return { size, fontSize, columnWidth: size, columnHeight: size * 2 };
 }
+
+/** Field check keeps In and Out at 48dp each, 8dp from the right, at any text size (VC47-05). */
+export function fieldZoomBox(): { size: number; fontSize: number; columnWidth: number; columnHeight: number } {
+  return { size: MAP_ZOOM_MIN, fontSize: 30, columnWidth: MAP_ZOOM_MIN, columnHeight: MAP_ZOOM_MIN * 2 };
+}

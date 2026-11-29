@@ -39,7 +39,7 @@ import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCard
 import { plantCountPhrase } from "@/components/mapPageScript";
 import { fieldCheckBarHeight, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
-import { mapZoomButtonBox } from "@/components/mapZoom";
+import { fieldZoomBox, mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 import {
@@ -211,8 +211,8 @@ export default function MapScreen() {
   const windowSize = useWindowDimensions();
   const fontScale = readFontScale();
   const zoom = useMemo(
-    () => mapZoomButtonBox(fontScale, windowSize.width),
-    [fontScale, windowSize.width],
+    () => (fieldCheck ? fieldZoomBox() : mapZoomButtonBox(fontScale, windowSize.width)),
+    [fieldCheck, fontScale, windowSize.width],
   );
   const tools = toolRowLayout(fontScale, windowSize.width, zoom.columnWidth);
   const header = cardHeaderLayout(windowSize.width, fontScale);
@@ -369,6 +369,7 @@ export default function MapScreen() {
       zoomFont: zoom.fontSize,
       movePanel,
       fieldCover,
+      fieldCheck: fieldCheck ? 1 : 0,
       moveTop: fieldCheck ? fieldTop || fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : 0,
       controlRects: selectedId || seeAll ? [] : controlBoxes,
     };

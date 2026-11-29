@@ -327,7 +327,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       });
       let selectedId = null;
       let selectedSpot = null;
-      const spotMode = data.pins.some(function (pin) { return pin.numbered; });
+      let spotMode = data.pins.some(function (pin) { return pin.numbered; });
       let spotMerged = [];
       let mergedAtZoom = null;
       let labeledFar = data.pins.filter(function (pin) { return !(spotMode && pin.numbered); }).map(toFeature);
@@ -922,6 +922,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         window.__chrome = chrome;
         applyFontScale();
         placeAttribution(chrome);
+        neighborLabelsVisible(!selectedId);
         if (chromeKeepsCamera(previousChrome, chrome, didFit, !!selectedId, window.__chromeApplied)) {
           const zoomCtrl = document.querySelector(".maplibregl-ctrl-top-right");
           if (zoomCtrl) {
@@ -945,7 +946,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           var nextPanel = Number(chrome.movePanel) || 0;
           var previousTop = previousChrome && previousChrome.moveTop ? Number(previousChrome.moveTop) : 0;
           var nextTop = Number(chrome.moveTop) || 0;
-          if (previousPanel !== nextPanel || previousTop !== nextTop) cameraPadding();
+          var previousCover = previousChrome && previousChrome.fieldCover ? Number(previousChrome.fieldCover) : 0;
+          var nextCover = Number(chrome.fieldCover) || 0;
+          if (previousPanel !== nextPanel || previousTop !== nextTop || previousCover !== nextCover) cameraPadding();
           if (!selectedId && map.getSource && map.getSource("plants")) {
             cullReject = {};
             cullMiss = {};
@@ -1300,7 +1303,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
         if (map.getLayer("selected-label")) map.setLayoutProperty("selected-label", "text-size", size);
       }
+      function moveModeOn() {
+        return (Number((window.__chrome || {}).movePanel) || 0) > 0;
+      }
       function neighborLabelsVisible(show) {
+        // Move mode drops the on-map name: "Moving: …" already names the plant (VC47-05).
+        if (moveModeOn()) show = false;
         const value = show ? "visible" : "none";
         ["pin-label", "nearby-label"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
@@ -1395,6 +1403,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         "text-opacity": ["coalesce", ["get", "opacity"], 1]
       };
       let installed = false;
+      let spotMergeBound = false;
+      const boundLayers = {};
+      let lastUser = null;
       let cameraBeforePin = null;
       let restoredView = false;
       function paddingSnapshot() {
@@ -1927,7 +1938,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             },
             paint: { "text-color": "#FFFFFF", "text-opacity": ["coalesce", ["get", "opacity"], 1] }
           });
-          map.on("moveend", function () { mergeSpotPins(); });
+          if (!spotMergeBound) {
+            spotMergeBound = true;
+            map.on("moveend", function () { if (spotMode) mergeSpotPins(); });
+          }
         }
         addLabelChip();
         map.addLayer({
@@ -1948,7 +1962,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         ["clusters", "cluster-count", "close-cluster", "close-count", "pin-body", "pin-icon", "pin-number", "pin-label", "nearby-body", "nearby-icon", "nearby-label", "selected-body", "selected-icon", "selected-label", "spot-pin-body", "spot-pin-number"].forEach(function (layer) {
           if (!map.getLayer(layer)) return;
           if (spotMode && (layer === "clusters" || layer === "cluster-count")) return;
+          // setPins reinstalls the layers. Delegated handlers stay bound by id.
+          if (boundLayers[layer]) return;
+          boundLayers[layer] = true;
           map.on("click", layer, function (event) {
+            if (spotMode && (layer === "clusters" || layer === "cluster-count")) return;
             handleTap(event.point);
           });
           map.on("mouseenter", layer, function () {
@@ -2294,6 +2312,46 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
         source.setData({ type: "FeatureCollection", features: plantFeatures });
       };
+      // Pins change in the open page. The WebView is never reloaded for a moved
+      // or queued pin, or for a highlight change such as "Show all plants".
+      // A reload needs the network for the style and tiles (VC47-01, VC47-02).
+      window.setPins = function (next) {
+        if (!Array.isArray(next)) return;
+        data.pins = next;
+        spotMode = data.pins.some(function (pin) { return pin.numbered; });
+        spotMerged = [];
+        mergedAtZoom = null;
+        labeledFar = data.pins.filter(function (pin) { return !(spotMode && pin.numbered); }).map(toFeature);
+        labeledNearby = [];
+        cullReject = {};
+        window.__farAnchorKey = "";
+        window.__nearAnchorKey = "";
+        if (!installed) {
+          post({ type: "milestone", name: "pins-updated" });
+          return;
+        }
+        const owned = ["plants", "spot-pins", "nearby", "close", "selected", "user"];
+        const style = map.getStyle ? map.getStyle() : null;
+        ((style && style.layers) || []).slice().reverse().forEach(function (layer) {
+          if (layer && owned.indexOf(layer.source) >= 0 && map.getLayer(layer.id)) map.removeLayer(layer.id);
+        });
+        owned.forEach(function (id) {
+          if (map.getSource(id)) map.removeSource(id);
+        });
+        installed = false;
+        install();
+        if (lastUser && map.getSource("user")) {
+          map.getSource("user").setData({
+            type: "FeatureCollection",
+            features: [{ type: "Feature", geometry: { type: "Point", coordinates: lastUser }, properties: {} }]
+          });
+        }
+        if (selectedId) showSelected(selectedId);
+        if (spotMode) mergeSpotPins();
+        neighborLabelsVisible(!selectedId);
+        commitLabels();
+        post({ type: "milestone", name: "pins-updated" });
+      };
       window.setFieldCheck = function (on, calm) {
         fieldCheckOn = !!on;
         reduceMotionOn = !!calm;
@@ -2309,6 +2367,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       };
       window.setUserLocation = function (lat, lon) {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        lastUser = [lon, lat];
         const source = map.getSource("user");
         if (!source) return;
         source.setData({
