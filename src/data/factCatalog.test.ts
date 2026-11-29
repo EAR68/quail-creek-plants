@@ -36,9 +36,11 @@ describe("bundled facts and See this plant", () => {
       "creosote-bush",
       "date-palm",
       "desert-broom",
+      "desert-ironwood",
       "elephant-bush",
       "engelmann-prickly-pear",
       "fishhook-barrel",
+      "hopbush",
       "jojoba",
       "juniper",
       "lantana",
@@ -73,10 +75,10 @@ describe("bundled facts and See this plant", () => {
 
   it("resolves every real fact to that plant and keeps its id in the route", () => {
     const today = factOfTheDay(plants, new Date("2026-10-25T19:00:00.000Z"));
-    expect(today?.plantId).toBe("pink-muhly");
-    expect(today?.commonName).toBe("Pink Muhly");
+    expect(today?.plantId).toBe("bottlebrush");
+    expect(today?.commonName).toBe("Bottlebrush");
     expect(today?.text).toBe(
-      "Pink muhly can handle both drought and flooding.",
+      "Bottlebrush flowers are mostly long red stamens, which is what makes them look like a brush.",
     );
 
     for (const fact of facts) {
