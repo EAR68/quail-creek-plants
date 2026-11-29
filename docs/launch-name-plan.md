@@ -10,26 +10,29 @@ The short form `Wend` is a pending third-party mark. Do not use it as a label, a
 
 A later build changes the words inside the app. This document does not make that change.
 
+The app name is `Wendalong`, with no community in it. `expo.name`, the App Store name, the Play Store name, the About title, and the privacy-policy wording all use `Wendalong`. Do not write `Wendalong: Quail Creek` in any of those places. The in-app header `Wendalong · Quail Creek` is not the app name. It is the current-community indicator, and it stays.
+
 | Surface | Today | Launch build |
 | --- | --- | --- |
 | Home-screen label | `Wendalong` | `Wendalong` |
-| In-app header | Page titles such as Plants Near Me, Map, Browse, and Saved. There is no brand line yet. | `Wendalong · Quail Creek` |
+| In-app header | Page titles such as Plants Near Me, Map, Browse, and Saved. There is no brand line yet. | `Wendalong · Quail Creek`, the current-community indicator. Not the app name. |
 | About card title | `Quail Creek Wonder` in `src/app/about.tsx` | `Wendalong` |
 | About screen title | `About This App` | `About This App` |
 | Disclaimer | Not on the About screen today. | Keep a line that this is not an official Quail Creek app. Add it if it is still missing, and do not drop it when the title changes. |
 | Tagline | `Every walk, a little more wonder.` | Unchanged unless a later note says otherwise. |
-| `expo.name` | `Quail Creek Wonder` in `app.json` | `Wendalong`. Slug, bundle id, and package stay. |
+| `expo.name` | `Quail Creek Wonder` in `app.json` | `Wendalong`. No community in the name. Slug, bundle id, and package stay. |
+| Store name | Set in App Store Connect and Play Console, not in this repo. | `Wendalong`. Not `Wendalong: Quail Creek`. |
 
 ## expo.name
 
-The launch build sets `expo.name` in `app.json` from `Quail Creek Wonder` to `Wendalong`.
+The launch build sets `expo.name` in `app.json` from `Quail Creek Wonder` to `Wendalong`. That string is the app name alone. It does not include Quail Creek.
 
 Leave these identifiers as they are. The name change does not create a new app or a new EAS project:
 
 - `slug` stays `quail-creek-plants`.
 - `extra.eas.projectId` stays `f2dc480b-0b75-4f05-9f5b-11c7431af404`. EAS builds and updates stay on that project.
-- `ios.bundleIdentifier` stays `com.ear68.quailcreekwonder`. App Store Connect matches the binary to the existing app by that id. The public name on the store page is edited in App Store Connect, not by `expo.name`.
-- `android.package` stays `com.ear68.quailcreekwonder`. Play Console matches the binary to the existing app by that package. The public title on the store page is edited in Play Console, not by `expo.name`.
+- `ios.bundleIdentifier` stays `com.ear68.quailcreekwonder`. App Store Connect matches the binary to the existing app by that id. The public store name is `Wendalong`. It is typed in App Store Connect. `expo.name` does not set it, and it is not `Wendalong: Quail Creek`.
+- `android.package` stays `com.ear68.quailcreekwonder`. Play Console matches the binary to the existing app by that package. The public store name is `Wendalong`. It is typed in Play Console. `expo.name` does not set it, and it is not `Wendalong: Quail Creek`.
 - `version` stays `1.0.1`. Android `versionCode` stays 46. iOS `buildNumber` stays 21. This name change does not bump them.
 - `scheme` stays `quailcreekplants`. The feedback address stays `quailcreekwonder@gmail.com`.
 
@@ -46,13 +49,13 @@ Those sentences are `NSMotionUsageDescription`, `NSLocationWhenInUseUsageDescrip
 
 ## About title
 
-`src/app/about.tsx` shows the card title `Quail Creek Wonder`. The launch build changes that string to `Wendalong`. The screen heading stays `About This App`. Add the not-an-official-Quail-Creek-app sentence in that card if it is still missing, and keep the rest of the About copy, including `quailcreekwonder@gmail.com`.
+`src/app/about.tsx` shows the card title `Quail Creek Wonder`. The launch build changes that string to `Wendalong`, the app name alone. It is not `Wendalong: Quail Creek`. The screen heading stays `About This App`. Add the not-an-official-Quail-Creek-app sentence in that card if it is still missing, and keep the rest of the About copy, including `quailcreekwonder@gmail.com`.
 
 `src/__tests__/about.test.tsx` does not assert the card title today. The test named `uses the Quail Creek Wonder mailbox and no example address` checks the mailbox. Extend it, or add a test, so the visible card title is `Wendalong`, `Quail Creek Wonder` is gone from that title, and the not-an-official-Quail-Creek-app sentence is present. The mailbox assertion stays.
 
 ## In-app header
 
-No screen renders a brand line today. Page titles are Plants Near Me, Map, Browse, and Saved. The launch build adds `Wendalong · Quail Creek` once, in the shared header, rather than pasting it into each tab title. The tab labels Near Me, Map, Browse, and Saved stay. Add a header test for that line, including the middle dot.
+No screen renders a brand line today. Page titles are Plants Near Me, Map, Browse, and Saved. The launch build adds `Wendalong · Quail Creek` once, in the shared header, rather than pasting it into each tab title. That line names the current community. It is not the app name, and it does not replace `expo.name`, the store name, or the About title. The tab labels Near Me, Map, Browse, and Saved stay. Add a header test for that line, including the middle dot, and assert it is not used as `expo.name` or the About title.
 
 ## Privacy policy
 
@@ -67,7 +70,7 @@ Every `Quail Creek Wonder` mention there:
 | `index.md` first sentence | `Quail Creek Wonder ("the app") is a free plant guide for Quail Creek in Green Valley, Arizona.` |
 | `_config.yml` | `title: Quail Creek Wonder` |
 
-Each of those four becomes `Wendalong` in the same place. The contact line `quailcreekwonder@gmail.com` is an address, not the product name. Leave it.
+Each of those four uses `Wendalong` as the app name, so the titles become `Privacy Policy: Wendalong` and `_config.yml` becomes `title: Wendalong`. The first sentence names the app `Wendalong`. Do not write `Wendalong: Quail Creek` in the policy. The contact line `quailcreekwonder@gmail.com` is an address, not the product name. Leave it.
 
 The About card `Your privacy` in `src/app/about.tsx` is in-app copy. It does not say `Quail Creek Wonder`. Leave that card except for the title change above.
 
