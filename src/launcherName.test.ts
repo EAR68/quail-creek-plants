@@ -25,9 +25,9 @@ describe("launcher name", () => {
     expect(exp.version).toBe("1.0.1");
     expect(exp.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(exp.ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(exp.ios?.buildNumber).toBe("20");
+    expect(exp.ios?.buildNumber).toBe("21");
     expect(exp.android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(exp.android?.versionCode).toBe(45);
+    expect(exp.android?.versionCode).toBe(46);
     expect(exp.ios?.infoPlist?.CFBundleDisplayName).toBe("Wonder");
     expect(exp.ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toContain("Quail Creek Wonder");
 
