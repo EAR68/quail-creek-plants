@@ -9,6 +9,9 @@ describe("production migration rehearsal", () => {
     const mod = await import(pathToFileURL(scriptPath).href);
     const result = await mod.rehearse();
     expect(result.revisionAdded).toBe(true);
+    expect(result.replacedExistingView).toBe(true);
+    expect(result.keptLocationId).toBe(true);
+    expect(result.alteredEmptyReleases).toBe(true);
     expect(result.before).toEqual({ plants: 1, photos: 1, approvedLocations: 1 });
     expect(result.restored).toMatchObject({
       photos_id: "uuid",

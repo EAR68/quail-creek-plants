@@ -59,12 +59,24 @@ export const productionLikeSchema = `
     plant_id text not null references public.plants (id) on delete cascade,
     file text not null,
     caption text,
-    sort_order integer not null default 0
+    sort_order integer not null default 0,
+    location_id text null references public.plant_locations (id) on delete set null
+  );
+  create index photos_location_id_idx on public.photos (location_id);
+  create table public.catalog_releases (
+    id text primary key,
+    released_at timestamptz not null default now()
   );
   insert into public.plants (id, common_name) values ('ocotillo', 'Ocotillo');
   insert into public.plant_locations (id, plant_id, lat, lon, status)
   values ('spot-1', 'ocotillo', 31.890000, -110.940000, 'approved');
-  insert into public.photos (plant_id, file) values ('ocotillo', 'habit.jpg');
+  insert into public.photos (plant_id, file, location_id) values ('ocotillo', 'habit.jpg', 'spot-1');
+  create view public.photo_spots
+  with (security_invoker = false) as
+  select photos.id as photo_id, photos.plant_id, photos.location_id
+  from public.photos
+  join public.plant_locations on plant_locations.id = photos.location_id
+  where plant_locations.status = 'approved';
 `;
 
 function sqlFile(relative) {
@@ -82,6 +94,26 @@ async function shape(db) {
       (select column_name from information_schema.columns where table_schema = 'public' and table_name = 'catalog_settings' and column_name = 'catalog_revision') as revision
   `);
   return result.rows[0];
+}
+
+async function prodObjects(db) {
+  const result = await db.query(`
+    select
+      to_regclass('public.photo_spots')::text as photo_spots,
+      (select column_name from information_schema.columns
+        where table_schema = 'public' and table_name = 'photos' and column_name = 'location_id') as location_id,
+      to_regclass('public.catalog_releases')::text as releases,
+      (select count(*)::int from public.catalog_releases) as release_rows,
+      (select column_name from information_schema.columns
+        where table_schema = 'public' and table_name = 'catalog_releases' and column_name = 'community_id') as release_community,
+      (select indexname from pg_indexes where indexname = 'catalog_releases_community_id_idx') as release_index
+  `);
+  const view = await db.query(`
+    select pg_get_viewdef(oid) as definition
+    from pg_class
+    where relname = 'photo_spots' and relkind = 'v'
+  `);
+  return { ...result.rows[0], view_definition: view.rows[0]?.definition ?? null };
 }
 
 async function preM2Snapshot(db) {
@@ -105,11 +137,27 @@ export async function rehearse() {
     await db.exec(schema);
     const before = await preM2Snapshot(db);
     const beforeShape = await shape(db);
+    const beforeObjects = await prodObjects(db);
     if (beforeShape.revision != null) throw new Error("base schema must not have catalog_revision");
+    if (beforeObjects.photo_spots == null || beforeObjects.location_id == null || beforeObjects.releases == null) {
+      throw new Error("base schema must already have photo_spots, photos.location_id, and catalog_releases");
+    }
+    if (beforeObjects.release_rows !== 0) throw new Error("catalog_releases must start empty");
+    if (beforeObjects.view_definition?.includes("plant_locations.plant_id")) {
+      throw new Error("the starting photo_spots view must not already have the same-plant join");
+    }
     for (const file of MIGRATIONS) await db.exec(sqlFile(file));
     const migrated = await shape(db);
+    const applied = await prodObjects(db);
     if (migrated.revision !== "catalog_revision") throw new Error("migration 2 did not add catalog_revision");
     if (migrated.field_admin == null) throw new Error("field_admin missing after migration 2");
+    if (!applied.view_definition?.includes("plant_locations.plant_id")) {
+      throw new Error("migration 1 did not replace photo_spots with the same-plant join");
+    }
+    if (applied.location_id == null) throw new Error("photos.location_id disappeared during apply");
+    if (applied.release_community !== "community_id" || applied.release_index == null || applied.release_rows !== 0) {
+      throw new Error("catalog_releases was not altered in place");
+    }
     for (const file of UNDOS) await db.exec(sqlFile(file));
     const restored = await shape(db);
     const after = await preM2Snapshot(db);
@@ -122,7 +170,14 @@ export async function rehearse() {
     if (restored.field_admin != null || restored.photo_spots != null || restored.revision != null) {
       throw new Error("undo left field_admin, photo_spots, or catalog_revision behind");
     }
-    return { before, restored, revisionAdded: true };
+    return {
+      before,
+      restored,
+      revisionAdded: true,
+      replacedExistingView: true,
+      keptLocationId: true,
+      alteredEmptyReleases: true,
+    };
   } finally {
     await db.close();
   }

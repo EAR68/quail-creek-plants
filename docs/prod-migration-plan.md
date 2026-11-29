@@ -6,7 +6,7 @@ Staging already has migrations 1 through 5. QA passed migration 4 and migration 
 
 ## What production is missing
 
-Production has no `field_admin` schema, no `catalog_settings.catalog_revision`, and no migration-history rows for these five files. Its public tables match staging: `photos.id` is uuid, and `plants.id` and `plant_locations.id` are text. It has 44 plants, 210 photos, and 65 spots. `photo_spots` may already exist. Migration 1 uses `add column if not exists`, `create index if not exists`, and `create or replace view`, so running it replaces the view with the same-plant join instead of failing on an existing `location_id`.
+Production has no `field_admin` schema, no `catalog_settings.catalog_revision`, and no migration-history rows for these five files. Its public tables match staging: `photos.id` is uuid, and `plants.id` and `plant_locations.id` are text. It has 44 plants, 210 photos, and 65 spots. It already has `photos.location_id`, the `photo_spots` view, and an empty `catalog_releases` table. The live remote catalog depends on the photo-spot objects. Migration 1 uses `add column if not exists`, `create index if not exists`, and `create or replace view`, so running it replaces the view with the same-plant join instead of failing on the existing column.
 
 ## How the history rows get written
 
@@ -20,15 +20,17 @@ There is no single transaction around all five files. Apply them in this order a
 4. `supabase/migrations/20261129140000_community_groundwork.sql`
 5. `supabase/migrations/20261129180000_community_followups.sql`
 
-If file N fails, the files before it are already committed. Undo only the files that committed, newest first, then stop. Do not continue to a later file.
+If file N fails, the files before it are already committed. Stop. Do not continue to a later file.
+
+If migration 1 succeeded and a later file fails, keep migration 1 in place. The live remote catalog already depends on `photo_spots` and `photos.location_id`. Undo only the files after migration 1, newest first. Undo migration 1 only as part of a full restore from the backup below, never as the response to a later file failing.
 
 | Failure during | Undo, in this order |
 | --- | --- |
-| 1 | `supabase/rollback/20261102180000_photo_spots_down.sql` |
-| 2 | undo 2, then undo 1 |
-| 3 | undo 3, then 2, then 1 |
-| 4 | undo 4, then 3, then 2, then 1 |
-| 5 | undo 5, then 4, then 3, then 2, then 1 |
+| 1 | Do not run the migration-1 undo on the live catalog. Restore the database from the backup if this file itself has to be reversed. |
+| 2 | undo 2. Leave migration 1. |
+| 3 | undo 3, then undo 2. Leave migration 1. |
+| 4 | undo 4, then 3, then 2. Leave migration 1. |
+| 5 | undo 5, then 4, then 3, then 2. Leave migration 1. |
 
 Undo files:
 
@@ -38,7 +40,7 @@ Undo files:
 4. `supabase/rollback/20261112230000_admin_field_check_draft_down.sql`
 5. `supabase/rollback/20261102180000_photo_spots_down.sql`
 
-Each undo is safe to run again. Undo 1 drops `photo_spots` and `photos.location_id`. On production, if that view existed before this project, the backup below is what puts it back. Do not undo 1 without that backup.
+Each undo is safe to run again. Undo 1 drops `photo_spots` and `photos.location_id`. That removes objects the live catalog already uses, so it belongs only in a full restore from backup. Do not run it after a later file fails.
 
 ## Before and after capture
 
@@ -61,7 +63,9 @@ Rehearse the whole path on a local PGlite database seeded from the repo's produc
 node scripts/staging/prod-migration-rehearsal.mjs
 ```
 
-The script applies 1 through 5, checks that `catalog_revision` appeared, undoes 5 through 1, and checks the public rows and id types are back. `src/services/prodMigrationRehearsal.test.ts` runs that script. The fresh-database test in `src/services/adminFieldCheck.db.test.ts` applies 1 through 5 and undoes 5 through 1 on the same kind of base, including history rows stored under apply timestamps.
+The script applies 1 through 5, checks that `catalog_revision` appeared, undoes 5 through 1, and checks the public rows and id types are back. That full undo includes undo 1, which is the backup-restore check, not the partial-failure rule above. `src/services/prodMigrationRehearsal.test.ts` runs that script. The fresh-database test in `src/services/adminFieldCheck.db.test.ts` applies 1 through 5 and undoes 5 through 1 on a base that starts without these objects, including history rows stored under apply timestamps.
+
+The rehearsal fixture includes production's empty `catalog_releases` table, its existing `photo_spots` view, and `photos.location_id`. An earlier fixture omitted all three, so migration 1's replace-view path and the `catalog_releases` branches in migrations 4 and 5 were not exercised. This fixture runs those paths: migration 1 replaces the view and leaves `location_id` in place, and migrations 4 and 5 add `community_id` and its index on the empty releases table. The ending undo 1 still drops the view and the column, which is why a partial failure must not run that script.
 
 ## Backup
 
