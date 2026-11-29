@@ -112,7 +112,7 @@ describe("private yard card chip", () => {
     const offline = readFileSync("src/components/OfflineMapCard.tsx", "utf8");
     const bar = readFileSync("src/components/persistentScroll.ts", "utf8");
     expect(bar).toContain('scrollbarWidth: "thin"');
-    expect(bar).toContain('scrollbarColor: "#23402C #F6F0E4"');
+    expect(bar).toContain('scrollbarColor: "#2F5D3A #F6F0E4"');
     expect(map).toContain("persistentScrollbar={cardScrolls}");
     expect(map).toContain("flashScrollIndicators");
     expect(map).toContain("persistentScrollStyle");
