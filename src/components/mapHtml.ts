@@ -16,6 +16,7 @@ import {
   separationSource,
   pinGroupTapSource,
   STYLE_READY_GRACE_MS,
+  TILE_ERROR_RETRY_MS,
   TILE_STALL_MS,
 } from "@/components/mapPageScript";
 import { chromeKeepsCameraSource } from "@/components/mapCamera";
@@ -147,13 +148,29 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       post({ type: "tiles-incomplete" });
       if (tileErrors <= 2 && window.retryTiles) window.retryTiles();
     }
+    /** Tiles MapLibre gave up on. It never asks for them again by itself (VC51-04). */
+    function erroredTileCount() {
+      const map = window.__qcMap;
+      const caches = map && map.style && map.style.sourceCaches;
+      let count = 0;
+      if (!caches) return 0;
+      Object.keys(caches).forEach(function (id) {
+        const tiles = caches[id] && caches[id]._tiles;
+        if (!tiles) return;
+        Object.keys(tiles).forEach(function (key) {
+          if (tiles[key] && tiles[key].state === "errored") count += 1;
+        });
+      });
+      return count;
+    }
+    window.__qcErroredTiles = erroredTileCount;
     let firstTilesPosted = false;
     function noteTileGapReady() {
       // A new page tells the app once that its tiles are in, so a banner left
       // from the page before a reload clears (VC50-03).
       if (!firstTilesPosted && !tilesBroken && window.__mapLoadedPosted) {
         const fresh = window.__qcMap;
-        if (fresh && fresh.areTilesLoaded && fresh.areTilesLoaded() && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
+        if (fresh && fresh.areTilesLoaded && fresh.areTilesLoaded() && erroredTileCount() === 0 && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
           firstTilesPosted = true;
           post({ type: "tiles-ready" });
         }
@@ -162,10 +179,13 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const map = window.__qcMap;
       if (!map || (map.areTilesLoaded && !map.areTilesLoaded())) return;
+      // An errored tile counts as "loaded": the map is still blank there (VC51-04).
+      if (erroredTileCount() > 0) return;
       const seen = tileErrors;
       setTimeout(function () {
         if (!tilesBroken || tileErrors !== seen) return;
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        if (erroredTileCount() > 0) return;
         tilesBroken = false;
         post({ type: "tiles-ready" });
       }, 800);
@@ -274,6 +294,19 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         post({ type: "webgl-lost" });
       });
       function retryTiles() {
+        // reload() skips errored tiles, so drop those first; the next update
+        // asks for them again (VC51-04).
+        const caches = map.style && map.style.sourceCaches ? map.style.sourceCaches : {};
+        let dropped = 0;
+        Object.keys(caches).forEach(function (id) {
+          const cache = caches[id];
+          if (!cache || !cache._tiles || !cache._removeTile) return;
+          Object.keys(cache._tiles).forEach(function (key) {
+            if (cache._tiles[key] && cache._tiles[key].state === "errored") {
+              try { cache._removeTile(key); dropped += 1; } catch (err) { report(err && err.message ? err.message : err); }
+            }
+          });
+        });
         const style = map.getStyle && map.getStyle();
         const sources = style && style.sources ? style.sources : {};
         Object.keys(sources).forEach(function (id) {
@@ -282,7 +315,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             try { source.reload(); } catch (err) { report(err && err.message ? err.message : err); }
           }
         });
-        if (map.triggerRepaint) map.triggerRepaint();
+        if (dropped) post({ type: "log", level: "info", message: "tiles retry errored=" + dropped });
+        if (map._update) map._update(true);
+        else if (map.triggerRepaint) map.triggerRepaint();
       }
       window.retryTiles = retryTiles;
       function mapHeartbeat() {
@@ -2735,6 +2770,16 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         post({ type: "tiles-incomplete", reason: "stalled" });
         retryTiles();
       }, 1000);
+      // After a hang the held requests fail when the network comes back, and
+      // MapLibre leaves those tiles errored. Ask again until they load (VC51-04).
+      setInterval(function () {
+        if (!tilesBroken || !window.__mapLoadedPosted) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        if (erroredTileCount() > 0) retryTiles();
+      }, ${TILE_ERROR_RETRY_MS});
+      window.addEventListener("online", function () {
+        if (tilesBroken || erroredTileCount() > 0) retryTiles();
+      });
       setTimeout(function () {
         if (!map.loaded()) return;
         markLoaded("loaded-check");

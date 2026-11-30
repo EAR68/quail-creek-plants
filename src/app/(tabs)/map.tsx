@@ -1314,6 +1314,7 @@ export default function MapScreen() {
           mapGesture={mapGesture}
           mapZoom={mapZoom}
           tileBanner={mapAvailable && tilesIncomplete && !fieldOffline ? bannerHeight : 0}
+          tilesMissing={mapAvailable && tilesIncomplete}
           onMoveChange={setFieldMoving}
           onPanelHeight={setMovePanel}
           onCoverHeight={setFieldCover}

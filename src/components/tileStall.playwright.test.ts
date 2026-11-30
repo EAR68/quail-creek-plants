@@ -149,4 +149,59 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
       await page.close();
     }
   }, 120000);
+
+  it("VC51-04: tiles that errored during the hang are asked for again on recovery, and tiles-ready waits for them", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await openPage();
+    try {
+      let hang = true;
+      const held: { url: string; fail: () => Promise<void> }[] = [];
+      const asked: string[] = [];
+      await page.route(/\.pbf(\?|$)/, (route) => {
+        asked.push(route.request().url());
+        if (!hang) return route.continue();
+        held.push({ url: route.request().url(), fail: () => route.abort("connectionrefused").catch(() => undefined) });
+        return undefined;
+      });
+      await page.evaluate(() => (window as unknown as Win & { __qcMap: { jumpTo: (c: unknown) => void } }).__qcMap.jumpTo({ center: [-111.71, 32.52], zoom: 14.5 }));
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-incomplete"), undefined, { timeout: TILE_STALL_MS + 8000 });
+      // The DROP is lifted: the held requests fail (as on device), and the network is back.
+      hang = false;
+      await page.evaluate(() => {
+        const win = window as unknown as Win & { __erroredAtReady?: number[]; ReactNativeWebView: { postMessage: (text: string) => void } };
+        win.__posts = [];
+        win.__erroredAtReady = [];
+        const original = win.ReactNativeWebView.postMessage;
+        win.ReactNativeWebView.postMessage = (text: string) => {
+          const message = JSON.parse(text) as Posted;
+          if (message.type === "tiles-ready") {
+            const caches = (win.__qcMap as unknown as { style: { sourceCaches: Record<string, { _tiles: Record<string, { state: string }> }> } }).style.sourceCaches;
+            let errored = 0;
+            for (const id of Object.keys(caches)) for (const key of Object.keys(caches[id]._tiles)) if (caches[id]._tiles[key].state === "errored") errored += 1;
+            win.__erroredAtReady!.push(errored);
+          }
+          original(text);
+        };
+      });
+      const failedUrls = held.map((entry) => entry.url);
+      expect(failedUrls.length).toBeGreaterThan(0);
+      await Promise.all(held.map((entry) => entry.fail()));
+      const before = asked.length;
+      // No pan, no zoom: the page itself must re-request the errored tiles.
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 45000 });
+      const state = await page.evaluate(() => {
+        const win = window as unknown as Win & { __erroredAtReady?: number[] };
+        const caches = (win.__qcMap as unknown as { style: { sourceCaches: Record<string, { _tiles: Record<string, { state: string }> }> } }).style.sourceCaches;
+        let errored = 0;
+        for (const id of Object.keys(caches)) for (const key of Object.keys(caches[id]._tiles)) if (caches[id]._tiles[key].state === "errored") errored += 1;
+        return { errored, atReady: win.__erroredAtReady ?? [] };
+      });
+      const again = asked.slice(before);
+      expect(failedUrls.some((url) => again.includes(url)), JSON.stringify({ failedUrls, again }).slice(0, 2000)).toBe(true);
+      expect(state.atReady.every((count) => count === 0), JSON.stringify(state)).toBe(true);
+      expect(state.errored).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 120000);
 });

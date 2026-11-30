@@ -535,6 +535,12 @@ export const pinGroupTapPlan = compilePageFunction<
  */
 export const TILE_STALL_MS = 10_000;
 /**
+ * MapLibre's source.reload() skips tiles that errored, and areTilesLoaded()
+ * counts an errored tile as loaded. While tiles are errored after a hang, the
+ * page drops them and asks again this often, without waiting for a pan (VC51-04).
+ */
+export const TILE_ERROR_RETRY_MS = 4_000;
+/**
  * The style is in but the first tiles hang: draw the pins anyway after this
  * long, before the app's 8 s blank-map check reloads the page (VC49-05).
  */

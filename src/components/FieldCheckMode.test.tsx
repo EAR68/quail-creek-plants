@@ -456,6 +456,21 @@ describe("FieldCheckMode", () => {
     expect(Math.abs(width() - wide)).toBeGreaterThan(0);
   });
 
+  it("VC51-04: during a hang, the offline banner also says part of the map didn't load", async () => {
+    env.online = false;
+    const { tree } = await render({ tilesMissing: true } as Partial<Props>);
+    expect(texts(tree)).toContain("You're offline. Part of the map didn't load. Changes will save when you're back online.");
+    const { readFileSync } = await import("node:fs");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen).toContain("tilesMissing={mapAvailable && tilesIncomplete}");
+  });
+
+  it("VC51-04: offline with the map loaded keeps the plain offline banner", async () => {
+    env.online = false;
+    const { tree } = await render({ tilesMissing: false } as Partial<Props>);
+    expect(texts(tree)).toContain("You're offline. Changes will save when you're back online.");
+  });
+
   it("VC48-04: the tile banner gets its own space above the move strip", async () => {
     const { tree, ref } = await render({ tileBanner: 72 } as Partial<Props>);
     await act(async () => {

@@ -87,6 +87,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   mapZoom?: number | null;
   /** Height of the map's "Part of the map didn't load" banner, 0 when hidden. It gets its own space above the strip (VC48-04). */
   tileBanner?: number;
+  /** Tiles are missing (a hang). Offline, the one banner says so too (VC51-04). */
+  tilesMissing?: boolean;
   onCenter: (latitude: number, longitude: number) => void;
   onMoveChange?: (moving: boolean) => void;
   onPanelHeight?: (height: number) => void;
@@ -711,7 +713,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             <View style={styles.cloudPuffSmall} />
             <View style={styles.cloudSlash} />
           </View>
-          <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"You're offline. Changes will save when you're back online."}</AppText>
+          <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{props.tilesMissing
+            ? "You're offline. Part of the map didn't load. Changes will save when you're back online."
+            : "You're offline. Changes will save when you're back online."}</AppText>
         </View>
       ) : null}
       {online && (props.tileBanner ?? 0) > 0 ? (
