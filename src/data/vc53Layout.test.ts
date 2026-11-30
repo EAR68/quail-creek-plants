@@ -113,3 +113,17 @@ describe("VC53 item 1, emulator 2x recheck", () => {
     expect(screen).toContain("fieldStackBottom({ measured: stackBottom, measuredStacked: stackMeasuredStacked, stacked: tools.stacked })");
   });
 });
+
+describe("VC53 item 1, emulator 2x recheck 3", () => {
+  it("re-centres the open spot when the stack changes under it, after the new padding is sent", async () => {
+    const { readFileSync } = await import("node:fs");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    const handler = screen.slice(screen.indexOf("function onControlsLayout"), screen.indexOf("function tabBarOverlap"));
+    expect(handler).toContain("if (fieldCheck && fieldCardOpen && !fieldMoving && fieldCenter.current && next !== stackBottom)");
+    expect(handler).toContain("setCenterRequest((current) => ({ ...fieldCenter.current!, token: (current?.token ?? 0) + 1 }))");
+    expect(screen).toContain("fieldCenter.current = { latitude, longitude };");
+    // PlantMap sends the chrome before the centre request in the same commit.
+    const plantMap = readFileSync("src/components/PlantMap.tsx", "utf8");
+    expect(plantMap.indexOf("mapRef.current?.setChrome(chrome);")).toBeLessThan(plantMap.indexOf("mapRef.current?.centerSpot("));
+  });
+});

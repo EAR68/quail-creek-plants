@@ -123,6 +123,8 @@ export default function MapScreen() {
   const [queuedPins, setQueuedPins] = useState<Record<string, { latitude: number; longitude: number }>>({});
   const [fieldOffline, setFieldOffline] = useState(false);
   const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
+  /** The spot Field check last asked to centre, so it can be centred again when the stack moves (VC53 item 1). */
+  const fieldCenter = useRef<{ latitude: number; longitude: number } | null>(null);
   useEffect(() => {
     setFieldCheckTabsHidden(fieldCheck);
     return () => setFieldCheckTabsHidden(false);
@@ -553,6 +555,12 @@ export default function MapScreen() {
     const next = Math.round(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
     // While hidden the stack is empty; keep the last real bottom so the gap check is stable (VC53 item 1c).
     if (!hideFieldControls) {
+      // The stack changed under an open spot card (say, the row went side by
+      // side): centre the spot again once the new padding is sent. PlantMap
+      // sends the chrome before the centre request in the same commit.
+      if (fieldCheck && fieldCardOpen && !fieldMoving && fieldCenter.current && next !== stackBottom) {
+        setCenterRequest((current) => ({ ...fieldCenter.current!, token: (current?.token ?? 0) + 1 }));
+      }
       setStackBottom((current) => (current === next ? current : next));
       setStackMeasuredStacked(tools.stacked);
     }
@@ -1364,7 +1372,10 @@ export default function MapScreen() {
           }}
           onOfflineChange={setFieldOffline}
           refreshAccessToken={team.refreshAccessToken}
-          onCenter={(latitude, longitude) => setCenterRequest({ latitude, longitude, token: Date.now() })}
+          onCenter={(latitude, longitude) => {
+            fieldCenter.current = { latitude, longitude };
+            setCenterRequest({ latitude, longitude, token: Date.now() });
+          }}
           onClose={() => setFieldOn(false)}
           onRefreshCatalog={() => void catalog.refresh()}
         />
