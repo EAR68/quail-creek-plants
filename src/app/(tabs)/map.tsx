@@ -37,7 +37,7 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { fieldCardChrome, fieldCheckBarHeight, fieldStackBottom, fieldChipLabel, fieldChromeTop, fieldControlsTop, fieldPinOpacity } from "@/data/fieldCheck";
+import { fieldCardChrome, fieldStackBottom, fieldTileBannerTop, fieldChipLabel, fieldChromeTop, fieldControlsTop, fieldPinOpacity } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { fieldZoomBox, mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, fieldCardToolRow, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -113,6 +113,7 @@ export default function MapScreen() {
   /** A Field check spot card is open (VC53 item 1). */
   const [fieldCardOpen, setFieldCardOpen] = useState(false);
   const [fieldTop, setFieldTop] = useState(0);
+  const [fieldBarBottom, setFieldBarBottom] = useState(0);
   const [checkedToday, setCheckedToday] = useState<ReadonlySet<string>>(new Set());
   // Stable, and keeps the same Set when nothing changed, so the pins memo and
   // the page's plants source are not rebuilt in a loop (VC50-02).
@@ -141,6 +142,7 @@ export default function MapScreen() {
       setMovePanel(0);
       setFieldCover(0);
       setFieldTop(0);
+      setFieldBarBottom(0);
     }
   }, [fieldCheck]);
   const plants = useMemo(() => {
@@ -1045,7 +1047,7 @@ export default function MapScreen() {
             const next = Math.round(event.nativeEvent.layout.height);
             setBannerHeight((current) => (current === next ? current : next));
           }}
-          style={[styles.tileBanner, { top: fieldCheck ? safeTop + fieldCheckBarHeight(fontScale) + 8 : bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
+          style={[styles.tileBanner, { top: fieldCheck ? fieldTileBannerTop({ safeTop, fontScale, measuredBarBottom: fieldBarBottom }) : bannerFrame.top, left: bannerFrame.left, right: bannerFrame.right }]}
         >
           <AppText kind="body" color={theme.colors.ink}>
             {TILE_BANNER}
@@ -1364,6 +1366,7 @@ export default function MapScreen() {
           onPanelHeight={setMovePanel}
           onCoverHeight={setFieldCover}
           onTopHeight={setFieldTop}
+          onBarBottom={setFieldBarBottom}
           onCheckedToday={onCheckedToday}
           onQueued={(items) => {
             setQueuedPins((current) => {

@@ -107,13 +107,19 @@ export function PlantMap({
   // move, Show all plants) go into the open page through setPins. Reloading
   // the WebView needs the network for the style and tiles, so offline it
   // would cover field check with the map card (VC47-01, VC47-02).
+  // Entering or leaving Field check builds a new page, which needs the network
+  // for the style and tiles. Offline, keep the loaded page and switch Field check
+  // at runtime (setFieldCheck); build the right page once back online (VC54-03).
+  const [netOffline, setNetOffline] = useState(false);
+  const [pageField, setPageField] = useState(!!fieldCheck);
+  if (pageField !== !!fieldCheck && !netOffline) setPageField(!!fieldCheck);
   const page = useMemo(
     () => ({
-      html: buildMapHtml(pins.map((pin) => ({ ...pin, checked: false, waiting: false })), { label, fieldCheck }),
+      html: buildMapHtml(pins.map((pin) => ({ ...pin, checked: false, waiting: false })), { label, fieldCheck: pageField }),
       key: pinKey,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fieldCheck, label, hasPins],
+    [pageField, label, hasPins],
   );
   const html = page.html;
   const pushedKey = useRef(page.key);
@@ -174,7 +180,10 @@ export function PlantMap({
     }
     recovering.current = true;
   }, []);
-  const loseProcess = useCallback((reason: "process-gone" | "heartbeat-missed" | "webgl-lost" | "not-ready" = "process-gone") => {
+  // Rebuilds asked for by a page that stopped painting (VC54-08); capped so a
+  // WebView that never paints can't reload forever.
+  const paintRebuilds = useRef(0);
+  const loseProcess = useCallback((reason: "process-gone" | "heartbeat-missed" | "webgl-lost" | "not-ready" | "not-painting" = "process-gone") => {
     console.warn(`QC.Map reload ${reason}`);
     holdView();
     if (readyTimer.current) clearTimeout(readyTimer.current);
@@ -315,6 +324,7 @@ export function PlantMap({
       mapRef.current?.reload();
     };
     const onState = (state: NetworkSnapshot) => {
+      setNetOffline(state.isConnected === false || state.isInternetReachable === false);
       // Back online with a tile gap: ask for the missing tiles at once, hung
       // requests included. "Part of the map didn't load" stays until the page
       // says they loaded (tiles-ready), not before (VC48-04, VC52-02).
@@ -338,7 +348,9 @@ export function PlantMap({
     };
     void Network.getNetworkStateAsync()
       .then((state) => {
-        if (!cancelled) previous = state;
+        if (cancelled) return;
+        previous = state;
+        setNetOffline(state.isConnected === false || state.isInternetReachable === false);
       })
       .catch(() => undefined);
     const subscription = Network.addNetworkStateListener(onState);
@@ -557,6 +569,13 @@ export function PlantMap({
         return;
       }
       if (message.type === "webgl-lost") loseProcess("webgl-lost");
+      // The map loaded but the canvas shows nothing: rebuild the page, as opening
+      // and closing Field check did (VC54-08).
+      if (message.type === "paint-stalled" && paintRebuilds.current < 2) {
+        paintRebuilds.current += 1;
+        loseProcess("not-painting");
+        return;
+      }
       if (message.type === "tiles-incomplete") {
         if (bannerHideTimer.current) clearTimeout(bannerHideTimer.current);
         bannerHideTimer.current = null;

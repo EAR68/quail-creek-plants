@@ -113,6 +113,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   /** Bottom safe-area inset: the gesture bar sits over the card's bottom (VC53 item 1). */
   safeBottom?: number;
   onTopHeight?: (height: number) => void;
+  /** Bottom of the Field check bar (status bar inset included), for the tile banner (VC54-06). */
+  onBarBottom?: (bottom: number) => void;
   onCheckedToday?: (locationIds: readonly string[]) => void;
   onQueued?: (items: readonly { spotId: string; latitude: number; longitude: number }[]) => void;
   onOfflineChange?: (offline: boolean) => void;
@@ -750,7 +752,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         }}
       >
       <StatusBar barStyle="light-content" backgroundColor="#1E5A85" />
-      <View style={{ paddingTop: props.safeTop }}>
+      <View
+        style={{ paddingTop: props.safeTop }}
+        onLayout={(event) => {
+          const { y, height } = event.nativeEvent.layout;
+          props.onBarBottom?.(Math.round(y + height));
+        }}
+      >
         <View style={styles.bar}>
           <AppText kind="button" color={theme.colors.onColor} maxFontSizeMultiplier={1.5} style={styles.barTitle} accessibilityRole="header">
             FIELD CHECK MODE

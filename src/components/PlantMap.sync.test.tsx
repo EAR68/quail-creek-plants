@@ -212,6 +212,43 @@ describe("PlantMap live pin updates", () => {
     expect(tiles.at(-1)).toBe(false);
   });
 
+  it("VC54-08: a page that says it stopped painting is rebuilt (like opening and closing Field check), at most twice", async () => {
+    await mount([pin("ocotillo")]);
+    const before = canvas.mounts;
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "paint-stalled", reason: "no-frame" }));
+      });
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "map-loaded" }));
+        canvas.onMessage?.(JSON.stringify({ type: "ready" }));
+      });
+    }
+    expect(canvas.mounts - before).toBe(2);
+  });
+
+  it("VC54-03: Done in Field check while offline keeps the loaded page (no rebuild, no 'map needs internet'); back online the resident page is built", async () => {
+    const pins = [pin("ocotillo")];
+    const tree = await mount(pins, true);
+    const fieldHtml = canvas.htmls.at(-1)!;
+    expect(fieldHtml).toContain("fieldChipLayout()");
+    await act(async () => {
+      canvas.net.forEach((fn) => fn({ isConnected: false, isInternetReachable: false }));
+    });
+    canvas.calls = [];
+    await act(async () => {
+      tree.update(createElement(PlantMap, { pins, fieldCheck: false, fallbackMode: "parent" }));
+    });
+    // Same page, told at runtime that Field check is off.
+    expect(canvas.htmls.at(-1)).toBe(fieldHtml);
+    expect(canvas.calls.some((call) => call.name === "setFieldCheck" && call.args[0] === false)).toBe(true);
+    await act(async () => {
+      canvas.net.forEach((fn) => fn({ isConnected: true, isInternetReachable: true }));
+    });
+    expect(canvas.htmls.at(-1)).not.toBe(fieldHtml);
+    expect(canvas.htmls.at(-1)).toContain("labelLayout(false)");
+  });
+
   it("VC54-04: a quick tiles-ready keeps the banner up until it has been readable for 8 s, and a new failure cancels the clear", async () => {
     vi.useFakeTimers();
     try {

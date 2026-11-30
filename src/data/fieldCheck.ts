@@ -374,6 +374,18 @@ export function fieldChromeTop(input: { safeTop: number; fontScale: number; offl
 }
 
 /**
+ * Top of Field check's "Part of the map didn't load" banner: 8 dp under the bar
+ * as measured. The two-line estimate is 30 dp too tall at 2x when the title fits
+ * one line, and the banner then hung 14 dp over Center on me and Zoom in, whose
+ * top comes from the measured chrome (VC54-06).
+ */
+export function fieldTileBannerTop(input: { safeTop: number; fontScale: number; measuredBarBottom?: number }): number {
+  const measured = Math.round(Number(input.measuredBarBottom) || 0);
+  if (measured > 0) return measured + 8;
+  return Math.max(0, input.safeTop) + fieldCheckBarHeight(input.fontScale) + 8;
+}
+
+/**
  * Top of Center on me and the zoom column in Field check: under the measured
  * bar and banner when that is lower than the estimate. At 2x the offline
  * banner wraps to three lines and the one-line estimate put the buttons

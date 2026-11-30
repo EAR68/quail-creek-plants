@@ -181,4 +181,74 @@ describe("vc55 map recovery (QA vc54)", () => {
       await page.close();
     }
   }, 120000);
+  it("VC54-08: a map that stops drawing frames (no render after a repaint request) says so, so the app can rebuild the page", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/");
+    try {
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+      // Healthy: two checks, no complaint.
+      for (let i = 0; i < 2; i += 1) {
+        await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());
+        await page.waitForTimeout(1200);
+      }
+      expect(await page.evaluate(() => (window as unknown as Win).__posts.filter((entry) => entry.type === "paint-stalled").length)).toBe(0);
+      // The WebView stops giving the page animation frames: MapLibre never draws again.
+      await page.evaluate(() => {
+        (window as unknown as { requestAnimationFrame: (fn: FrameRequestCallback) => number }).requestAnimationFrame = () => 0;
+      });
+      await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-stalled"), undefined, { timeout: 5000 });
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+
+  it("VC54-08: a frame that draws nothing (transparent canvas on a loaded map) also says so", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/");
+    try {
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+      await page.evaluate(() => {
+        const map = (window as unknown as { __qcMap: { getStyle: () => { layers: { id: string }[] }; setLayoutProperty: (id: string, key: string, value: string) => void } }).__qcMap;
+        map.getStyle().layers.forEach((layer) => map.setLayoutProperty(layer.id, "visibility", "none"));
+      });
+      await page.waitForTimeout(500);
+      await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-stalled"), undefined, { timeout: 5000 });
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+  it("VC54-08: a healthy idle map is checked only a few times, not repainted every heartbeat", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/");
+    try {
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+      await page.evaluate(() => {
+        const win = window as unknown as { __renders: number; __qcMap: { on: (type: string, fn: () => void) => void } };
+        win.__renders = 0;
+        win.__qcMap.on("render", () => { win.__renders += 1; });
+      });
+      const beat = async (times: number) => {
+        for (let i = 0; i < times; i += 1) {
+          await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());
+          await page.waitForTimeout(1700);
+        }
+      };
+      // The start-up checks (three) use a frame each.
+      await beat(3);
+      const first = await page.evaluate(() => (window as unknown as { __renders: number }).__renders);
+      expect(first).toBeGreaterThan(0);
+      // After that, heartbeats on an idle map draw nothing.
+      await beat(4);
+      const later = await page.evaluate(() => (window as unknown as { __renders: number }).__renders);
+      expect(later - first).toBe(0);
+      expect(await page.evaluate(() => (window as unknown as Win).__posts.filter((entry) => entry.type === "paint-stalled").length)).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 120000);
 });

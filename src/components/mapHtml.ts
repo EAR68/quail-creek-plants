@@ -256,7 +256,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
     function webglAvailable() {
       try {
         const canvas = document.createElement("canvas");
-        return !!(canvas.getContext("webgl") || canvas.getContext("experimental-webgl"));
+        const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+        // Give the probe context back at once, so the map's context is the only
+        // one on the page during start-up (VC54-08 hardening).
+        const lose = gl && gl.getExtension && gl.getExtension("WEBGL_lose_context");
+        if (lose) lose.loseContext();
+        return !!gl;
       } catch (err) {
         return false;
       }
@@ -381,6 +386,57 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           alive = false;
         }
         post({ type: "heartbeat", alive: alive });
+        checkPaint();
+      }
+      /**
+       * VC54-08: on some cold starts the map loaded (features, tiles) but the canvas
+       * never showed anything until the page was rebuilt. Ask for a frame; if none is
+       * drawn, or the frame is fully transparent (the style's background layer is
+       * opaque), tell the app so it can rebuild the page.
+       */
+      let lastRenderAt = 0;
+      let paintChecking = false;
+      let paintStallPosted = false;
+      // Only around start-up and on coming back into view, so an idle map is not
+      // repainted every 5 s (QA's "no redraw loop" check).
+      let paintChecksLeft = 3;
+      map.on("render", function () { lastRenderAt = Date.now(); });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") paintChecksLeft = Math.max(paintChecksLeft, 1);
+      });
+      function framePixelAlpha() {
+        try {
+          const gl = map.painter && map.painter.context && map.painter.context.gl;
+          if (!gl) return -1;
+          const out = new Uint8Array(4);
+          gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+          return out[3];
+        } catch (err) {
+          return -1;
+        }
+      }
+      function checkPaint() {
+        if (paintChecking || paintStallPosted || paintChecksLeft <= 0 || !window.__mapLoadedPosted) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        const size = map.getContainer().getBoundingClientRect();
+        if (!(size.width > 0) || !(size.height > 0)) return;
+        paintChecking = true;
+        const asked = Date.now();
+        let alpha = -1;
+        map.once("render", function () { alpha = framePixelAlpha(); });
+        if (map.triggerRepaint) map.triggerRepaint();
+        setTimeout(function () {
+          paintChecking = false;
+          if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+          const noFrame = lastRenderAt < asked;
+          const blank = !noFrame && alpha === 0 && map.loaded && map.loaded();
+          if (!noFrame && !blank) {
+            paintChecksLeft -= 1;
+            return;
+          }
+          paintStallPosted = true;
+          post({ type: "paint-stalled", reason: noFrame ? "no-frame" : "blank-frame" });
+        }, 1500);
       }
       window.mapHeartbeat = mapHeartbeat;
       setInterval(mapHeartbeat, 5000);
