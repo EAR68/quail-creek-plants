@@ -22,7 +22,7 @@ describe("about version", () => {
       packages: { "": { version: string } };
     };
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android.versionCode).toBe(55);
+    expect(app.expo.android.versionCode).toBe(56);
     expect(pkg.version).toBe(app.expo.version);
     expect(lock.version).toBe(app.expo.version);
     expect(lock.packages[""].version).toBe(app.expo.version);
