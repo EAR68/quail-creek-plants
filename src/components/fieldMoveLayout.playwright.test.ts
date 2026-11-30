@@ -175,7 +175,8 @@ describe("map page updates without a reload (VC47-01, VC47-02) and centered move
         return { label: win.__qcMap.getLayoutProperty("pin-label", "visibility"), padding: win.__qcMap.getPadding() };
       });
       expect(back.label).not.toBe("none");
-      expect(back.padding).toMatchObject({ left: 0, right: 0, top: 260, bottom: 240 });
+      // VC51-02: the top padding clears the whole pin (radius 24 + gap 8) below the stack.
+      expect(back.padding).toMatchObject({ left: 0, right: 0, top: 260 + 24 + 8, bottom: 240 });
     } finally {
       await page.close();
     }
