@@ -21,7 +21,7 @@ run() {
   printf '%-22s %-48s %4ss exit=%s\n' "$name" "${line:-no result}" "$((SECONDS - started))" "$code"
   [ "$code" = 0 ] || status=1
 }
-run centerGap        300  src/components/centerGap.playwright.test.ts
+run centerGap        600  src/components/centerGap.playwright.test.ts
 run fieldMoveLayout  300  src/components/fieldMoveLayout.playwright.test.ts
 run pinGroupTap      400  src/components/pinGroupTap.playwright.test.ts
 run tileStall        600  src/components/tileStall.playwright.test.ts

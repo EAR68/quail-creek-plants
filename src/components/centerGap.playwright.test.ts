@@ -29,7 +29,7 @@ const pins: MapPinInput[] = [
   { id: "ocotillo", name: "Ocotillo", number: 1, latitude: 31.89368, longitude: -110.94342, color: "#2F5D3A", glyph: "🌵" },
 ];
 
-describe("Center on me at 2x: a measured 16dp from the zoom column (VC50 item 8)", () => {
+describe("Center on me: a measured 16dp from the zoom column at 1x-2x (VC50 item 8, VC55-02)", () => {
   let server: ReturnType<typeof createServer>;
   let origin = "";
   let browser: Browser | null = null;
@@ -52,27 +52,36 @@ describe("Center on me at 2x: a measured 16dp from the zoom column (VC50 item 8)
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }, 30_000);
 
+  for (const scale of [1, 1.3, 1.5, 2]) {
   for (const width of [411, 390, 360]) {
-    it(`at ${width}dp wide the drawn zoom column is 16dp right of Center on me`, async (ctx) => {
+    it(`at ${scale}x and ${width}dp wide the drawn zoom column is clear of the top stack and Show list / Filters (VC55-02)`, async (ctx) => {
       if (!browser) return ctx.skip();
       const page = await browser.newPage({ viewport: { width, height: 800 } });
       try {
         await page.goto(origin + "/", { waitUntil: "load" });
         await page.waitForFunction(() => Boolean(document.querySelector(".maplibregl-ctrl-group")), undefined, { timeout: 30000 });
-        const zoom = mapZoomButtonBox(2, width);
+        const zoom = mapZoomButtonBox(scale, width);
         await page.evaluate((chrome) => (window as unknown as { setChrome: (c: unknown) => void }).setChrome(chrome), {
-          titleTop: 12, zoomTop: 12, rightInset: 8, zoomButton: zoom.size, fontScale: 2, toolsTop: 300, sheetHeight: 0,
+          titleTop: 12, zoomTop: 12, rightInset: 8, zoomButton: zoom.size, fontScale: scale, toolsTop: 300, sheetHeight: 0,
         });
         await page.waitForTimeout(200);
         // The group's 2px outline is part of what QA sees.
         const zoomLeft = await page.evaluate(() => document.querySelector(".maplibregl-ctrl-group")!.getBoundingClientRect().left - 2);
-        const centerRight = 16 + toolRowLayout(2, width, zoom.columnWidth).centerWidth;
+        const tools = toolRowLayout(scale, width, zoom.columnWidth);
+        const centerRight = 16 + tools.centerWidth;
+        const toolsRight = 16 + tools.panelWidth;
         const gap = zoomLeft - centerRight;
-        expect(gap).toBeGreaterThanOrEqual(15.5);
-        expect(gap).toBeLessThanOrEqual(18);
+        // Never closer than 8dp; where the stack fills its column (1.3x stacked, 1.5x, 2x) it is QA's 16dp.
+        expect(gap).toBeGreaterThanOrEqual(8);
+        expect(zoomLeft - toolsRight).toBeGreaterThanOrEqual(8);
+        if (scale >= 1.5 || tools.stacked) {
+          expect(gap).toBeGreaterThanOrEqual(15.5);
+          expect(gap).toBeLessThanOrEqual(18);
+        }
       } finally {
         await page.close();
       }
     }, 60000);
+  }
   }
 });

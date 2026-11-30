@@ -87,3 +87,21 @@ describe("outlined buttons", () => {
     expect(row).toContain('textDecorationLine: "underline"');
   });
 });
+
+describe("VC55-02: a reserved right column for the resident zoom card", () => {
+  // The zoom card is drawn at rightInset 8 + MapLibre's 10px margin, with a 2px outline:
+  // its outer edge is 16dp from the right. The reserved column is the card plus that margin.
+  for (const width of [411, 390, 360]) {
+    for (const scale of [1, 1.3, 1.5, 2]) {
+      it(`at ${scale}x on ${width}dp, Field check / Center on me and Show list / Filters end at least 8dp left of the zoom card`, async () => {
+        const { mapZoomButtonBox } = await import("@/components/mapZoom");
+        const zoom = mapZoomButtonBox(scale, width);
+        const row = toolRowLayout(scale, width, zoom.columnWidth);
+        const cardLeft = width - 16 - (zoom.columnWidth + 4);
+        expect(cardLeft - (16 + row.centerWidth)).toBeGreaterThanOrEqual(8);
+        expect(cardLeft - (16 + row.panelWidth)).toBeGreaterThanOrEqual(8);
+        expect(row.fits).toBe(true);
+      });
+    }
+  }
+});

@@ -50,7 +50,12 @@ export function toolButtonWidth(label: string, fontScale: number): number {
  */
 export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth = 48) {
   const reserve = Math.max(MIN_TAP, Math.round(Number(zoomWidth) || MIN_TAP));
-  const maxWidth = Math.max(MIN_TAP, Math.round(viewportWidth) - COLUMN_LEFT - reserve - 16);
+  // VC55-02: the zoom card owns a right column (its drawn width plus its 16dp right margin).
+  // Both the top stack (Field check, Center on me) and Show list / Filters stop CENTER_GAP left of it,
+  // at every text scale. Before, Show list / Filters only reserved the bare button width, so at 1.3x
+  // the side-by-side row (and Center on me, which follows it) reached to 2dp from the card.
+  const centerRoom = Math.round(viewportWidth) - COLUMN_LEFT - ZOOM_RIGHT - ZOOM_CTRL_MARGIN - reserve - ZOOM_OUTLINE - CENTER_GAP;
+  const maxWidth = Math.max(MIN_TAP, centerRoom);
   const widths = MAP_TOOL_LABELS.map((label) => toolButtonWidth(label, fontScale));
   const longest = Math.max(...widths);
   const sideBySide = Math.max(
@@ -64,9 +69,9 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth 
   const fits = MAP_TOOL_LABELS.every((label) => toolLabelWidth(label, fontScale) <= panelWidth - PAD_X * 2);
   // At large text, Center on me gets the whole top row left of the zoom column so it stays on one line.
   // The zoom column sits ZOOM_RIGHT from the edge; keep a 16dp gap to it.
-  const centerRoom = Math.round(viewportWidth) - COLUMN_LEFT - ZOOM_RIGHT - ZOOM_CTRL_MARGIN - reserve - ZOOM_OUTLINE - CENTER_GAP;
-  // At large text it takes exactly the room left of the zoom column: never wider, so the 16dp gap holds (VC50 item 8).
-  const centerWidth = Number(fontScale) >= 1.5 ? centerRoom : panelWidth;
+  // At large text, or once Show list / Filters stack, it takes exactly the room left of the zoom column:
+  // never wider, so the 16dp gap holds (VC50 item 8, VC55-02).
+  const centerWidth = Number(fontScale) >= 1.5 || stacked ? centerRoom : Math.min(panelWidth, centerRoom);
   return {
     panelWidth,
     centerWidth,

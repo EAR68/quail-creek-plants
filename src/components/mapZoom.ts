@@ -6,6 +6,9 @@ export const MAP_ZOOM_MIN = 48;
 
 const COLUMN_LEFT = 16;
 const ZOOM_RIGHT_INSET = 8;
+/** MapLibre's 10px control margin plus the group's 2px outline on both sides. */
+const ZOOM_CARD_EXTRA = 10 + 2 + 2;
+const CENTER_GAP = 16;
 
 export function mapZoomScale(fontScale: number): number {
   const scale = Number(fontScale);
@@ -25,7 +28,9 @@ export function mapZoomButtonBox(fontScale: number, viewportWidth: number): {
 } {
   const preferred = Math.round(MAP_ZOOM_MIN * mapZoomScale(fontScale));
   const longest = Math.max(...MAP_TOOL_LABELS.map((label) => toolButtonWidth(label, fontScale)));
-  const room = Math.floor(viewportWidth - ZOOM_RIGHT_INSET - COLUMN_LEFT - longest);
+  // The card's drawn column: rightInset + MapLibre's 10px margin + a 2px outline each side, and the
+  // 16dp gap to the tools (VC55-02). The widest tool label must still fit left of it.
+  const room = Math.floor(viewportWidth - ZOOM_RIGHT_INSET - ZOOM_CARD_EXTRA - CENTER_GAP - COLUMN_LEFT - longest);
   const size = Math.max(MAP_ZOOM_MIN, Math.min(preferred, Math.max(room, MAP_ZOOM_MIN)));
   const fontSize = Math.min(size - 8, Math.max(22, Math.round(size * 0.62)));
   return { size, fontSize, columnWidth: size, columnHeight: size * 2 };
