@@ -16,7 +16,7 @@ const env = vi.hoisted(() => {
     online: true,
     netListeners: [] as ((state: { isConnected: boolean; isInternetReachable: boolean }) => void)[],
     appListeners: [] as ((state: string) => void)[],
-    rpc: vi.fn(async (_input: { name: string; body: Record<string, unknown> }) => ({ ok: true as const, data: null })),
+    rpc: vi.fn(async (_input: { name: string; body: Record<string, unknown> }) => ({ ok: true as const, data: null as unknown })),
   };
 });
 
@@ -160,6 +160,8 @@ async function openSheet(tree: ReactTestRenderer, ref: { current: FieldCheckHand
   expect(byLabel(tree, "Position confirmed")).toHaveLength(1);
 }
 
+/** Writes only: the check read (admin_spot_checks, VC50-06) is not an edit. */
+const writeCalls = () => env.rpc.mock.calls.filter(([input]) => input.name !== "admin_spot_checks");
 const confirmCalls = () => env.rpc.mock.calls.filter(([input]) => input.name === "admin_confirm_spot");
 
 describe("FieldCheckMode", () => {
@@ -373,7 +375,7 @@ describe("FieldCheckMode", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(env.rpc.mock.calls.map(([input]) => input.body.request_id)).toEqual(["r1"]);
+    expect(writeCalls().map(([input]) => input.body.request_id)).toEqual(["r1"]);
     // The catalog has not caught up yet: props.plants still has the old spot.
     await act(async () => {
       ref.current?.selectSpot("ocotillo", 1);
@@ -434,7 +436,7 @@ describe("FieldCheckMode", () => {
     });
     await press(byLabel(tree, "Close spot list")[0]);
     expect(tree.root.findAll((node) => node.props.testID === "group-list")).toHaveLength(0);
-    expect(env.rpc).not.toHaveBeenCalled();
+    expect(writeCalls()).toHaveLength(0);
   });
 
   it("VC48-03: the move-mode scale bar follows the map zoom", async () => {
@@ -488,7 +490,7 @@ describe("FieldCheckMode", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    const sent = env.rpc.mock.calls.map(([input]) => input.body.request_id);
+    const sent = writeCalls().map(([input]) => input.body.request_id);
     expect(sent).toEqual(["r1", "r2"]);
     const left = JSON.parse(env.store.get(FIELD_QUEUE_KEY) ?? "[]") as FieldQueueItem[];
     expect(left.map((entry) => entry.requestId)).toEqual(["r3"]);
@@ -501,13 +503,13 @@ describe("FieldCheckMode", () => {
     }]));
     let token: string | null = null;
     await render({ accessToken: null, refreshAccessToken: () => Promise.resolve(token) });
-    expect(env.rpc).not.toHaveBeenCalled();
+    expect(writeCalls()).toHaveLength(0);
     token = "fresh";
     await act(async () => {
       env.appListeners.forEach((fn) => fn("active"));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(env.rpc.mock.calls.map(([input]) => input.body.request_id)).toEqual(["r9"]);
+    expect(writeCalls().map(([input]) => input.body.request_id)).toEqual(["r9"]);
   });
 
   it("VC47-01: field-check chrome stacks above the map failure card", async () => {
@@ -606,5 +608,45 @@ describe("FieldCheckMode", () => {
       scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 220, x: 0 }, layoutMeasurement: { height: 200, width: 400 }, contentSize: { height: 420, width: 400 } } });
     });
     expect(texts(tree)).not.toContain("More controls below");
+  });
+
+  it("VC50-04: a spot picked from the 'N spots here' list is re-centered", async () => {
+    const onCenter = vi.fn();
+    const { tree, ref } = await render({ onCenter });
+    await act(async () => {
+      ref.current?.showGroup([{ plantId: "ocotillo", number: 1 }, { plantId: "ocotillo", number: 2 }]);
+    });
+    onCenter.mockClear();
+    await press(byLabel(tree, "Ocotillo · Spot 2")[0]);
+    expect(onCenter).toHaveBeenCalledWith(31.8939, -110.9431);
+  });
+
+  it("VC50-06: the sheet shows the server's last check, not 'Not checked yet', and today's confirms count", async () => {
+    const today = new Date().toISOString();
+    env.rpc.mockImplementation(async (input: { name: string; body: Record<string, unknown> }) => {
+      if (input.name === "admin_spot_checks") {
+        return {
+          ok: true as const,
+          data: [
+            { location_id: "ocotillo-1", confirmed_at: today, last_checked_at: today, last_checked_by: "Eric" },
+            { location_id: "ocotillo-2", confirmed_at: "2026-11-12T18:00:00Z", last_checked_at: "2026-11-12T18:00:00Z", last_checked_by: "Dana" },
+          ],
+        };
+      }
+      return { ok: true as const, data: null };
+    });
+    const onCheckedToday = vi.fn();
+    const { tree, ref } = await render({ onCheckedToday });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const asked = env.rpc.mock.calls.find(([input]) => input.name === "admin_spot_checks");
+    expect(asked?.[0].body).toEqual({ location_ids: ["ocotillo-1", "ocotillo-2"] });
+    expect(onCheckedToday).toHaveBeenLastCalledWith(["ocotillo-1"]);
+    await act(async () => {
+      ref.current?.selectSpot("ocotillo", 2);
+    });
+    expect(texts(tree)).toContain("Last checked Nov 12 by Dana");
+    expect(texts(tree)).not.toContain("Not checked yet");
   });
 });

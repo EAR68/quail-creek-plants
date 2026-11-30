@@ -8,8 +8,9 @@ import { toolRowLayout } from "@/components/toolRow";
 describe("Center on me at large text (UI Designer vc48 #4)", () => {
   it("at 2x spans the top row and stays 16dp clear of the zoom column (VC49 cosmetic)", () => {
     const tools = toolRowLayout(2, 390, 56);
-    // The zoom column sits 8dp from the right edge (chrome.rightInset).
-    const zoomLeft = 390 - 8 - 56;
+    // The zoom column sits 8dp from the right edge (chrome.rightInset), plus
+    // MapLibre's 10px control margin and the group's 2px outline (VC50 item 8).
+    const zoomLeft = 390 - 8 - 10 - 56 - 2;
     expect(zoomLeft - (16 + tools.centerWidth)).toBe(16);
     expect(tools.centerWidth).toBeGreaterThan(tools.panelWidth);
     expect(centerButtonLines(2, tools.centerWidth)).toBe(1);

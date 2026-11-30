@@ -217,4 +217,27 @@ describe("Field check: tapping a group of pins (VC49-01)", () => {
       await page.context().close();
     }
   }, 90000);
+
+  it("VC50-04: centerSpot keeps the zoom and puts the spot in the visible map, clear of the panel and the credits", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/apart", 19);
+    try {
+      const chrome = { titleTop: 120, zoomTop: 140, rightInset: 8, sheetHeight: 0, fontScale: 1, fieldCheck: 1, fieldCover: 380, toolsTop: 180 };
+      await page.evaluate((next) => (window as unknown as Win & { setChrome: (c: unknown) => void }).setChrome(next), chrome);
+      const target = { lon: east(7), lat: LAT - 0.0004 };
+      await page.evaluate(([lon, lat]) => (window as unknown as Win & { centerSpot: (a: number, b: number, c: boolean) => void }).centerSpot(lon, lat, true), [target.lon, target.lat] as const);
+      await page.waitForTimeout(400);
+      const seen = await page.evaluate(([lon, lat]) => {
+        const map = (window as unknown as Win).__qcMap;
+        const p = map.project([lon, lat]);
+        return { y: p.y, zoom: map.getZoom(), height: map.getContainer().getBoundingClientRect().height };
+      }, [target.lon, target.lat] as const);
+      expect(Math.abs(seen.zoom - 19)).toBeLessThan(0.05);
+      // Above the panel (380) and the credit bar, below the buttons (180).
+      expect(seen.y).toBeLessThan(seen.height - 380 - 40);
+      expect(seen.y).toBeGreaterThan(180);
+    } finally {
+      await page.context().close();
+    }
+  }, 90000);
 });

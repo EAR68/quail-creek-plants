@@ -64,6 +64,7 @@ vi.mock("@/components/MapCanvas", async () => {
         focusOneSpot: record("focusOneSpot"),
         clearSpotZoom: record("clearSpotZoom"),
         restoreView: record("restoreView"),
+        centerSpot: record("centerSpot"),
         retryTiles: record("retryTiles"),
         ping: record("ping"),
         reload: record("reload"),
@@ -311,5 +312,15 @@ describe("PlantMap live pin updates", () => {
       canvas.onMessage?.(JSON.stringify({ type: "ready" }));
     });
     expect(onTiles).toHaveBeenLastCalledWith(false);
+  });
+
+  it("VC50-04/05: in Field check a spot is centered in the visible map at the current zoom, not with a stale zoom", async () => {
+    const tree = await mount([pin("ocotillo")], true);
+    canvas.calls = [];
+    await act(async () => {
+      tree.update(createElement(PlantMap, { pins: [pin("ocotillo")], fieldCheck: true, fallbackMode: "parent", centerRequest: { latitude: 31.8937, longitude: -110.9434, token: 1 } }));
+    });
+    expect(canvas.calls.filter((call) => call.name === "restoreView")).toHaveLength(0);
+    expect(canvas.calls.find((call) => call.name === "centerSpot")?.args).toEqual([-110.9434, 31.8937, false]);
   });
 });

@@ -478,8 +478,10 @@ export function PlantMap({
   useEffect(() => {
     if (!ready || !centerRequest) return;
     if (centerPadded) mapRef.current?.focusOneSpot(centerRequest.longitude, centerRequest.latitude, reduceMotion);
+    // Field check keeps the live zoom on the page side; viewZoom here can be stale (VC50-05).
+    else if (fieldCheck) mapRef.current?.centerSpot(centerRequest.longitude, centerRequest.latitude, reduceMotion);
     else mapRef.current?.restoreView(centerRequest.longitude, centerRequest.latitude, viewZoom.current ?? 18);
-  }, [centerPadded, centerRequest, ready, reduceMotion]);
+  }, [centerPadded, centerRequest, fieldCheck, ready, reduceMotion]);
 
   function onMessage(raw: string) {
     try {

@@ -2484,6 +2484,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         easeCamera({ center: [lon, lat], zoom: 18, duration: duration }, "spot-one");
       }
       window.focusOneSpot = focusOneSpot;
+      // Field check: put a spot in the middle of the visible map (below the
+      // buttons, above the panel and the credits) at the zoom the admin is
+      // using, so overlapping pins stay apart (VC50-04, VC50-05).
+      window.centerSpot = function (lon, lat, reduceMotion) {
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+        mergedAtZoom = null;
+        easeCamera({ center: [lon, lat], zoom: map.getZoom(), duration: reduceMotion ? 0 : 350 }, "spot-center");
+      };
       window.focusSpots = function (plantId, topPad, bottomPad) {
         selectedSpot = null;
         if (!plantId) {

@@ -20,6 +20,9 @@ export const MAP_TOOL_FACE = {
 const COLUMN_LEFT = 16;
 /** The map's zoom column is this far from the right edge (chrome.rightInset). */
 const ZOOM_RIGHT = 8;
+/** MapLibre puts a 10px margin on each control in the top-right corner, and a 2px outline round the group (VC50 item 8). */
+const ZOOM_CTRL_MARGIN = 10;
+const ZOOM_OUTLINE = 2;
 /** Clear space between Center on me and the zoom column. */
 const CENTER_GAP = 16;
 /** Measured at 20px semibold, the button type size, then scaled with the phone text. */
@@ -61,8 +64,9 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth 
   const fits = MAP_TOOL_LABELS.every((label) => toolLabelWidth(label, fontScale) <= panelWidth - PAD_X * 2);
   // At large text, Center on me gets the whole top row left of the zoom column so it stays on one line.
   // The zoom column sits ZOOM_RIGHT from the edge; keep a 16dp gap to it.
-  const centerRoom = Math.round(viewportWidth) - COLUMN_LEFT - ZOOM_RIGHT - reserve - CENTER_GAP;
-  const centerWidth = Number(fontScale) >= 1.5 ? Math.max(panelWidth, centerRoom) : panelWidth;
+  const centerRoom = Math.round(viewportWidth) - COLUMN_LEFT - ZOOM_RIGHT - ZOOM_CTRL_MARGIN - reserve - ZOOM_OUTLINE - CENTER_GAP;
+  // At large text it takes exactly the room left of the zoom column: never wider, so the 16dp gap holds (VC50 item 8).
+  const centerWidth = Number(fontScale) >= 1.5 ? centerRoom : panelWidth;
   return {
     panelWidth,
     centerWidth,

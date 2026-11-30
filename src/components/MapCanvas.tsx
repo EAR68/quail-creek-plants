@@ -14,6 +14,7 @@ export type MapCanvasHandle = {
   focusOneSpot: (longitude: number, latitude: number, reduceMotion: boolean) => void;
   clearSpotZoom: () => void;
   restoreView: (longitude: number, latitude: number, zoom: number) => void;
+  centerSpot: (longitude: number, latitude: number, reduceMotion: boolean) => void;
   retryTiles: () => void;
   ping: () => void;
   reload: () => void;
@@ -71,6 +72,11 @@ export const MapCanvas = forwardRef<
     restoreView(longitude: number, latitude: number, zoom: number) {
       webRef.current?.injectJavaScript(
         `window.restoreView && window.restoreView(${Number(longitude)}, ${Number(latitude)}, ${Number(zoom)}); true;`,
+      );
+    },
+    centerSpot(longitude: number, latitude: number, reduceMotion: boolean) {
+      webRef.current?.injectJavaScript(
+        `window.centerSpot && window.centerSpot(${Number(longitude)}, ${Number(latitude)}, ${reduceMotion ? "true" : "false"}); true;`,
       );
     },
     retryTiles() {

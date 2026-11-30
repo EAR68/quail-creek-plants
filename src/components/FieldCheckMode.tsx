@@ -45,6 +45,7 @@ import { visibleSpots } from "@/data/plantSpots";
 import type { PlantView } from "@/data/types";
 import { adminErrorCopy, undoErrorCopy } from "@/services/adminRpc";
 import { SAVE_BUDGET_MS, saveDeadline, timeLeft } from "@/services/saveBudget";
+import { fetchSpotChecks, mergeSpotChecks } from "@/services/spotChecks";
 import { baseFor, readSpotBases, recordBase, serverPosition, type SpotBases, writeSpotBases } from "@/services/spotBases";
 import {
   FIELD_QUEUE_KEY,
@@ -129,6 +130,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   /** The move-mode map strip: 40% of the screen when the controls still fit, never under 30% (VC50-07). */
   const moveStripMin = moveStripMinHeight({ screenHeight: screen.height, topChrome, fontScale: props.fontScale });
   const [checks, setChecks] = useState<Record<string, { at: string; by: string }>>({});
+  const [checksTick, setChecksTick] = useState(0);
   const [gpsLine, setGpsLine] = useState<string | null>(null);
   const [gpsWeak, setGpsWeak] = useState(false);
   const [online, setOnline] = useState(true);
@@ -187,6 +189,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
 
   /** Keep the server's answer as this spot's base until the catalog moves it (VC49-03). */
   function rememberServer(spotId: string, data: unknown) {
+    // Any answer from the server can change the spot's check (an undo too): read it again (VC50-06).
+    setChecksTick((tick) => tick + 1);
     const position = serverPosition(data);
     if (!position) return;
     setBases((current) => recordBase(current, spotId, data, catalogSpot(spotId)));
@@ -290,6 +294,26 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   useEffect(() => {
     latest.current.onCheckedToday?.(checkedKey ? checkedKey.split("|") : []);
   }, [checkedKey]);
+
+  // The check badges and "Last checked" come from the server, not only from
+  // this visit (VC50-06). Read on open, on reconnect, and after each save.
+  const spotIdsKey = props.plants
+    .flatMap((plant) => visibleSpots(plant.locations).map((spot) => spot.id ?? ""))
+    .filter(Boolean)
+    .join("|");
+  useEffect(() => {
+    if (!online || !props.accessToken || !spotIdsKey) return;
+    let cancelled = false;
+    void fetchSpotChecks(spotIdsKey.split("|"), props.accessToken)
+      .then((server) => {
+        if (cancelled || !server) return;
+        setChecks((current) => mergeSpotChecks(current, server));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [checksTick, online, props.accessToken, spotIdsKey]);
 
   const pulledCenter = useRef("");
   useEffect(() => {
@@ -834,6 +858,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 onPress={() => {
                   setGroup([]);
                   setSelected(spot);
+                  // The sheet that replaces the list may keep the same height,
+                  // so its layout won't re-center: do it here (VC50-04).
+                  props.onCenter(spot.latitude, spot.longitude);
                 }}
                 style={[styles.sheetButton, styles.sheetPlain]}
               >
