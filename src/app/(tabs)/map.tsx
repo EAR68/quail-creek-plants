@@ -37,7 +37,7 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { fieldCardChrome, fieldCheckBarHeight, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
+import { fieldCardChrome, fieldCheckBarHeight, fieldStackBottom, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { fieldZoomBox, mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, fieldCardToolRow, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -236,14 +236,17 @@ export default function MapScreen() {
   const toolLabelScale = cardTools ? cardTools.labelScale : fontScale;
   // VC53 item 1c: under 96dp of map between the stack and the card, hide the
   // three buttons until the card closes. stackBottom is not updated while hidden.
-  // Judge only a measurement of the row as it is now laid out: the stacked
-  // (pre-card) stack is taller and would hide the buttons for good.
+  // A stack measured while the row was stacked is one row too tall for the
+  // card's side-by-side row: allow for that until the new layout is measured.
   const hideFieldControls =
     fieldCheck &&
     fieldCardOpen &&
     !fieldMoving &&
-    stackMeasuredStacked === tools.stacked &&
-    fieldCardChrome({ screenHeight: areaHeight > 0 ? areaHeight : windowSize.height, cardHeight: fieldCover, stackBottom }).hideControls;
+    fieldCardChrome({
+      screenHeight: areaHeight > 0 ? areaHeight : windowSize.height,
+      cardHeight: fieldCover,
+      stackBottom: fieldStackBottom({ measured: stackBottom, measuredStacked: stackMeasuredStacked, stacked: tools.stacked }),
+    }).hideControls;
   const header = cardHeaderLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
   const cardCap = plantCardMaxHeight(mapHeight);
@@ -868,7 +871,7 @@ export default function MapScreen() {
         />
         )}
         {fieldMoving ? null : (
-        <View style={[styles.toolRow, { width: tools.panelWidth }]}>
+        <View key={tools.stacked ? "tools-stacked" : "tools-row"} style={[styles.toolRow, { width: tools.panelWidth }]}>
           <Pressable
             ref={bindList}
             onLayout={syncControlBoxes}

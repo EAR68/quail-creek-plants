@@ -571,6 +571,16 @@ export function fieldCardMaxHeight(screenHeight: number): number {
 }
 
 /**
+ * The stack bottom to judge the card gap by. A measurement taken while Show
+ * list and Filters were stacked is one 56dp row (and its 8dp gap) too tall
+ * once they share a row (VC53 item 1, emulator 2x recheck).
+ */
+export function fieldStackBottom(input: { measured: number; measuredStacked: boolean; stacked: boolean }): number {
+  const measured = Math.max(0, Math.round(Number(input.measured) || 0));
+  return input.measuredStacked && !input.stacked ? Math.max(0, measured - (56 + 8)) : measured;
+}
+
+/**
  * With a spot card open: the map left between the bottom of Center on me /
  * Show list / Filters and the top of the card. Under 96dp the three buttons
  * hide until the card closes (VC53 item 1c).

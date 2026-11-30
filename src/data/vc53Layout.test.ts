@@ -95,3 +95,19 @@ describe("VC53 item 1: the map screen wires the open card", () => {
     expect(screen).toContain("safeBottom={insets.bottom}");
   });
 });
+
+describe("VC53 item 1, emulator 2x recheck", () => {
+  it("judges the gap from the side-by-side stack, even before the stack is measured again", async () => {
+    const { fieldStackBottom } = await import("@/data/fieldCheck");
+    // Measured while Show list and Filters were stacked; the card row drops one 56dp row and its 8dp gap.
+    expect(fieldStackBottom({ measured: 327, measuredStacked: true, stacked: false })).toBe(263);
+    expect(fieldStackBottom({ measured: 263, measuredStacked: false, stacked: false })).toBe(263);
+  });
+
+  it("remounts the tool row when it switches between stacked and side by side, so Android drops the 100% basis", async () => {
+    const { readFileSync } = await import("node:fs");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen).toContain('key={tools.stacked ? "tools-stacked" : "tools-row"}');
+    expect(screen).toContain("fieldStackBottom({ measured: stackBottom, measuredStacked: stackMeasuredStacked, stacked: tools.stacked })");
+  });
+});
