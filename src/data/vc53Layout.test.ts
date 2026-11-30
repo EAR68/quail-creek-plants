@@ -5,7 +5,7 @@ import {
   fieldCardChrome,
   fieldCardMaxHeight,
   moveArrowLayout,
-  movePanelHeight,
+  movePinnedHeight,
   moveStripMinHeight,
   scaleAtLeast,
   stepChipLabel,
@@ -33,18 +33,16 @@ describe("VC53 item 6: the selected step chip", () => {
 });
 
 describe("VC53 item 3: at 1.5x and up the map strip may drop to 35%", () => {
-  it("at 2x the panel fits without scrolling when the plant name is one line", () => {
+  it("at 2x the strip keeps 35% of the screen; since VC55 item 2 the panel scrolls and its footer, Cancel and Save stay pinned", () => {
     const strip = moveStripMinHeight({ ...QA, fontScale: 2 });
     const room = QA.screenHeight - QA.topChrome - strip;
-    expect(QA.topChrome + strip).toBeGreaterThanOrEqual(Math.ceil(QA.screenHeight * 0.35));
-    expect(movePanelHeight(2)).toBeLessThanOrEqual(room);
-    // A wrapped plant name (one more title line) still scrolls.
-    expect(movePanelHeight(2) + Math.ceil(24 * 1.5)).toBeGreaterThan(room);
+    expect(strip).toBeGreaterThanOrEqual(Math.ceil(QA.screenHeight * 0.35));
+    expect(movePinnedHeight(2)).toBeLessThan(room);
   });
 
-  it("with a gesture-bar inset the panel still fits at 2x", () => {
+  it("with a gesture-bar inset the pinned part still fits at 2x", () => {
     const strip = moveStripMinHeight({ ...QA, fontScale: 2, safeBottom: 24 });
-    expect(movePanelHeight(2, 24)).toBeLessThanOrEqual(QA.screenHeight - QA.topChrome - strip);
+    expect(movePinnedHeight(2, 24)).toBeLessThan(QA.screenHeight - QA.topChrome - strip);
   });
 
   it("below 1.5x the strip keeps its 30% floor", () => {

@@ -40,7 +40,9 @@ import {
   scaleAtLeast,
   stepChipLabel,
   undoToastVisible,
+  WAS_HERE_KEY,
   WAS_HERE_MAX_SCALE,
+  movedLabel,
   wasHereLabelBox,
   wasHereOffset,
   wholeMeters,
@@ -406,13 +408,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         avoid: zoomAvoid,
         bounds: stripBounds,
       })
-    : { left: 0, top: 0, width: 0, height: 0, text: "Was here" };
+    : null;
   /** The old position, from the strip's center (VC53 item 7). */
   const wasHereRing = origin && draft ? wasHereOffset(origin, draft, mapZoom) : { x: 0, y: 0 };
   const moreBelow = panelFit.content > panelFit.view + 8 && panelFit.view > 0 && !panelFit.atEnd;
   // The cue goes once the step sizes are in view (VC53 item 4).
   const stepsInView = stepBox.height > 0 && stepBox.y + stepBox.height <= panelFit.y + panelFit.view + 1;
   const showMoreCue = moreBelow && !stepsInView;
+  const footerStacked = scaleAtLeast(props.fontScale, 1.5);
   const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
 
   function chooseStep(next: Step) {
@@ -799,9 +802,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               >
                 <View testID="was-here-ring" style={styles.wasHereRing} />
               </View>
-              <View testID="was-here" style={[styles.wasHere, { width: wasHereLabel.width, transform: [{ translateX: wasHereLabel.left }, { translateY: wasHereLabel.top }] }]}>
-                <AppText numberOfLines={1} maxFontSizeMultiplier={WAS_HERE_MAX_SCALE}>{wasHereLabel.text}</AppText>
-              </View>
+              {wasHereLabel ? (
+                <View testID="was-here" style={[styles.wasHere, { width: wasHereLabel.width, transform: [{ translateX: wasHereLabel.left }, { translateY: wasHereLabel.top }] }]}>
+                  {/* Never truncated (VC55 item 1): no numberOfLines, the width fits the phrase. */}
+                  <AppText maxFontSizeMultiplier={WAS_HERE_MAX_SCALE}>{wasHereLabel.text}</AppText>
+                </View>
+              ) : null}
             </>
           ) : null}
           <View style={styles.scaleRow}>
@@ -855,6 +861,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             </View>
           ) : null}
           <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
+          {/* The label didn't fit on the strip: say what the red ring is here instead (VC55 item 1). */}
+          {showWasHereMarker(movedMeters(origin, draft)) && !wasHereLabel ? (
+            <AppText testID="was-here-key" maxFontSizeMultiplier={1.5}>{WAS_HERE_KEY}</AppText>
+          ) : null}
           {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
           {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
@@ -917,8 +927,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           ) : null}
         </View>
           {/* Pinned footer line: the live "Moved" value, and the cue right-aligned when needed (VC54 c). */}
-          <View testID="move-footer" style={styles.moveFooter}>
-            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved} numberOfLines={1}>{`Moved ${moved} m`}</AppText>
+          {/* From 1.5x the footer stacks: "Moved" on its own line, then the cue as a full-width button (VC55 item 3). */}
+          <View testID="move-footer" style={[styles.moveFooter, footerStacked && styles.moveFooterStacked]}>
+            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={[styles.moved, footerStacked && styles.movedStacked]} numberOfLines={1}>{movedLabel(moved)}</AppText>
             {showMoreCue ? (
               <Pressable
                 testID="more-cue"
@@ -928,7 +939,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                   y: cueScrollTarget({ stepY: stepBox.y, stepHeight: stepBox.height, view: panelFit.view, content: panelFit.content }),
                   animated: true,
                 })}
-                style={styles.moreCue}
+                style={[styles.moreCue, footerStacked && styles.moreCueStacked]}
               >
                 <AppText maxFontSizeMultiplier={1.5} style={styles.moreCueText}>More controls below ▾</AppText>
               </Pressable>
@@ -1388,6 +1399,18 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: "#C9B89C",
     backgroundColor: theme.colors.sand,
+  },
+  moveFooterStacked: { flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", gap: 0 },
+  movedStacked: { minHeight: 48, paddingVertical: 8 },
+  moreCueStacked: {
+    alignSelf: "stretch",
+    minHeight: 48,
+    alignItems: "center",
+    paddingLeft: 0,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 8,
+    backgroundColor: theme.colors.surface,
   },
   moveOffline: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   arrowFill: { flex: 1, minWidth: 56, minHeight: 56, paddingHorizontal: theme.space.xs },

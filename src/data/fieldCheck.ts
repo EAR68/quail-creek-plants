@@ -517,9 +517,9 @@ const LABEL_GAP = 4;
 /**
  * Where the "Was here" label goes, relative to the centre of the move strip
  * (the moving pin). It sits beside the old spot on the first side that covers
- * no pin and no avoided box (the zoom column, VC53-02): right, left, above,
- * below. If every side is taken it shortens to
- * "Was" and takes the side that covers least (VC49 cosmetic, ui34).
+ * no pin and no avoided box (the zoom column, VC53-02) and stays inside the
+ * strip: below, above, left, right. It is never shortened: with no such side
+ * it returns null and the panel explains the red ring (VC55 item 1).
  */
 /** The 'Was here' label's text grows with the system size up to 1.5x, like the field check bar. */
 export const WAS_HERE_MAX_SCALE = 1.5;
@@ -532,7 +532,7 @@ export function wasHereLabelBox(input: {
   avoid?: readonly { left: number; top: number; width: number; height: number }[];
   /** The map strip, in the same strip-centre coordinates; the label stays inside it. */
   bounds?: { left: number; top: number; width: number; height: number };
-}): { left: number; top: number; width: number; height: number; text: string } {
+}): { left: number; top: number; width: number; height: number; text: "Was here" } | null {
   // The label text is capped like the rest of the field check chrome, so it fits the strip at 2x.
   const scale = Math.min(WAS_HERE_MAX_SCALE, Math.max(1, Number(input.fontScale) || 1));
   const b0 = input.bounds;
@@ -542,8 +542,7 @@ export function wasHereLabelBox(input: {
     : input.pins;
   const blockers = [input.origin, { x: 0, y: 0 }, ...shown];
   const r = LABEL_PIN_RADIUS + LABEL_GAP;
-  // About 0.7 em a character for 17 sp text ("W" is wide), plus padding, border and slack:
-  // never a cut-off "Wa.." or "W...".
+  // About 0.7 em a character for 17 sp text ("W" is wide), plus padding, border and slack.
   const size = (text: string) => ({ width: Math.ceil(text.length * 17 * 0.7 * scale) + 20, height: Math.ceil(24 * scale) + 4 });
   const outside = (box: { left: number; top: number; width: number; height: number }) => {
     const b = input.bounds;
@@ -565,27 +564,23 @@ export function wasHereLabelBox(input: {
       return sum + (across > 0 && down > 0 ? across * down : 0);
     }, 0) +
     outside(box);
-  const sides = (text: string) => {
-    const { width, height } = size(text);
-    const { x, y } = input.origin;
-    return [
-      { left: x + r, top: y - height / 2, width, height, text },
-      { left: x - r - width, top: y - height / 2, width, height, text },
-      { left: x - width / 2, top: y - r - height, width, height, text },
-      { left: x - width / 2, top: y + r, width, height, text },
-      // Corners, when every side is taken.
-      { left: x + r * 0.7, top: y + r * 0.7, width, height, text },
-      { left: x - r * 0.7 - width, top: y + r * 0.7, width, height, text },
-      { left: x + r * 0.7, top: y - r * 0.7 - height, width, height, text },
-      { left: x - r * 0.7 - width, top: y - r * 0.7 - height, width, height, text },
-    ];
-  };
-  for (const text of ["Was here", "Was"]) {
-    const free = sides(text).find((box) => covered(box) === 0);
-    if (free) return free;
-  }
-  return sides("Was").sort((a, b) => covered(a) - covered(b))[0]!;
+  // Always the whole phrase, never shortened (VC55 item 1). The clear sides in order:
+  // below, above, left, right. None fits inside the strip: no label (null); the
+  // panel then explains the red ring instead.
+  const text = "Was here" as const;
+  const { width, height } = size(text);
+  const { x, y } = input.origin;
+  const sides = [
+    { left: x - width / 2, top: y + r, width, height, text },
+    { left: x - width / 2, top: y - r - height, width, height, text },
+    { left: x - r - width, top: y - height / 2, width, height, text },
+    { left: x + r, top: y - height / 2, width, height, text },
+  ];
+  return sides.find((box) => covered(box) === 0) ?? null;
 }
+
+/** The panel line shown when the 'Was here' label can't fit on the map strip (VC55 item 1). */
+export const WAS_HERE_KEY = "○ Red ring = where it was.";
 
 /**
  * Move panel arrows: one row of four at normal text, two rows (Up Down /
@@ -642,6 +637,21 @@ export function fieldCardChrome(input: { screenHeight: number; cardHeight: numbe
  * the tip, the arrows, the step chips, the pinned footer line ("Moved N m" and
  * the cue), Cancel/Save and their padding. Panel text is capped at 1.5x (VC50-07).
  */
+/**
+ * The pinned part of the move panel: the footer (one 48dp line below 1.5x; from
+ * 1.5x "Moved" on its own line and the cue as a full-width 48dp button), 8dp,
+ * Cancel/Save (56) and 16dp under them plus the gesture inset (VC55 item 3).
+ */
+export function movePinnedHeight(fontScale: number, safeBottom = 0): number {
+  const footer = scaleAtLeast(fontScale, 1.5) ? MOVE_FOOTER_STACKED : MOVE_FOOTER_LINE;
+  return footer + 8 + 56 + 16 + Math.max(0, Math.round(Number(safeBottom) || 0));
+}
+
+/** "Moved 5 m" with a non-breaking space, so "5 m" never splits (VC55 item 3). */
+export function movedLabel(meters: number): string {
+  return `Moved ${meters}\u00a0m`;
+}
+
 export function movePanelHeight(fontScale: number, safeBottom = 0): number {
   const scale = Math.min(Math.max(fontScale || 1, 1), 1.5);
   const line = Math.ceil(28 * scale);
@@ -653,7 +663,7 @@ export function movePanelHeight(fontScale: number, safeBottom = 0): number {
   // The step chips alone: "Moved N m" lives in the pinned footer line (VC54 c).
   const steps = 56;
   const panel = 16 + tip + 8 + arrows + 8 + steps + 16;
-  const actions = MOVE_FOOTER_LINE + 8 + 56 + 16 + Math.max(0, Math.round(Number(safeBottom) || 0));
+  const actions = movePinnedHeight(fontScale, safeBottom);
   return 2 + title + panel + actions;
 }
 
@@ -670,14 +680,18 @@ export function moveStripMinHeight(input: { screenHeight: number; topChrome: num
   const scaled = scaleAtLeast(input.fontScale, 1.5)
     ? Math.max(0, Math.ceil(input.screenHeight * 0.35) - Math.max(0, Math.round(input.topChrome)))
     : Math.ceil(input.screenHeight * 0.3);
-  // Offline, the banner moves into the panel and the strip keeps 35% of the screen (VC54 b).
-  const least = input.offline ? Math.max(scaled, Math.ceil(input.screenHeight * 0.35)) : scaled;
+  // Offline, the banner moves into the panel and the strip keeps 35% of the screen (VC54 b);
+  // from 1.5x it keeps 35% online too (VC55 item 2).
+  const least = input.offline || scaleAtLeast(input.fontScale, 1.5) ? Math.max(scaled, Math.ceil(input.screenHeight * 0.35)) : scaled;
   const left = Math.floor(input.screenHeight - input.topChrome - movePanelHeight(input.fontScale, input.safeBottom ?? 0));
   return Math.max(least, Math.min(most, left));
 }
 
 /** The pinned footer line above Cancel and Save: "Moved N m" and the cue (VC54 c). */
 export const MOVE_FOOTER_LINE = 48;
+
+/** From 1.5x the footer stacks: "Moved N m" (48dp line) over the full-width 48dp cue (VC55 item 3). */
+export const MOVE_FOOTER_STACKED = 48 + 48;
 
 /** The pin being moved is drawn as a ghost at this opacity (VC54 a). */
 export const WAS_HERE_GHOST_OPACITY = 0.4;

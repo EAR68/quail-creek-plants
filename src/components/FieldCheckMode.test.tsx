@@ -605,7 +605,7 @@ describe("FieldCheckMode", () => {
     const arrows = row.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)));
     expect(arrows).toHaveLength(4);
     const footer = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-footer");
-    expect(footer.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join("")).join(" ")).toContain("Moved 0 m");
+    expect(footer.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join("")).join(" ")).toContain("Moved 0\u00a0m");
     expect(texts(tree)).toContain("Drag the map or use the arrows.");
   });
 
@@ -901,13 +901,13 @@ describe("VC54: UI Designer's review of vc53", () => {
   it("(c) the pinned footer shows the live 'Moved' value with the cue right-aligned; 'Moved' left the scroll area", async () => {
     const { tree } = await startMove();
     const footer = () => tree.root.find((node) => isView(node, "move-footer"));
-    expect(textOf(footer())).toContain("Moved 0 m");
+    expect(textOf(footer())).toContain("Moved 0\u00a0m");
     expect(textOf(scrollOf(tree))).not.toContain("Moved");
     // Footer is outside the scroll area, above Cancel and Save.
     expect(scrollOf(tree).findAll((node) => isView(node, "move-footer"))).toHaveLength(0);
     const up = tree.root.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)) && /north|up/i.test(String(node.props.accessibilityLabel)))[0];
     await press(up);
-    expect(textOf(footer())).toContain("Moved 5 m");
+    expect(textOf(footer())).toContain("Moved 5\u00a0m");
     await act(async () => {
       scrollOf(tree).props.onLayout({ nativeEvent: { layout: { height: 200, width: 400, x: 0, y: 0 } } });
       scrollOf(tree).props.onContentSizeChange(400, 560);
@@ -962,5 +962,101 @@ describe("VC53-02: the 'Was here' label clears the zoom buttons", () => {
     const strip = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-strip");
     expect(typeof strip.props.onLayout).toBe("function");
     expect(flat(strip.props.style)).toBeTruthy();
+  });
+});
+
+describe("VC55: UI Designer's review of vc54", () => {
+  const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const isView = (node: ReactTestInstance, id: string) => String(node.type) === "View" && node.props.testID === id;
+  const textOf = (node: ReactTestInstance) => node.findAll((child) => String(child.type) === "AppText").map((child) => [child.props.children].flat().join("")).join("\n");
+  const scrollOf = (tree: ReactTestRenderer) => tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "move-scroll");
+  const KEY = "○ Red ring = where it was.";
+
+  beforeEach(() => {
+    env.store.clear();
+    env.online = true;
+    env.netListeners = [];
+    env.scrolls = [];
+    env.rpc.mockReset();
+    env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
+  });
+
+  async function moveUp(extra: Partial<Props> = {}) {
+    const rendered = await render(extra);
+    await act(async () => {
+      rendered.ref.current?.startMove("ocotillo", 1);
+    });
+    const up = rendered.tree.root.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)) && /north|up/i.test(String(node.props.accessibilityLabel)))[0];
+    await press(up);
+    return rendered;
+  }
+
+  async function layoutStrip(tree: ReactTestRenderer, width: number, height: number) {
+    await act(async () => {
+      tree.root.find((node) => isView(node, "move-strip")).props.onLayout({ nativeEvent: { layout: { x: 0, y: 88, width, height } } });
+    });
+  }
+
+  it("1: with room in the strip the label says the whole 'Was here' and the panel has no key line", async () => {
+    const { tree } = await moveUp();
+    await layoutStrip(tree, 400, 400);
+    const label = tree.root.find((node) => isView(node, "was-here"));
+    expect(textOf(label)).toBe("Was here");
+    const text = label.find((node) => String(node.type) === "AppText");
+    expect(text.props.numberOfLines).toBeUndefined();
+    expect(texts(tree)).not.toContain(KEY);
+  });
+
+  it("1: when no side fits in the strip the label goes and the panel says what the red ring is, under the title", async () => {
+    const { tree } = await moveUp();
+    await layoutStrip(tree, 400, 60);
+    expect(tree.root.findAll((node) => isView(node, "was-here"))).toHaveLength(0);
+    // The ring itself stays on the map.
+    expect(tree.root.findAll((node) => isView(node, "was-here-ring"))).toHaveLength(1);
+    const lines = scrollOf(tree).findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join(""));
+    const title = lines.findIndex((line) => line.startsWith("Moving: "));
+    expect(lines[title + 1]).toBe(KEY);
+  });
+
+  it("2: at 1.5x and 2x online the move strip keeps 35% of the screen", async () => {
+    for (const fontScale of [1.5, 2]) {
+      const { tree } = await moveUp({ fontScale });
+      const strip = flat(tree.root.find((node) => isView(node, "move-strip")).props.style);
+      expect(Number(strip.minHeight)).toBeGreaterThanOrEqual(Math.ceil(800 * 0.35));
+      tree.unmount();
+    }
+  });
+
+  it("3: 'Moved 5 m' uses a non-breaking space; below 1.5x the footer stays one row", async () => {
+    const { tree } = await moveUp({ fontScale: 1.2999999523 });
+    const footer = tree.root.find((node) => isView(node, "move-footer"));
+    expect(textOf(footer)).toContain("Moved 5\u00a0m");
+    expect(flat(footer.props.style).flexDirection).toBe("row");
+  });
+
+  it("3: from 1.5x the footer stacks: 'Moved' on its own line, then a full-width 48dp cue button, then Cancel and Save", async () => {
+    for (const fontScale of [1.5, 2]) {
+      const { tree } = await moveUp({ fontScale });
+      await act(async () => {
+        scrollOf(tree).props.onLayout({ nativeEvent: { layout: { height: 150, width: 400, x: 0, y: 0 } } });
+        scrollOf(tree).props.onContentSizeChange(400, 600);
+        tree.root.find((node) => isView(node, "step-row")).props.onLayout({ nativeEvent: { layout: { height: 100, width: 400, x: 0, y: 450 } } });
+      });
+      const footer = tree.root.find((node) => isView(node, "move-footer"));
+      expect(flat(footer.props.style).flexDirection).toBe("column");
+      expect(textOf(footer)).toContain("Moved 5\u00a0m");
+      const cue = footer.find((node) => String(node.type) === "Pressable" && node.props.testID === "more-cue");
+      const cueStyle = flat(cue.props.style);
+      expect(Number(cueStyle.minHeight)).toBeGreaterThanOrEqual(48);
+      expect(cueStyle.alignSelf).toBe("stretch");
+      // Cancel and Save stay pinned, outside the scroll area.
+      expect(scrollOf(tree).findAll((node) => node.props.accessibilityLabel === "Cancel move")).toHaveLength(0);
+      expect(byLabel(tree, "Cancel move")).toHaveLength(1);
+      expect(byLabel(tree, "Save")).toHaveLength(1);
+      // The cue still scrolls the chips 8dp above the footer.
+      await press(cue);
+      expect((env.scrolls.at(-1) as { y: number }).y + 150 - (450 + 100)).toBe(8);
+      tree.unmount();
+    }
   });
 });

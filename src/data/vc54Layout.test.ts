@@ -52,8 +52,9 @@ describe("VC54 (c): 'Moved' sits in the pinned footer", () => {
     // Footer: a 48dp line (Moved + cue) and 8dp above Cancel/Save. Step block: the chips alone (56).
     expect(movePanelHeight(1)).toBe(386);
     expect(movePanelHeight(1.2999999523)).toBe(476);
-    expect(movePanelHeight(2)).toBe(448);
-    expect(movePanelHeight(2, 24)).toBe(448 + 24);
+    // VC55 item 3: from 1.5x the footer stacks (Moved line + 48dp cue button): +48.
+    expect(movePanelHeight(2)).toBe(448 + 48);
+    expect(movePanelHeight(2, 24)).toBe(448 + 48 + 24);
     const source = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
     expect(source).toContain('testID="move-footer"');
   });
@@ -97,10 +98,10 @@ describe("VC53-02: the 'Was here' label clears the zoom buttons", () => {
     // Strip-centre coordinates at 2x on 411 dp: the old spot up and to the right of the pin,
     // the zoom column at the strip's top right.
     const zoom = { left: 120, top: -110, width: 48, height: 96 };
-    const box = wasHereLabelBox({ origin: { x: 60, y: -60 }, pins: [], fontScale: 2, avoid: [zoom] });
+    const box = wasHereLabelBox({ origin: { x: 60, y: -60 }, pins: [], fontScale: 2, avoid: [zoom] })!;
     expect(overlaps(box, zoom)).toBe(false);
-    // Without the zoom column, the right side is the first choice (vc53 behaviour).
-    const old = wasHereLabelBox({ origin: { x: 60, y: -60 }, pins: [], fontScale: 2 });
+    // Without the zoom column, the first choice sits on it.
+    const old = wasHereLabelBox({ origin: { x: 60, y: -60 }, pins: [], fontScale: 2 })!;
     expect(overlaps(old, zoom)).toBe(true);
   });
 });
@@ -125,14 +126,14 @@ describe("VC54 smoke at 2x: the 'Was here' label stays whole and inside the map 
     a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
 
   it("shows the full 'Was here', not a cut-off 'Wa..', inside the strip and clear of the zoom column", () => {
-    const box = wasHereLabelBox(input);
+    const box = wasHereLabelBox(input)!;
     expect(box.text).toBe("Was here");
     expect(inside(box)).toBe(true);
     expect(overlaps(box, zoom)).toBe(false);
   });
 
   it("is wide enough for its text at the label's capped size (no ellipsis)", () => {
-    const box = wasHereLabelBox(input);
+    const box = wasHereLabelBox(input)!;
     const scale = Math.min(2, WAS_HERE_MAX_SCALE);
     // 17 sp body text; "Was" at 1.5x was cut to "W..." on the emulator with 0.62 em a
     // character, so allow 0.68 em, plus 6 dp padding and 1 dp border a side and slack.
@@ -151,7 +152,7 @@ describe("VC54 smoke at 2x: the pinned footer keeps 'Moved 5 m' on one line", ()
   it("does not let 'Moved N m' shrink (it wrapped to 'Moved 5 / m' beside the cue); the cue wraps instead", () => {
     const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
     expect(mode).toMatch(/\n  moved: \{[^}]*flexShrink: 0[^}]*\}/);
-    expect(mode).toMatch(/style=\{styles\.moved\}[^>]*numberOfLines=\{1\}|numberOfLines=\{1\}[^>]*style=\{styles\.moved\}/);
+    expect(mode).toMatch(/style=\{\[styles\.moved, footerStacked && styles\.movedStacked\]\} numberOfLines=\{1\}/);
     expect(mode).toMatch(/\n  moreCue: \{[^}]*flexShrink: 1[^}]*\}/);
   });
 });
