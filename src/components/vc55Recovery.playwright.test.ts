@@ -204,7 +204,7 @@ describe("vc55 map recovery (QA vc54)", () => {
     }
   }, 120000);
 
-  it("VC54-08: a canvas whose buffer stays empty (draws go nowhere) is restored in place, then rebuilt if that fails", async (ctx) => {
+  it("VC54-08: a canvas whose buffer stays empty (draws go nowhere) gets a new canvas buffer in place, then is rebuilt if that fails", async (ctx) => {
     if (!browser) return ctx.skip();
     const page = await open("/");
     try {
@@ -217,7 +217,7 @@ describe("vc55 map recovery (QA vc54)", () => {
       });
       await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());
       await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-repair"), undefined, { timeout: 5000 });
-      // An in-place restore is not reported as a lost GPU process.
+      // The in-place repair is not reported as a lost GPU process.
       expect(await page.evaluate(() => (window as unknown as Win).__posts.filter((entry) => entry.type === "webgl-lost").length)).toBe(0);
       await page.waitForTimeout(1500);
       await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());

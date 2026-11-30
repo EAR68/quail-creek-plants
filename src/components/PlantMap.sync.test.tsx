@@ -227,22 +227,32 @@ describe("PlantMap live pin updates", () => {
     expect(canvas.mounts - before).toBe(2);
   });
 
-  it("VC54-08 (vc56): an in-place WebGL context restore is logged as 'QC.Map reload context-restore' and never rebuilds the page", async () => {
+  it("VC54-08 (vc56): an in-place new canvas buffer is logged as 'QC.Map reload buffer-realloc' and never rebuilds the page", async () => {
     await mount([pin("ocotillo")]);
     const before = canvas.mounts;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       await act(async () => {
-        canvas.onMessage?.(JSON.stringify({ type: "paint-repair", reason: "context-restore" }));
+        canvas.onMessage?.(JSON.stringify({ type: "paint-repair", reason: "buffer-realloc" }));
       });
       expect(canvas.mounts - before).toBe(0);
-      expect(warn.mock.calls.map((call) => String(call[0]))).toContain("QC.Map reload context-restore");
+      expect(warn.mock.calls.map((call) => String(call[0]))).toContain("QC.Map reload buffer-realloc");
     } finally {
       warn.mockRestore();
     }
   });
 
-  it("VC54-08 (vc56) root cause: the page never makes a throw-away WebGL context, and samples the canvas on screen terms", async () => {
+  it("VC54-08 (vc56): a dead first buffer is checked at map load and cured with a new canvas buffer, not a context loss", async () => {
+    const { buildMapHtml } = await import("@/components/mapHtml");
+    const html = buildMapHtml([pin("ocotillo")] as never);
+    const loaded = html.slice(html.indexOf("function markLoaded("), html.indexOf("function announce("));
+    expect(loaded).toContain("checkPaint(true)");
+    expect(html).toContain("function reallocBuffer()");
+    expect(html).toContain('reason: "buffer-realloc"');
+    expect(html).not.toContain("context-restore");
+  });
+
+  it("VC54-08 (vc56): the page never makes a throw-away WebGL context, and samples the canvas on screen terms", async () => {
     const { buildMapHtml } = await import("@/components/mapHtml");
     const html = buildMapHtml([pin("ocotillo")] as never);
     const probe = html.slice(html.indexOf("function webglAvailable()"), html.indexOf("const STYLE_URL"));

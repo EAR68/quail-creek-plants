@@ -53,8 +53,47 @@ describe("vc56 VC54-08: one WebGL context, and a dead canvas buffer is caught on
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }, 30_000);
 
-  async function open(): Promise<Page> {
+  async function open(deadUntilRealloc = false): Promise<Page> {
     const page = await browser!.newPage({ viewport: { width: 412, height: 915 } });
+    if (deadUntilRealloc) {
+      // What the emulator showed on fresh-install cold starts (vc56 CDP): the map's first
+      // drawing buffer never reaches the screen, and changing the canvas size (a new
+      // buffer) paints at once. Draws go nowhere until the canvas is resized.
+      await page.addInitScript(() => {
+        const win = window as unknown as { __deadCanvases: WeakSet<HTMLCanvasElement>; __reallocs: number };
+        win.__deadCanvases = new WeakSet();
+        win.__reallocs = 0;
+        const proto = HTMLCanvasElement.prototype;
+        for (const key of ["width", "height"] as const) {
+          const desc = Object.getOwnPropertyDescriptor(proto, key)!;
+          Object.defineProperty(proto, key, {
+            configurable: true,
+            get(this: HTMLCanvasElement) { return desc.get!.call(this); },
+            set(this: HTMLCanvasElement, value: number) {
+              if (win.__deadCanvases.has(this) && value !== desc.get!.call(this)) {
+                win.__deadCanvases.delete(this);
+                win.__reallocs += 1;
+              }
+              desc.set!.call(this, value);
+            },
+          });
+        }
+        const getContext = proto.getContext;
+        proto.getContext = function (this: HTMLCanvasElement, kind: string, options?: unknown) {
+          const context = (getContext as unknown as (k: string, o?: unknown) => WebGLRenderingContext | null).call(this, kind, options);
+          if (context && /webgl/.test(kind) && !(context as unknown as { __wrapped?: boolean }).__wrapped) {
+            (context as unknown as { __wrapped?: boolean }).__wrapped = true;
+            win.__deadCanvases.add(this);
+            const canvas = this;
+            for (const name of ["clear", "drawArrays", "drawElements"] as const) {
+              const real = (context as unknown as Record<string, (...args: unknown[]) => unknown>)[name].bind(context);
+              (context as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => (win.__deadCanvases.has(canvas) ? undefined : real(...args));
+            }
+          }
+          return context;
+        } as typeof proto.getContext;
+      });
+    }
     await page.addInitScript(() => {
       const win = window as unknown as Win & { ReactNativeWebView: { postMessage: (text: string) => void } };
       win.__posts = [];
@@ -108,7 +147,34 @@ describe("vc56 VC54-08: one WebGL context, and a dead canvas buffer is caught on
     }
   }, 120000);
 
-  it("a dead buffer (draws go nowhere; QA's readPixels saw stale alpha 97) is caught: one in-place context restore (not reported as a lost GPU process), then one rebuild request if the canvas is still empty", async (ctx) => {
+  it("cold-start dead buffer (vc56 emulator): caught at map load without waiting for a heartbeat, cured in place by a new drawing buffer (canvas resize), no context loss, no reload", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open(true);
+    try {
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-repair"), undefined, { timeout: 5000 });
+      await page.waitForTimeout(2500);
+      const alphas = await page.evaluate(() => new Promise<number[] | null>((resolve) => {
+        const map = (window as unknown as { __qcMap: { once: (t: string, f: () => void) => void; triggerRepaint: () => void } }).__qcMap;
+        map.once("render", () => resolve((window as unknown as Win).__qcCanvasAlphas()));
+        map.triggerRepaint();
+      }));
+      expect(alphas).toEqual([255, 255, 255]);
+      const posts = await page.evaluate(() => (window as unknown as Win).__posts);
+      expect(posts.filter((entry) => entry.type === "paint-repair").map((entry) => entry.reason)).toEqual(["buffer-realloc"]);
+      expect(posts.map((entry) => entry.type)).not.toContain("paint-stalled");
+      expect(posts.map((entry) => entry.type)).not.toContain("webgl-lost");
+      expect(await page.evaluate(() => (window as unknown as { __reallocs: number }).__reallocs)).toBeGreaterThanOrEqual(1);
+      const size = await page.evaluate(() => {
+        const canvas = (window as unknown as { __qcMap: { getCanvas: () => HTMLCanvasElement } }).__qcMap.getCanvas();
+        return { w: canvas.width, client: Math.round(canvas.clientWidth * devicePixelRatio) };
+      });
+      expect(size.w).toBe(size.client);
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+
+  it("a buffer that stays dead after the new buffer: exactly one in-place repair, then exactly one rebuild request; never reported as a lost GPU process", async (ctx) => {
     if (!browser) return ctx.skip();
     const page = await open();
     try {
@@ -123,9 +189,7 @@ describe("vc56 VC54-08: one WebGL context, and a dead canvas buffer is caught on
       }));
       expect(alphas).toEqual([0, 0, 0]);
       await page.evaluate(() => (window as unknown as Win).mapHeartbeat());
-      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-repair" && entry.reason === "context-restore"), undefined, { timeout: 5000 });
-      // Headless Chrome's MapLibre does not redraw after a restore (the emulator's did, at once),
-      // so here the next check escalates to a rebuild, exactly once.
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-repair" && entry.reason === "buffer-realloc"), undefined, { timeout: 5000 });
       for (let i = 0; i < 3; i += 1) {
         await page.waitForTimeout(1700);
         await page.evaluate(() => (window as unknown as Win).mapHeartbeat());

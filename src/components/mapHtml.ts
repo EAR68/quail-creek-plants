@@ -337,12 +337,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       post({ type: "milestone", name: "map-constructed" });
       map.on("webglcontextlost", function () {
-        // Our own in-place restore (VC54-08 safety net) is not a lost GPU process.
-        if (window.__qcRestoringContext) return;
         post({ type: "webgl-lost" });
-      });
-      map.on("webglcontextrestored", function () {
-        window.__qcRestoringContext = false;
       });
       function retryTiles(stuck) {
         // reload() skips errored tiles, so drop those first; the next update
@@ -414,20 +409,22 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         checkPaint();
       }
       /**
-       * VC54-08 safety net. QA saw a loaded map (115 rendered features) with nothing on
-       * screen: the canvas's drawing buffer stayed fully transparent while a raw
-       * gl.readPixels returned stale memory (alpha 97), so the vc55 readPixels check
-       * passed. Here the canvas itself is sampled the way the compositor gets it
-       * (drawImage into a 2D canvas, inside the render callback). The style's
-       * background layer is opaque, so three transparent samples mean a dead buffer.
-       * First repair: lose and restore the map's WebGL context in place (MapLibre
-       * rebuilds its painter; measured on the emulator: the map paints at once).
-       * If it is still blank, ask the app to rebuild the page.
+       * VC54-08. On fresh-install cold starts the map's first WebGL drawing buffer can
+       * be dead in Android WebView: MapLibre draws every frame, nothing reaches the
+       * screen, the tan page shows (QA: 8/14). vc56 on the emulator, over CDP, on a
+       * blank map: the canvas sampled through drawImage is fully transparent, a
+       * repaint does not help, losing/restoring the context did not help (0 of 21
+       * cold starts), and giving the canvas a new drawing buffer (any size change)
+       * painted at once. So: sample the canvas the way the compositor gets it
+       * (drawImage into a 2D canvas, in the render callback; the style's background
+       * layer is opaque, so three transparent samples mean a dead buffer), and the
+       * first time it is dead, resize the canvas by one CSS pixel and back. Only if
+       * it is still dead, ask the app to rebuild the page.
        */
       let lastRenderAt = 0;
       let paintChecking = false;
       let paintStallPosted = false;
-      let contextRestores = 0;
+      let bufferReallocs = 0;
       // Only around start-up and on coming back into view, so an idle map is not
       // repainted every 5 s (QA's "no redraw loop" check).
       let paintChecksLeft = 3;
@@ -471,46 +468,51 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           return false;
         }
       }
-      function restoreContext() {
-        const gl = map.painter && map.painter.context && map.painter.context.gl;
-        const lose = gl && gl.getExtension && gl.getExtension("WEBGL_lose_context");
-        if (!lose) return false;
-        contextRestores += 1;
-        window.__qcRestoringContext = true;
-        post({ type: "paint-repair", reason: "context-restore" });
-        lose.loseContext();
-        setTimeout(function () {
-          try { lose.restoreContext(); } catch (err) { window.__qcRestoringContext = false; }
-        }, 250);
+      // A new drawing buffer: one CSS pixel narrower, then back, then draw.
+      function reallocBuffer() {
+        const container = map.getContainer();
+        if (!container || !map.resize) return false;
+        bufferReallocs += 1;
+        post({ type: "paint-repair", reason: "buffer-realloc" });
+        const before = container.style.width;
+        container.style.width = "calc(100% - 1px)";
+        map.resize();
+        requestAnimationFrame(function () {
+          container.style.width = before;
+          map.resize();
+          map.triggerRepaint();
+          setTimeout(function () { checkPaint(true); }, 300);
+        });
         return true;
       }
-      function checkPaint() {
+      // atLoad: the extra look at map load does not use up the start-up checks.
+      function checkPaint(atLoad) {
         if (paintChecking || paintStallPosted || paintChecksLeft <= 0 || !window.__mapLoadedPosted) return;
         if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
         const size = map.getContainer().getBoundingClientRect();
         if (!(size.width > 0) || !(size.height > 0)) return;
         paintChecking = true;
-        const asked = Date.now();
-        let alphas = null;
-        map.once("render", function () { alphas = canvasAlphas(); });
-        if (map.triggerRepaint) map.triggerRepaint();
-        setTimeout(function () {
+        let settled = false;
+        function decide(noFrame, alphas) {
+          if (settled) return;
+          settled = true;
           paintChecking = false;
           if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-          const noFrame = lastRenderAt < asked;
           const blank = !noFrame && !!alphas && alphas.every(function (a) { return a === 0; }) && backgroundOpaque();
           if (!noFrame && !blank) {
-            paintChecksLeft -= 1;
+            if (atLoad !== true) paintChecksLeft -= 1;
             return;
           }
-          if (blank && contextRestores < 1 && restoreContext()) {
-            // Look again once MapLibre has its context back.
+          if (blank && bufferReallocs < 1 && reallocBuffer()) {
             paintChecksLeft = Math.max(paintChecksLeft, 1);
             return;
           }
           paintStallPosted = true;
           post({ type: "paint-stalled", reason: noFrame ? "no-frame" : "blank-frame" });
-        }, 1500);
+        }
+        map.once("render", function () { decide(false, canvasAlphas()); });
+        if (map.triggerRepaint) map.triggerRepaint();
+        setTimeout(function () { decide(true, null); }, 1500);
       }
       window.mapHeartbeat = mapHeartbeat;
       setInterval(mapHeartbeat, 5000);
@@ -2874,6 +2876,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (window.__mapLoadedPosted) return;
         window.__mapLoadedPosted = true;
         post({ type: "map-loaded", message: "map-loaded via " + via });
+        // VC54-08: look at the canvas as soon as the map has loaded, not at the next
+        // heartbeat, so a dead first buffer is cured before the resident notices.
+        setTimeout(function () { checkPaint(true); }, 0);
       }
       function announce() {
         prepareIcons().then(finishSetup).catch(function (err) {
