@@ -497,3 +497,46 @@ export function scaleBar(latitude: number, zoom: number, maxWidth = 120): { mete
   }
   return { meters, width: Math.max(4, Math.round(Math.min(maxWidth, meters / perPixel))) };
 }
+
+/** Pin circle radius on the map, in dp (mapPageScript PIN_RADIUS). */
+const LABEL_PIN_RADIUS = 24;
+const LABEL_GAP = 4;
+
+/**
+ * Where the "Was here" label goes, relative to the centre of the move strip
+ * (the moving pin). It sits beside the old spot on the first side that covers
+ * no pin: right, left, above, below. If every side is taken it shortens to
+ * "Was" and takes the side that covers least (VC49 cosmetic, ui34).
+ */
+export function wasHereLabelBox(input: {
+  origin: { x: number; y: number };
+  pins: readonly { x: number; y: number }[];
+  fontScale: number;
+}): { left: number; top: number; width: number; height: number; text: string } {
+  const scale = Math.max(1, Number(input.fontScale) || 1);
+  const blockers = [input.origin, { x: 0, y: 0 }, ...input.pins];
+  const r = LABEL_PIN_RADIUS + LABEL_GAP;
+  const size = (text: string) => ({ width: Math.ceil(text.length * 17 * 0.56 * scale) + 12, height: Math.ceil(24 * scale) + 4 });
+  const covered = (box: { left: number; top: number; width: number; height: number }) =>
+    blockers.reduce((sum, pin) => {
+      const nx = Math.max(box.left, Math.min(pin.x, box.left + box.width));
+      const ny = Math.max(box.top, Math.min(pin.y, box.top + box.height));
+      const gap = Math.hypot(pin.x - nx, pin.y - ny);
+      return sum + (gap < LABEL_PIN_RADIUS ? LABEL_PIN_RADIUS - gap : 0);
+    }, 0);
+  const sides = (text: string) => {
+    const { width, height } = size(text);
+    const { x, y } = input.origin;
+    return [
+      { left: x + r, top: y - height / 2, width, height, text },
+      { left: x - r - width, top: y - height / 2, width, height, text },
+      { left: x - width / 2, top: y - r - height, width, height, text },
+      { left: x - width / 2, top: y + r, width, height, text },
+    ];
+  };
+  for (const text of ["Was here", "Was"]) {
+    const free = sides(text).find((box) => covered(box) === 0);
+    if (free) return free;
+  }
+  return sides("Was").sort((a, b) => covered(a) - covered(b))[0]!;
+}

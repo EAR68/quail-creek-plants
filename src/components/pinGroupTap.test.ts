@@ -40,7 +40,8 @@ describe("tapping overlapping pins (UI Designer vc48 #2)", () => {
     const tap = page.slice(page.indexOf("function handleTap"), page.indexOf("function fingerCount"));
     expect(tap).toContain("pinGroupTapPlan(");
     expect(tap).not.toContain("fontScale");
-    const listAt = tap.indexOf('post({ type: "cluster", ids: ids });', tap.indexOf("pinGroupTapPlan("));
+    // VC49-01: the list also carries each spot so Field check can show its own list.
+    const listAt = tap.indexOf('post({ type: "cluster", ids: ids, spots:', tap.indexOf("pinGroupTapPlan("));
     expect(listAt).toBeGreaterThan(0);
   });
 });

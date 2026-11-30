@@ -527,3 +527,15 @@ export const pinGroupTapPlan = compilePageFunction<
     | { action: "zoom"; zoom: number; center: [number, number] }
 >(pinGroupTapSource, "pinGroupTapPlan");
 
+
+/**
+ * A connection that hangs (a silent drop) never answers or fails a tile
+ * request. After this long with tiles still loading, the page says part of
+ * the map didn't load and asks for the tiles again (VC49-05).
+ */
+export const TILE_STALL_MS = 10_000;
+/**
+ * The style is in but the first tiles hang: draw the pins anyway after this
+ * long, before the app's 8 s blank-map check reloads the page (VC49-05).
+ */
+export const STYLE_READY_GRACE_MS = 4_000;

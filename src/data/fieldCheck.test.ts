@@ -288,7 +288,7 @@ describe("field check move rules", () => {
 
   it("queues an offline save and sends it when the connection returns", () => {
     const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
-    const offline = mode.slice(mode.indexOf("if (!online)"), mode.indexOf("const token = freshSaveToken"));
+    const offline = mode.slice(mode.indexOf("if (!online)"), mode.indexOf("const deadline = saveDeadline(started)"));
     expect(offline).toContain("setMoving(false)");
     expect(offline).toContain("queued: true");
     expect(offline).not.toContain("could_not_save");
@@ -316,8 +316,8 @@ describe("field check move rules", () => {
     const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
     const saveAt = mode.indexOf("async function save(");
     const sendAt = mode.indexOf("await send(", saveAt);
-    expect(mode.slice(saveAt, sendAt)).toContain("refreshToken()");
-    const refreshAt = mode.indexOf("function refreshToken()");
+    expect(mode.slice(saveAt, sendAt)).toContain("refreshToken(deadline)");
+    const refreshAt = mode.indexOf("function refreshToken(");
     expect(mode.slice(refreshAt, refreshAt + 300)).toContain("props.refreshAccessToken()");
     expect(mode.slice(saveAt, sendAt)).toContain("freshSaveToken");
   });

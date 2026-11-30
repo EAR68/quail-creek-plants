@@ -1,0 +1,87 @@
+{
+  "captured_at_utc": "2026-11-30T02:54:43Z",
+  "project": "qcw-staging",
+  "responses": {
+    "anon_move_not_admin": {
+      "rpc": "admin_move_spot",
+      "status": 401,
+      "body": {
+        "code": "42501",
+        "details": null,
+        "hint": null,
+        "message": "permission denied for function admin_move_spot"
+      }
+    },
+    "move_spot_not_found": {
+      "rpc": "admin_move_spot",
+      "status": 500,
+      "body": {
+        "code": "P0002",
+        "details": null,
+        "hint": null,
+        "message": "spot_not_found"
+      }
+    },
+    "confirm_spot_not_found": {
+      "rpc": "admin_confirm_spot",
+      "status": 500,
+      "body": {
+        "code": "P0002",
+        "details": null,
+        "hint": null,
+        "message": "spot_not_found"
+      }
+    },
+    "undo_spot_not_found": {
+      "rpc": "admin_undo_spot",
+      "status": 500,
+      "body": {
+        "code": "P0002",
+        "details": null,
+        "hint": null,
+        "message": "spot_not_found"
+      }
+    },
+    "undo_nothing_to_undo": {
+      "rpc": "admin_undo_spot",
+      "status": 500,
+      "body": {
+        "code": "P0002",
+        "details": null,
+        "hint": null,
+        "message": "nothing_to_undo"
+      }
+    },
+    "move_spot_changed": {
+      "rpc": "admin_move_spot",
+      "status": 400,
+      "body": {
+        "code": "P0001",
+        "details": null,
+        "hint": null,
+        "message": "spot_changed"
+      }
+    },
+    "move_bad_coordinate": {
+      "rpc": "admin_move_spot",
+      "status": 400,
+      "body": {
+        "code": "23514",
+        "details": null,
+        "hint": null,
+        "message": "bad_coordinate"
+      }
+    },
+    "move_bad_source": {
+      "rpc": "admin_move_spot",
+      "status": 400,
+      "body": {
+        "code": "22023",
+        "details": null,
+        "hint": null,
+        "message": "bad_source"
+      }
+    }
+  },
+  "note": "Real PostgREST answers from qcw-staging, captured by App Builder for vc50 (VC49-02). P0002 comes back as HTTP 500. No keys or tokens are stored here."
+}

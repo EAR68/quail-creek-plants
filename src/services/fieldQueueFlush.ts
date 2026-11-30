@@ -3,8 +3,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { callAdminRpc } from "@/services/adminRpc";
 import { FIELD_QUEUE_KEY, type FieldQueueItem } from "@/services/fieldQueue";
 import { readCatalogEnv } from "@/services/remoteCatalog";
+import { readSpotBases, recordBase, writeSpotBases } from "@/services/spotBases";
 
-export type FieldSendResult = { ok: true } | { ok: false; code: string };
+export type FieldSendResult = { ok: true; data?: unknown } | { ok: false; code: string };
 
 /**
  * Codes that stop the flush: the connection, the session, or the server
@@ -54,7 +55,7 @@ export async function withFlushLock<T>(run: () => Promise<T>): Promise<T | null>
   }
 }
 
-export async function sendFieldEdit(item: FieldQueueItem, allowFar: boolean, token: string): Promise<FieldSendResult> {
+export async function sendFieldEdit(item: FieldQueueItem, allowFar: boolean, token: string, timeoutMs?: number): Promise<FieldSendResult> {
   const env = readCatalogEnv({
     EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
@@ -76,8 +77,9 @@ export async function sendFieldEdit(item: FieldQueueItem, allowFar: boolean, tok
           source: item.source,
           allow_far: allowFar,
         };
-  const result = await callAdminRpc({ origin: env.supabaseUrl, anonKey: env.anonKey, accessToken: token, name, body });
-  return result.ok ? { ok: true } : { ok: false, code: result.code };
+  if (timeoutMs !== undefined && timeoutMs <= 0) return { ok: false, code: "timeout" };
+  const result = await callAdminRpc({ origin: env.supabaseUrl, anonKey: env.anonKey, accessToken: token, name, body, timeoutMs });
+  return result.ok ? { ok: true, data: result.data } : { ok: false, code: result.code };
 }
 
 export type FlushOutcome = {
@@ -85,6 +87,8 @@ export type FlushOutcome = {
   rejected: { requestId: string; code: string }[];
   /** Code of the connection or session failure that stopped the flush. Later edits wait, still in order. */
   stopped: string | null;
+  /** The server's answers for sent edits, by request id (new lat/lon/revision). Present only when there are any. */
+  answers?: Record<string, { spotId: string; data: unknown }>;
 };
 
 /** Sends edits one at a time in queue order, with one token refresh on request_mismatch. */
@@ -104,6 +108,7 @@ export async function flushPending(input: {
     }
     if (result.ok) {
       outcome.sent.push(item.requestId);
+      if (result.data != null) outcome.answers = { ...outcome.answers, [item.requestId]: { spotId: item.spotId, data: result.data } };
       continue;
     }
     if (saveFailureKind(result.code) === "permanent") {
@@ -156,6 +161,17 @@ export async function runFieldQueueFlush(input: {
     });
     const latest = await readQueue();
     await AsyncStorage.setItem(FIELD_QUEUE_KEY, JSON.stringify(applyFlush(latest, outcome)));
+    if (outcome.answers) {
+      // Field check may open before the catalog catches up: keep the server's new base (VC49-03).
+      let bases = await readSpotBases();
+      for (const item of pending) {
+        const answer = outcome.answers[item.requestId];
+        if (!answer) continue;
+        const from = bases[item.spotId]?.from ?? { latitude: item.baseLat, longitude: item.baseLon };
+        bases = recordBase(bases, item.spotId, answer.data, from);
+      }
+      await writeSpotBases(bases);
+    }
     return outcome;
   });
 }

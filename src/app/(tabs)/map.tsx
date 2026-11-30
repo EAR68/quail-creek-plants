@@ -669,7 +669,12 @@ export default function MapScreen() {
           setSelectedSpot(spot ?? null);
           setSelectedId(id);
         }}
-        onCluster={(ids) => {
+        onCluster={(ids, spots) => {
+          // Field check covers the plant list sheet, so it lists the spots itself (VC49-01).
+          if (fieldCheck) {
+            fieldRef.current?.showGroup((spots ?? ids.map((id) => ({ id, number: 1 }))).map((spot) => ({ plantId: spot.id, number: spot.number })));
+            return;
+          }
           setShowList(false);
           setShowFilters(false);
           setClusterIds(ids);

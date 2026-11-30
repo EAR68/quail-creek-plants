@@ -76,6 +76,7 @@ vi.mock("@/components/MapCanvas", async () => {
   };
 });
 
+import { MAP_READY_TIMEOUT_MS, TILE_RECHECK_MS } from "@/components/mapHealth";
 import { PlantMap } from "@/components/PlantMap";
 
 const pin = (id: string, extra: Partial<MapPinInput> = {}): MapPinInput => ({
@@ -192,5 +193,89 @@ describe("PlantMap live pin updates", () => {
     });
     expect(tiles.at(-1)).toBe(false);
     expect(canvas.calls.filter((call) => call.name === "retryTiles").length).toBeGreaterThan(0);
+  });
+
+  it("VC49-01: a group list from the page carries each spot, and Field check routes it to its own spot list", async () => {
+    const got: unknown[][] = [];
+    await mount([pin("ocotillo")], true, { onCluster: (...args: unknown[]) => got.push(args) });
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "cluster", ids: ["mesquite", "lantana"], spots: [{ id: "mesquite", number: 1 }, { id: "lantana", number: 2 }] }));
+    });
+    expect(got.at(-1)).toEqual([["mesquite", "lantana"], [{ id: "mesquite", number: 1 }, { id: "lantana", number: 2 }]]);
+    const { readFileSync } = await import("node:fs");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    const handler = screen.slice(screen.indexOf("onCluster={(ids"), screen.indexOf("selectedId={selectedId}"));
+    expect(handler).toContain("if (fieldCheck) {");
+    expect(handler).toContain("fieldRef.current?.showGroup(");
+  });
+
+  it("VC49-05: a reload keeps the view the person had, not the page's own first framing", async () => {
+    await mount([pin("ocotillo"), pin("lantana")]);
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "view", lng: -110.9401, lat: 31.8952, zoom: 18.2, gesture: true }));
+    });
+    canvas.calls = [];
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "webgl-lost" }));
+    });
+    // The new page frames all the pins first and says so before it is ready.
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "view", lng: -110.945, lat: 31.893, zoom: 15, gesture: false }));
+      canvas.onMessage?.(JSON.stringify({ type: "map-loaded" }));
+      canvas.onMessage?.(JSON.stringify({ type: "ready" }));
+    });
+    const restore = canvas.calls.filter((call) => call.name === "restoreView");
+    expect(restore.at(-1)?.args).toEqual([-110.9401, 31.8952, 18.2]);
+  });
+
+  it("VC49-05: a page that loads but never finishes setting up is reloaded, keeping the view", async () => {
+    vi.useFakeTimers();
+    try {
+      await mount([pin("ocotillo"), pin("lantana")]);
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "view", lng: -110.9401, lat: 31.8952, zoom: 18.2, gesture: true }));
+      });
+      canvas.calls = [];
+      const mountsBefore = canvas.mounts;
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "webgl-lost" }));
+      });
+      // The reloaded page gets its style but setup hangs: map-loaded, never ready.
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "map-loaded" }));
+      });
+      const afterFirst = canvas.mounts;
+      expect(afterFirst, `before ${mountsBefore}`).toBeGreaterThan(mountsBefore);
+      await act(async () => {
+        vi.advanceTimersByTime(MAP_READY_TIMEOUT_MS + 100);
+      });
+      expect(canvas.mounts).toBeGreaterThan(afterFirst);
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "map-loaded" }));
+        canvas.onMessage?.(JSON.stringify({ type: "ready" }));
+      });
+      expect(canvas.calls.filter((call) => call.name === "restoreView").at(-1)?.args).toEqual([-110.9401, 31.8952, 18.2]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("VC49-05: while part of the map is missing on a connection that stays 'online', the tiles are asked for again", async () => {
+    vi.useFakeTimers();
+    try {
+      await mount([pin("ocotillo")]);
+      for (let i = 0; i < 3; i += 1) {
+        await act(async () => {
+          canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+        });
+      }
+      canvas.calls = [];
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_RECHECK_MS + 100);
+      });
+      expect(canvas.calls.some((call) => call.name === "retryTiles")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

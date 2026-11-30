@@ -15,6 +15,8 @@ import {
   numericFilterSource,
   separationSource,
   pinGroupTapSource,
+  STYLE_READY_GRACE_MS,
+  TILE_STALL_MS,
 } from "@/components/mapPageScript";
 import { chromeKeepsCameraSource } from "@/components/mapCamera";
 import { placeAttributionSource } from "@/components/mapAttribution";
@@ -1600,7 +1602,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (host.innerHTML !== next) host.innerHTML = next;
       }
       function install() {
-        if (installed || !map.isStyleLoaded()) return;
+        // isStyleLoaded() also waits for every tile; a hanging tile must not keep the pins off (VC49-05).
+        if (installed || !(map.isStyleLoaded() || styleParsed)) return;
         let iconsOk = true;
         ["leaf", "cactus", "flower"].forEach(function (kind) {
           if (!iconBitmaps[kind]) {
@@ -2046,7 +2049,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
               geometry: { type: "Point", coordinates: [pin.longitude, pin.latitude] },
               properties: {
                 count: split.close.length,
-                ids: split.close.map(function (item) { return item.id; }).join(",")
+                ids: split.close.map(function (item) { return item.id; }).join(","),
+                spots: split.close.map(function (item) { return item.id + ":" + (item.number || 1); }).join(",")
               }
             }]
           } : emptyCollection());
@@ -2104,8 +2108,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           // A camera just under a whole zoom, such as 11.964 under 12, can still split.
           const ceiling = Math.min(maxZoom, MAX_ZOOM);
           if (expansionZoom > ceiling || sameCoordinates(leaves)) {
+            const spots = leaves.map(function (leaf) {
+              const props = leaf.properties || {};
+              return { id: String(props.id), number: Number(props.number) || 1 };
+            });
             post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
-            post({ type: "cluster", ids: ids });
+            post({ type: "cluster", ids: ids, spots: spots });
             return;
           }
           const center = feature.geometry && feature.geometry.coordinates;
@@ -2121,6 +2129,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         });
       }
       let lastTap = 0;
+      let lastTapPoint = null;
       let touchStart = null;
       let fieldCheckOn = false;
       let plantFeatures = [];
@@ -2132,7 +2141,10 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let heldPin = false;
       function handleTap(point) {
         const now = Date.now();
-        if (now - lastTap < 450) return;
+        // A tap fires both touchend and click. Drop only that repeat (same
+        // place), not a quick tap somewhere else right after a zoom (VC49-01).
+        if (now - lastTap < 450 && lastTapPoint && Math.abs(point.x - lastTapPoint.x) < 24 && Math.abs(point.y - lastTapPoint.y) < 24) return;
+        lastTapPoint = { x: point.x, y: point.y };
         const closeLayers = ["close-cluster", "close-count"].filter(function (layer) { return map.getLayer(layer); });
         const closeHits = closeLayers.length ? map.queryRenderedFeatures(point, { layers: closeLayers }) : [];
         if (closeHits.length) {
@@ -2140,8 +2152,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           const ids = String(rawIds || "").split(",").filter(Boolean);
           if (ids.length) {
             lastTap = now;
+            const spots = String((closeHits[0].properties && closeHits[0].properties.spots) || "").split(",").filter(Boolean).map(function (entry) {
+              const cut = entry.lastIndexOf(":");
+              return { id: entry.slice(0, cut), number: Number(entry.slice(cut + 1)) || 1 };
+            });
             post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
-            post({ type: "cluster", ids: ids });
+            post({ type: "cluster", ids: ids, spots: spots });
             return;
           }
         }
@@ -2202,7 +2218,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             if (!coords) return;
             const key = String(props.id) + ":" + String(props.number || 1);
             if (points.some(function (p) { return p.key === key; })) return;
-            points.push({ key: key, longitude: Number(coords[0]), latitude: Number(coords[1]) });
+            points.push({ key: key, id: String(props.id), number: Number(props.number) || 1, longitude: Number(coords[0]), latitude: Number(coords[1]) });
           });
           const plan = pinGroupTapPlan(points, { zoom: map.getZoom(), ceiling: Math.min(map.getMaxZoom(), MAX_ZOOM) });
           if (plan.action === "zoom") {
@@ -2211,7 +2227,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             return;
           }
           post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
-          post({ type: "cluster", ids: ids });
+          post({ type: "cluster", ids: ids, spots: points.map(function (p) { return { id: p.id, number: p.number }; }) });
         } else {
           rememberCamera();
           post({ type: "log", level: "info", message: "pin-tap " + ids[0] });
@@ -2479,6 +2495,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       });
       let announced = false;
       let didFit = false;
+      let styleParsed = false;
       function fit() {
         if (didFit) return;
         try {
@@ -2638,6 +2655,36 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         markLoaded("load");
         announce();
       });
+      // A silent drop: the style arrived, the tiles never answer. Draw the pins
+      // on the bare map and let the stall check below raise the banner (VC49-05).
+      map.once("style.load", function () {
+        styleParsed = true;
+        setTimeout(function () {
+          if (window.__mapLoadedPosted) return;
+          markLoaded("style-ready tiles-pending");
+          announce();
+        }, ${STYLE_READY_GRACE_MS});
+      });
+      let tileStallSince = 0;
+      setInterval(function () {
+        if (!window.__mapLoadedPosted || tilesBroken || !map.areTilesLoaded) {
+          tileStallSince = 0;
+          return;
+        }
+        if (map.areTilesLoaded()) {
+          tileStallSince = 0;
+          return;
+        }
+        const now = Date.now();
+        if (!tileStallSince) tileStallSince = now;
+        if (now - tileStallSince < ${TILE_STALL_MS}) return;
+        tileStallSince = 0;
+        tileErrors += 1;
+        tilesBroken = true;
+        post({ type: "log", level: "warn", message: "tiles stalled" });
+        post({ type: "tiles-incomplete", reason: "stalled" });
+        retryTiles();
+      }, 1000);
       setTimeout(function () {
         if (!map.loaded()) return;
         markLoaded("loaded-check");

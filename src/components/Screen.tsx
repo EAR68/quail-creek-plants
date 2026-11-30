@@ -51,6 +51,7 @@ export function Screen({
   scrollRef,
   onScroll,
   avoidKeyboard = false,
+  onViewport,
 }: {
   children: ReactNode;
   header?: ReactNode;
@@ -64,6 +65,8 @@ export function Screen({
   onScroll?: (offsetY: number) => void;
   /** Shrinks the screen while the keyboard is open so the focused field stays visible. */
   avoidKeyboard?: boolean;
+  /** The scroll area's visible height and where its content starts (below a sticky header). */
+  onViewport?: (height: number, contentTop: number) => void;
 }) {
   const insets = useSafeAreaInsets();
   const topPad = (topInset ? topInsetPx(insets.top) : 0) + theme.space.md;
@@ -96,6 +99,7 @@ export function Screen({
             },
           ]}
           keyboardShouldPersistTaps="handled"
+          onLayout={onViewport ? (event) => onViewport(event.nativeEvent.layout.height, header ? headerHeight + theme.space.sm : theme.space.sm) : undefined}
           automaticallyAdjustKeyboardInsets={avoidKeyboard}
           scrollEventThrottle={16}
           onScroll={onScroll ? (event) => onScroll(event.nativeEvent.contentOffset.y) : undefined}

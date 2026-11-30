@@ -1,5 +1,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import * as Network from "expo-network";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 
 import { readCatalogEnv } from "@/services/remoteCatalog";
 import { CODE_REJECTED, verifyErrorCopy } from "@/data/fieldCheck";
@@ -18,6 +20,11 @@ type TeamAuthValue = {
   verifyCode: (email: string, token: string, sentAt?: number | null) => Promise<string | null>;
   signOut: () => Promise<void>;
 };
+
+/** The admin check gives up after this, like a save (VC49-04). */
+export const ADMIN_CHECK_TIMEOUT_MS = 15_000;
+/** And tries again after this when it got no answer. */
+export const ADMIN_RECHECK_MS = 30_000;
 
 const TeamAuthContext = createContext<TeamAuthValue | null>(null);
 
@@ -52,21 +59,58 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
     };
   }, [client]);
 
+  /** Bumped on reconnect and on return to the foreground, so a check that failed offline runs again (VC49-04). */
+  const [adminCheck, setAdminCheck] = useState(0);
+  useEffect(() => {
+    const app = AppState.addEventListener("change", (state) => {
+      if (state === "active") setAdminCheck((count) => count + 1);
+    });
+    let wasOnline: boolean | null = null;
+    const net = Network.addNetworkStateListener((state) => {
+      const online = state.isConnected !== false && state.isInternetReachable !== false;
+      if (online && wasOnline !== true) setAdminCheck((count) => count + 1);
+      wasOnline = online;
+    });
+    return () => {
+      app.remove();
+      net.remove();
+    };
+  }, []);
+
   useEffect(() => {
     if (!client || !session?.access_token) return;
     let alive = true;
-    void client.rpc("admin_am_i_admin").then(({ data, error }) => {
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const tryLater = () => {
+      if (alive) retry = setTimeout(() => setAdminCheck((count) => count + 1), ADMIN_RECHECK_MS);
+    };
+    const noAnswer = { data: null, error: { message: "timeout" }, status: 0 };
+    let giveUp: ReturnType<typeof setTimeout> | null = null;
+    const timedOut = new Promise<typeof noAnswer>((resolve) => {
+      giveUp = setTimeout(() => resolve(noAnswer), ADMIN_CHECK_TIMEOUT_MS);
+    });
+    const asked = Promise.resolve(client.rpc("admin_am_i_admin")).then(
+      ({ data, error, status }) => ({ data: data as unknown, error: error as unknown, status }),
+      () => noAnswer,
+    );
+    void Promise.race([asked, timedOut]).then(({ data, error, status }) => {
+      if (giveUp) clearTimeout(giveUp);
       if (!alive) return;
+      // No answer (offline, silent drop, 5xx): keep what we knew and try again later.
+      if (!adminAnswerIsFinal(error, status)) {
+        tryLater();
+        return;
+      }
       const read = readAdminPayload(data);
       setIsAdmin(!error && read.admin);
       setDisplayName(read.displayName);
-    }, () => {
-      if (alive) setIsAdmin(false);
     });
     return () => {
       alive = false;
+      if (retry) clearTimeout(retry);
+      if (giveUp) clearTimeout(giveUp);
     };
-  }, [client, session?.access_token]);
+  }, [client, session?.access_token, adminCheck]);
 
   const sendCode = useCallback(async (email: string) => {
     if (!client) return "Team sign-in is unavailable.";
@@ -110,6 +154,13 @@ export function TeamAuthProvider({ children }: { children: ReactNode }) {
   }), [displayName, isAdmin, ready, refreshAccessToken, sendCode, session, signOut, verifyCode]);
 
   return <TeamAuthContext.Provider value={value}>{children}</TeamAuthContext.Provider>;
+}
+
+/** A real answer from the server, not a dropped connection or a server fault. */
+export function adminAnswerIsFinal(error: unknown, status: number | undefined): boolean {
+  if (!error) return true;
+  const code = Number(status) || 0;
+  return code >= 400 && code < 500;
 }
 
 export function readAdminPayload(data: unknown): { admin: boolean; displayName: string | null } {

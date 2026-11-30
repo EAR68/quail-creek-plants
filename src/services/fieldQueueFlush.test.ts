@@ -16,6 +16,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 
 import { FIELD_QUEUE_KEY } from "@/services/fieldQueue";
 import { flushPending, runFieldQueueFlush, setFieldCheckOpen } from "@/services/fieldQueueFlush";
+import { baseFor, readSpotBases } from "@/services/spotBases";
 
 const item = (requestId: string, spotId: string, userId = "u1", status: FieldQueueItem["status"] = "pending"): FieldQueueItem => ({
   requestId, userId, spotId, kind: "move", baseLat: 31.89, baseLon: -110.94, lat: 31.8901, lon: -110.94,
@@ -108,5 +109,17 @@ describe("runFieldQueueFlush (app start / foreground)", () => {
     await runFieldQueueFlush({ userId: "u1", accessToken: "t", refresh: async () => "t", send: async () => ({ ok: false, code: "spot_changed" }) });
     const left = JSON.parse(env.store.get(FIELD_QUEUE_KEY) ?? "[]") as FieldQueueItem[];
     expect(left).toMatchObject([{ requestId: "a", status: "failed" }]);
+  });
+
+  it("VC49-03: a background flush keeps the server's new position as that spot's base", async () => {
+    env.store.set(FIELD_QUEUE_KEY, JSON.stringify([item("a", "s1")]));
+    await runFieldQueueFlush({
+      userId: "u1", accessToken: "t", refresh: async () => "t",
+      send: async () => ({ ok: true, data: { ok: true, lat: 31.8901, lon: -110.94, revision: 9 } }),
+    });
+    const bases = await readSpotBases();
+    expect(bases.s1).toMatchObject({ latitude: 31.8901, longitude: -110.94, revision: 9 });
+    expect(baseFor(bases, "s1", { latitude: 31.89, longitude: -110.94 })).toEqual({ latitude: 31.8901, longitude: -110.94 });
+    expect(baseFor(bases, "s1", { latitude: 31.8955, longitude: -110.95 })).toEqual({ latitude: 31.8955, longitude: -110.95 });
   });
 });

@@ -9,6 +9,7 @@ const env = vi.hoisted(() => ({
   scrollToEnd: vi.fn(),
   scrollTo: vi.fn(),
   verifyCode: vi.fn(async () => "That code didn't work."),
+  viewport: null as null | ((height: number, contentTop: number) => void),
 }));
 
 function host(name: string) {
@@ -38,8 +39,9 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("expo-router", () => ({ router: { back: vi.fn() } }));
 vi.mock("@/components/Screen", () => ({
-  Screen: (props: { children?: ReactNode; scrollRef?: RefObject<unknown> }) => {
+  Screen: (props: { children?: ReactNode; scrollRef?: RefObject<unknown>; onViewport?: (height: number, contentTop: number) => void }) => {
     if (props.scrollRef) props.scrollRef.current = { scrollToEnd: env.scrollToEnd, scrollTo: env.scrollTo };
+    env.viewport = props.onViewport ?? null;
     return createElement("Screen", null, props.children);
   },
 }));
@@ -130,5 +132,56 @@ describe("team sign-in at large text (VC47-04)", () => {
     const block = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "code-block");
     const signIn = block.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Sign in");
     expect(signIn).toHaveLength(1);
+  });
+
+  it("VC49-07: at 2x with the keyboard up and an error showing, scrolls until Sign in is fully visible", async () => {
+    tree = await toCodeStep();
+    env.scrollTo.mockClear();
+    const block = () => tree!.root.find((node) => String(node.type) === "View" && node.props.testID === "code-block");
+    await act(async () => {
+      block().props.onLayout({ nativeEvent: { layout: { x: 0, y: 612, width: 360, height: 420 } } });
+    });
+    // The screen shrank above the keyboard: 400 px tall, content starts 88 px down (below the Back bar).
+    expect(env.viewport).toBeTypeOf("function");
+    await act(async () => {
+      env.viewport?.(400, 88);
+    });
+    await act(async () => {
+      input(tree!, "6-digit code").props.onChangeText("123456");
+    });
+    await act(async () => {
+      input(tree!, "6-digit code").props.onSubmitEditing();
+      await Promise.resolve();
+    });
+    const signIn = block().findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Sign in")[0];
+    await act(async () => {
+      signIn.props.onLayout({ nativeEvent: { layout: { x: 0, y: 300, width: 360, height: 64 } } });
+    });
+    await act(async () => {
+      env.keyboard.filter((entry) => entry.event === "keyboardDidShow").forEach((entry) => entry.fn());
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    // Sign in bottom = 612 + 300 + 64 = 976 in the column; on screen at 976 + 88 - y. It must be <= 400 - 8.
+    const last = env.scrollTo.mock.calls.at(-1)?.[0] as { y: number };
+    expect(976 + 88 - last.y).toBeLessThanOrEqual(400 - 8);
+    expect(last.y).toBeGreaterThan(612);
+  });
+
+  it("VC49-07: when it all fits, the code field still sits just below the Back bar", async () => {
+    tree = await toCodeStep();
+    env.scrollTo.mockClear();
+    const block = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "code-block");
+    await act(async () => {
+      block.props.onLayout({ nativeEvent: { layout: { x: 0, y: 612, width: 360, height: 180 } } });
+      env.viewport?.(700, 88);
+    });
+    const signIn = block.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Sign in")[0];
+    await act(async () => {
+      signIn.props.onLayout({ nativeEvent: { layout: { x: 0, y: 110, width: 360, height: 64 } } });
+    });
+    await act(async () => {
+      env.keyboard.filter((entry) => entry.event === "keyboardDidShow").forEach((entry) => entry.fn());
+    });
+    expect(env.scrollTo).toHaveBeenLastCalledWith({ y: 612, animated: true });
   });
 });

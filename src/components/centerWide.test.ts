@@ -6,9 +6,11 @@ import { centerButtonLines } from "@/components/centerControl";
 import { toolRowLayout } from "@/components/toolRow";
 
 describe("Center on me at large text (UI Designer vc48 #4)", () => {
-  it("at 2x spans the top row: screen width minus the left margin, the zoom column and 16dp", () => {
+  it("at 2x spans the top row and stays 16dp clear of the zoom column (VC49 cosmetic)", () => {
     const tools = toolRowLayout(2, 390, 56);
-    expect(tools.centerWidth).toBe(390 - 16 - 56 - 16);
+    // The zoom column sits 8dp from the right edge (chrome.rightInset).
+    const zoomLeft = 390 - 8 - 56;
+    expect(zoomLeft - (16 + tools.centerWidth)).toBe(16);
     expect(tools.centerWidth).toBeGreaterThan(tools.panelWidth);
     expect(centerButtonLines(2, tools.centerWidth)).toBe(1);
   });

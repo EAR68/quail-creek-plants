@@ -291,12 +291,150 @@ describe("FieldCheckMode", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(texts(tree)).toContain(adminErrorCopy("timeout"));
+    expect(texts(tree)).toContain("Couldn't undo. Check your connection.");
     env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
     await press(byLabel(tree, "Try again")[0]);
     const undos = env.rpc.mock.calls.filter(([input]) => input.name === "admin_undo_spot");
     expect(undos).toHaveLength(2);
     expect(undos[1][0].body.undo_of).toBe(undos[0][0].body.undo_of);
+  });
+
+  /** A silent drop: the refresh never answers and the request only ends at its own timeout. */
+  function silentDrop() {
+    env.rpc.mockImplementation(((input: { timeoutMs?: number }) =>
+      new Promise((resolve) => setTimeout(() => resolve({ ok: false, code: "timeout" }), input.timeoutMs ?? 15_000))) as never);
+    return () => new Promise<string | null>(() => undefined);
+  }
+
+  it("VC49-06: on a silent drop the confirm error shows 15 s after Yes, token refresh included", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const hang = silentDrop();
+    const { tree, ref } = await render({ refreshAccessToken: hang });
+    await openSheet(tree, ref);
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(14_000);
+    });
+    expect(texts(tree)).not.toContain(adminErrorCopy("timeout"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100);
+    });
+    expect(texts(tree)).toContain(adminErrorCopy("timeout"));
+  });
+
+  it("VC49-06: on a silent drop the move save error shows 15 s after Save, token refresh included", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const hang = silentDrop();
+    const { tree, ref } = await render({ refreshAccessToken: hang });
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    await press(tree.root.findAll((node) => String(node.type) === "Pressable" && String(node.props.accessibilityLabel ?? "").startsWith("Move pin "))[0]);
+    await press(byLabel(tree, "Save")[0]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_100);
+    });
+    expect(texts(tree)).toContain(adminErrorCopy("could_not_save"));
+    expect(byLabel(tree, "Try again").length).toBeGreaterThan(0);
+  });
+
+  it("VC49-06 / cosmetic: a failed online undo says so in 15 s, as an undo", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    await press(tree.root.findAll((node) => String(node.type) === "Pressable" && String(node.props.accessibilityLabel ?? "").startsWith("Move pin "))[0]);
+    await press(byLabel(tree, "Save")[0]);
+    await act(async () => {
+      ref.current?.selectSpot("ocotillo", 1);
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const hang = silentDrop();
+    tree.update(createElement(FieldCheckMode, { ...props({ refreshAccessToken: hang }), ref }));
+    await press(byLabel(tree, "Undo")[0]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_100);
+    });
+    expect(texts(tree)).toContain("Couldn't undo. Check your connection.");
+    expect(texts(tree)).not.toContain(adminErrorCopy("timeout"));
+  });
+
+  it("VC49-03: after a queued move flushes, the next edit of that spot uses the server's new position as its base", async () => {
+    env.store.set(FIELD_QUEUE_KEY, JSON.stringify([{
+      requestId: "r1", userId: "u1", spotId: "ocotillo-1", kind: "move", baseLat: 31.89368, baseLon: -110.94342,
+      lat: 31.89368, lon: -110.94337, source: "arrows", allowFar: false, undoOf: null, status: "pending", updatedAt: 1,
+    }]));
+    env.rpc.mockImplementation((async (input: { name: string; body: Record<string, unknown> }) =>
+      input.body.request_id === "r1"
+        ? { ok: true as const, data: { ok: true, location_id: "ocotillo-1", lat: 31.89368, lon: -110.943367, revision: 42 } }
+        : { ok: true as const, data: null }) as never);
+    const { tree, ref } = await render();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(env.rpc.mock.calls.map(([input]) => input.body.request_id)).toEqual(["r1"]);
+    // The catalog has not caught up yet: props.plants still has the old spot.
+    await act(async () => {
+      ref.current?.selectSpot("ocotillo", 1);
+    });
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    const confirm = env.rpc.mock.calls.map(([input]) => input).find((input) => input.name === "admin_confirm_spot");
+    expect(confirm?.body).toMatchObject({ base_lat: 31.89368, base_lon: -110.943367 });
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    await press(tree.root.findAll((node) => String(node.type) === "Pressable" && String(node.props.accessibilityLabel ?? "").startsWith("Move pin "))[0]);
+    await press(byLabel(tree, "Save")[0]);
+    const move = env.rpc.mock.calls.map(([input]) => input).filter((input) => input.name === "admin_move_spot").pop();
+    expect(move?.body).toMatchObject({ base_lat: 31.89368, base_lon: -110.943367 });
+  });
+
+  it("VC49-03: the base sticks until the catalog moves the spot itself", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    await press(tree.root.findAll((node) => String(node.type) === "Pressable" && String(node.props.accessibilityLabel ?? "").startsWith("Move pin "))[0]);
+    env.rpc.mockImplementation((async () => ({ ok: true as const, data: { ok: true, lat: 31.89373, lon: -110.94342, revision: 7 } })) as never);
+    await press(byLabel(tree, "Save")[0]);
+    const moved = plants.map((plant) => ({ ...plant, locations: plant.locations.map((spot) => spot.id === "ocotillo-1" ? { ...spot, latitude: 31.8945, longitude: -110.9445 } : spot) }));
+    await act(async () => {
+      tree.update(createElement(FieldCheckMode, { ...props({ plants: moved as PlantView[] }), ref }));
+    });
+    await act(async () => {
+      ref.current?.selectSpot("ocotillo", 1);
+    });
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    const confirm = env.rpc.mock.calls.map(([input]) => input).find((input) => input.name === "admin_confirm_spot");
+    expect(confirm?.body).toMatchObject({ base_lat: 31.8945, base_lon: -110.9445 });
+  });
+
+  it("VC49-01: a tapped group of pins that can't be split shows a spot list in Field check, and a row opens that spot", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.showGroup([{ plantId: "ocotillo", number: 1 }, { plantId: "ocotillo", number: 2 }]);
+    });
+    const list = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "group-list");
+    expect(texts(tree)).toContain("2 spots here");
+    const rows = list.findAll((node) => String(node.type) === "Pressable" && String(node.props.accessibilityLabel ?? "").startsWith("Ocotillo · Spot"));
+    expect(rows.map((row) => row.props.accessibilityLabel)).toEqual(["Ocotillo · Spot 1", "Ocotillo · Spot 2"]);
+    await press(rows[1]);
+    expect(tree.root.findAll((node) => node.props.testID === "group-list")).toHaveLength(0);
+    expect(texts(tree)).toContain("Ocotillo · Spot 2");
+    expect(byLabel(tree, "Position confirmed").length).toBeGreaterThan(0);
+  });
+
+  it("VC49-01: the spot list closes with Close and writes nothing", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.showGroup([{ plantId: "ocotillo", number: 1 }, { plantId: "ocotillo", number: 2 }]);
+    });
+    await press(byLabel(tree, "Close spot list")[0]);
+    expect(tree.root.findAll((node) => node.props.testID === "group-list")).toHaveLength(0);
+    expect(env.rpc).not.toHaveBeenCalled();
   });
 
   it("VC48-03: the move-mode scale bar follows the map zoom", async () => {

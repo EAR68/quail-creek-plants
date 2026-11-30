@@ -1,6 +1,18 @@
 /** How long a resumed map may stay silent before we treat the WebView as dead. */
 export const MAP_HEARTBEAT_TIMEOUT_MS = 2500;
 
+/**
+ * After map-loaded, the page has this long to finish setting up (pins drawn,
+ * "ready"). A page that stays blank past it is reloaded, keeping the view (VC49-05).
+ */
+export const MAP_READY_TIMEOUT_MS = 15_000;
+
+/**
+ * A silent drop keeps the phone "online", so no reconnect event ever retries
+ * the missing tiles. While the banner is up they are asked for again this often (VC49-05).
+ */
+export const TILE_RECHECK_MS = 20_000;
+
 /** Tile-source reloads after a gap, then we leave the banner up. */
 export const MAP_TILE_RETRY_LIMIT = 2;
 

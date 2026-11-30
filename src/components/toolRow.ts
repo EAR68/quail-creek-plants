@@ -18,6 +18,10 @@ export const MAP_TOOL_FACE = {
   elevation: 2,
 } as const;
 const COLUMN_LEFT = 16;
+/** The map's zoom column is this far from the right edge (chrome.rightInset). */
+const ZOOM_RIGHT = 8;
+/** Clear space between Center on me and the zoom column. */
+const CENTER_GAP = 16;
 /** Measured at 20px semibold, the button type size, then scaled with the phone text. */
 const LABEL_PX: Record<string, number> = {
   "Show list": 88,
@@ -56,7 +60,9 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth 
   const panelWidth = stacked ? Math.min(maxWidth, Math.max(longest, MIN_TAP)) : sideBySide;
   const fits = MAP_TOOL_LABELS.every((label) => toolLabelWidth(label, fontScale) <= panelWidth - PAD_X * 2);
   // At large text, Center on me gets the whole top row left of the zoom column so it stays on one line.
-  const centerWidth = Number(fontScale) >= 1.5 ? Math.max(panelWidth, maxWidth) : panelWidth;
+  // The zoom column sits ZOOM_RIGHT from the edge; keep a 16dp gap to it.
+  const centerRoom = Math.round(viewportWidth) - COLUMN_LEFT - ZOOM_RIGHT - reserve - CENTER_GAP;
+  const centerWidth = Number(fontScale) >= 1.5 ? Math.max(panelWidth, centerRoom) : panelWidth;
   return {
     panelWidth,
     centerWidth,

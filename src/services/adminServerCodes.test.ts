@@ -99,7 +99,8 @@ describe("server error codes (VC48-05)", () => {
     expect(down).toEqual({ ok: false, code: "server_error" });
     const raised = await callAdminRpc({
       origin: "https://example.test", anonKey: "anon", accessToken: "t", name: "admin_move_spot", body: {},
-      fetcher: async () => new Response(JSON.stringify({ code: "P0002", message: "spot_not_found" }), { status: 400 }),
+      // PostgREST answers P0002 with HTTP 500 (see stagingErrors.test.ts for the real capture).
+      fetcher: async () => new Response(JSON.stringify({ code: "P0002", message: "spot_not_found" }), { status: 500 }),
     });
     expect(raised).toEqual({ ok: false, code: "spot_not_found" });
   });

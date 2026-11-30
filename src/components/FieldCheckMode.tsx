@@ -34,13 +34,16 @@ import {
   saveTimedOut,
   stepAccessibilityLabel,
   undoToastVisible,
+  wasHereLabelBox,
   wasHereOffset,
   wholeMeters,
   type ArrowDirection,
 } from "@/data/fieldCheck";
 import { visibleSpots } from "@/data/plantSpots";
 import type { PlantView } from "@/data/types";
-import { adminErrorCopy } from "@/services/adminRpc";
+import { adminErrorCopy, undoErrorCopy } from "@/services/adminRpc";
+import { SAVE_BUDGET_MS, saveDeadline, timeLeft } from "@/services/saveBudget";
+import { baseFor, readSpotBases, recordBase, serverPosition, type SpotBases, writeSpotBases } from "@/services/spotBases";
 import {
   FIELD_QUEUE_KEY,
   enqueueFieldEdit,
@@ -58,6 +61,8 @@ type SpotRef = { plantId: string; number: number; name: string; locationId: stri
 export type FieldCheckHandle = {
   startMove: (plantId: string, spotNumber: number) => void;
   selectSpot: (plantId: string, spotNumber: number) => void;
+  /** Pins that overlap even at max zoom: list them so one can be picked (VC49-01). */
+  showGroup: (spots: readonly { plantId: string; number: number }[]) => void;
 };
 
 type Step = 1 | 5 | 20;
@@ -113,6 +118,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [confirmSaving, setConfirmSaving] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
   const [notice, setNotice] = useState<{ message: string; retry: () => void } | null>(null);
+  const [bases, setBases] = useState<SpotBases>({});
+  const [group, setGroup] = useState<SpotRef[]>([]);
+  const basesLoaded = useRef(false);
   const screen = useWindowDimensions();
   /** The move-mode map strip is at least 40% of the screen. The panel scrolls instead. */
   const moveStripMin = Math.ceil(screen.height * 0.4);
@@ -137,6 +145,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         // A broken queue is ignored. The catalog is unchanged.
       }
     }).catch(() => undefined).finally(() => setQueueLoaded(true));
+    readSpotBases().then((stored) => setBases((current) => ({ ...stored, ...current }))).catch(() => undefined).finally(() => {
+      basesLoaded.current = true;
+    });
     AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader).catch(() => undefined);
     const sub = AccessibilityInfo.addEventListener("screenReaderChanged", setScreenReader);
     Network.getNetworkStateAsync().then((state) => {
@@ -158,6 +169,27 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   }, [queue, queueLoaded]);
 
   useEffect(() => {
+    if (!basesLoaded.current) return;
+    void writeSpotBases(bases);
+  }, [bases]);
+
+  function catalogSpot(spotId: string): { latitude: number; longitude: number } | null {
+    for (const plant of props.plants) {
+      const spot = visibleSpots(plant.locations).find((entry) => entry.id === spotId);
+      if (spot) return { latitude: spot.latitude, longitude: spot.longitude };
+    }
+    return null;
+  }
+
+  /** Keep the server's answer as this spot's base until the catalog moves it (VC49-03). */
+  function rememberServer(spotId: string, data: unknown) {
+    const position = serverPosition(data);
+    if (!position) return;
+    setBases((current) => recordBase(current, spotId, data, catalogSpot(spotId)));
+    setSelected((current) => current && current.locationId === spotId ? { ...current, latitude: position.latitude, longitude: position.longitude } : current);
+  }
+
+  useEffect(() => {
     if (!toast) return;
     const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
@@ -168,13 +200,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     if (!plant) return null;
     const spot = visibleSpots(plant.locations)[number - 1];
     if (!spot?.id) return null;
+    const base = baseFor(bases, spot.id, { latitude: spot.latitude, longitude: spot.longitude });
     return {
       plantId,
       number,
       name: plant.commonName,
       locationId: spot.id,
-      latitude: spot.latitude,
-      longitude: spot.longitude,
+      latitude: base.latitude,
+      longitude: base.longitude,
     };
   }
 
@@ -212,7 +245,23 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     selectSpot(plantId: string, spotNumber: number) {
       const spot = spotFrom(plantId, spotNumber);
       if (!spot || moving) return;
+      setGroup([]);
       setSelected(spot);
+    },
+    showGroup(spots) {
+      if (moving) return;
+      const found = spots
+        .map((entry) => spotFrom(entry.plantId, entry.number))
+        .filter((entry): entry is SpotRef => Boolean(entry));
+      if (found.length === 1) {
+        setGroup([]);
+        setSelected(found[0]!);
+        return;
+      }
+      if (!found.length) return;
+      setSelected(null);
+      setGroup(found);
+      AccessibilityInfo.announceForAccessibility(`${found.length} spots here. Pick one.`);
     },
   }));
 
@@ -262,6 +311,18 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
   const mapZoom = props.mapZoom ?? MOVE_ZOOM;
   const bar = scaleBar(draft?.latitude ?? 0, mapZoom);
+  const wasHereLabel = origin && draft
+    ? wasHereLabelBox({
+        origin: wasHereOffset(origin, draft, mapZoom),
+        pins: moving
+          ? props.plants.flatMap((plant) => visibleSpots(plant.locations))
+              .filter((spot) => spot.id && spot.id !== selected?.locationId)
+              .map((spot) => wasHereOffset({ latitude: spot.latitude, longitude: spot.longitude }, draft, mapZoom))
+              .filter((point) => Math.abs(point.x) < 600 && Math.abs(point.y) < 600)
+          : [],
+        fontScale: props.fontScale,
+      })
+    : { left: 0, top: 0, width: 0, height: 0, text: "Was here" };
   const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
 
   function chooseStep(next: Step) {
@@ -340,15 +401,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
    * A token refresh on a dead network can hang far longer than the save
    * timeout. Give it a few seconds, then use the current token (VC48-02).
    */
-  function refreshToken(): Promise<string | null> {
+  function refreshToken(deadline?: number): Promise<string | null> {
+    const wait = deadline === undefined ? REFRESH_WAIT_MS : Math.min(REFRESH_WAIT_MS, timeLeft(deadline));
     return Promise.race([
       props.refreshAccessToken().catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), REFRESH_WAIT_MS)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), wait)),
     ]);
   }
 
-  function send(item: FieldQueueItem, allowFar: boolean, token: string) {
-    return sendFieldEdit(item, allowFar, token);
+  /** With a deadline, the request only gets what is left of the tap's 15 s (VC49-06). */
+  function send(item: FieldQueueItem, allowFar: boolean, token: string, deadline?: number) {
+    return sendFieldEdit(item, allowFar, token, deadline === undefined ? undefined : timeLeft(deadline));
   }
 
   async function save(allowFar: boolean) {
@@ -382,15 +445,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       AccessibilityInfo.announceForAccessibility(queuedSaveToast(selected.number));
       return;
     }
-    const token = freshSaveToken(await refreshToken(), props.accessToken);
-    if (!token) {
-      setPhase("error");
-      setErrorCode("could_not_save");
-      setError(adminErrorCopy("could_not_save"));
-      return;
-    }
-    setPhase("saving");
     const started = Date.now();
+    const deadline = saveDeadline(started);
+    setPhase("saving");
     saveStarted.current = started;
     const generation = saveToken.current + 1;
     saveToken.current = generation;
@@ -401,17 +458,30 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         setErrorCode("could_not_save");
         setError(adminErrorCopy("could_not_save"));
       }
-    }, 15_000);
-    const result = await send(item, allowFar, token);
-    clearTimeout(timer);
+    }, SAVE_BUDGET_MS);
+    const token = freshSaveToken(await refreshToken(deadline), props.accessToken);
+    if (saveToken.current !== generation) return;
+    if (!token) {
+      clearTimeout(timer);
+      saveToken.current += 1;
+      setPhase("error");
+      setErrorCode("could_not_save");
+      setError(adminErrorCopy("could_not_save"));
+      return;
+    }
+    const result = await send(item, allowFar, token, deadline);
     if (saveToken.current !== generation) return;
     if (!result.ok && result.code === "request_mismatch") {
-      const replay = await send(item, allowFar, freshSaveToken(await refreshToken(), token) ?? token);
+      const replay = await send(item, allowFar, freshSaveToken(await refreshToken(deadline), token) ?? token, deadline);
+      clearTimeout(timer);
+      if (saveToken.current !== generation) return;
       if (replay.ok) {
+        rememberServer(item.spotId, replay.data);
         finishSave(item, next);
         return;
       }
     }
+    clearTimeout(timer);
     if (!result.ok) {
       setPhase("error");
       setErrorCode(result.code);
@@ -419,6 +489,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       persist(next.map((entry) => entry.requestId === item.requestId ? { ...entry, status: "failed" } : entry));
       return;
     }
+    rememberServer(item.spotId, result.data);
     finishSave(item, next.filter((entry) => entry.requestId !== item.requestId));
   }
 
@@ -482,6 +553,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         send: (item, current) => send(item, item.allowFar, current),
       });
       setQueue((current) => applyFlush(current, outcome));
+      for (const [, answer] of Object.entries(outcome.answers ?? {})) rememberServer(answer.spotId, answer.data);
       setWaiting(false);
       const sentItems = pending.filter((item) => outcome.sent.includes(item.requestId));
       if (sentItems.length) {
@@ -611,8 +683,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             <View style={styles.movePinDot} />
           </View>
           {showWasHereMarker(movedMeters(origin, draft)) ? (
-            <View style={[styles.wasHere, { transform: [{ translateX: wasHereOffset(origin, draft, mapZoom).x }, { translateY: wasHereOffset(origin, draft, mapZoom).y }] }]}>
-              <AppText>Was here</AppText>
+            <View testID="was-here" style={[styles.wasHere, { width: wasHereLabel.width, transform: [{ translateX: wasHereLabel.left }, { translateY: wasHereLabel.top }] }]}>
+              <AppText numberOfLines={1}>{wasHereLabel.text}</AppText>
             </View>
           ) : null}
           <View style={styles.scaleRow}>
@@ -695,6 +767,36 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               </AppText>
             </Pressable>
           </View>
+        </View>
+      ) : group.length > 1 ? (
+        <View
+          testID="group-list"
+          style={styles.sheetWrap}
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            if (height > 0) props.onCoverHeight?.(height);
+          }}
+        >
+          <ScrollView contentContainerStyle={styles.sheet}>
+            <AppText kind="title3" accessibilityRole="header">{`${group.length} spots here`}</AppText>
+            {group.map((spot) => (
+              <Pressable
+                key={spot.locationId}
+                accessibilityRole="button"
+                accessibilityLabel={`${spot.name} · Spot ${spot.number}`}
+                onPress={() => {
+                  setGroup([]);
+                  setSelected(spot);
+                }}
+                style={[styles.sheetButton, styles.sheetPlain]}
+              >
+                <AppText kind="button" color={theme.colors.sky}>{`${spot.name} · Spot ${spot.number}`}</AppText>
+              </Pressable>
+            ))}
+            <Pressable accessibilityRole="button" accessibilityLabel="Close spot list" onPress={() => setGroup([])} style={[styles.sheetButton, styles.sheetClose]}>
+              <AppText kind="button">Close</AppText>
+            </Pressable>
+          </ScrollView>
         </View>
       ) : selected ? (
         <View
@@ -911,19 +1013,21 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       persist(enqueueFieldEdit(queue, item));
       return;
     }
-    const tokenNow = freshSaveToken(await refreshToken(), props.accessToken);
+    const deadline = saveDeadline();
+    const tokenNow = freshSaveToken(await refreshToken(deadline), props.accessToken);
     if (!tokenNow) {
-      failedConfirm("could_not_save");
+      failedConfirm(timeLeft(deadline) > 0 ? "could_not_save" : "timeout");
       return;
     }
-    let result = await send(item, false, tokenNow);
+    let result = await send(item, false, tokenNow, deadline);
     if (!result.ok && result.code === "request_mismatch") {
-      result = await send(item, false, freshSaveToken(await refreshToken(), tokenNow) ?? tokenNow);
+      result = await send(item, false, freshSaveToken(await refreshToken(deadline), tokenNow) ?? tokenNow, deadline);
     }
     if (!result.ok) {
       failedConfirm(result.code);
       return;
     }
+    rememberServer(target.locationId, result.data);
     setChecks((current) => ({ ...current, [target.locationId]: { at: new Date().toISOString(), by: props.checkerName } }));
     AccessibilityInfo.announceForAccessibility(`Spot ${target.number} confirmed`);
     props.onRefreshCatalog();
@@ -968,17 +1072,19 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     setUndoBusy(true);
     setNotice(null);
     try {
-      const undoToken = freshSaveToken(await refreshToken(), props.accessToken);
-      const result = undoToken ? await send(item, false, undoToken) : { ok: false as const, code: "could_not_save" };
+      const deadline = saveDeadline();
+      const undoToken = freshSaveToken(await refreshToken(deadline), props.accessToken);
+      const result = undoToken ? await send(item, false, undoToken, deadline) : { ok: false as const, code: "could_not_save" };
       if (result.ok) {
+        rememberServer(spot.locationId, result.data);
         clearCheck(spot.locationId);
         setToast(null);
         props.onRefreshCatalog();
         AccessibilityInfo.announceForAccessibility(`Move undone. Spot ${spot.number} is back where it was.`);
         return;
       }
-      setNotice({ message: adminErrorCopy(result.code), retry: () => void sendUndo(item, spot) });
-      AccessibilityInfo.announceForAccessibility(adminErrorCopy(result.code));
+      setNotice({ message: undoErrorCopy(result.code), retry: () => void sendUndo(item, spot) });
+      AccessibilityInfo.announceForAccessibility(undoErrorCopy(result.code));
     } finally {
       setUndoBusy(false);
     }
@@ -1107,7 +1213,7 @@ const styles = StyleSheet.create({
   wasHere: {
     position: "absolute",
     top: "50%",
-    alignSelf: "center",
+    left: "50%",
     backgroundColor: theme.colors.sand,
     paddingHorizontal: 6,
     paddingVertical: 2,

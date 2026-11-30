@@ -23,6 +23,8 @@ import type { MapChromePayload } from "@/components/safeInset";
 import { colors } from "@/theme/colors";
 import {
   MAP_HEARTBEAT_TIMEOUT_MS,
+  MAP_READY_TIMEOUT_MS,
+  TILE_RECHECK_MS,
   beginResumeCheck,
   heartbeatArrived,
   planTileRetry,
@@ -65,7 +67,8 @@ export function PlantMap({
   pins: MapPinInput[];
   userLocation?: LatLon | null;
   onSelect?: (id: string, spot?: number) => void;
-  onCluster?: (ids: string[]) => void;
+  /** Pins that overlap even at max zoom. `spots` names each pin's plant and spot number. */
+  onCluster?: (ids: string[], spots?: { id: string; number: number }[]) => void;
   onSpotList?: () => void;
   /** Zoom this one spot. Other spots of the plant stay on the map. */
   spotFocus?: { longitude: number; latitude: number } | null;
@@ -127,6 +130,10 @@ export function PlantMap({
   const htmlRef = useRef(html);
   const [boot, setBoot] = useState(0);
   const recovering = useRef(false);
+  // The view to put back after a reload, taken before the new page posts its own framing (VC49-05).
+  const recoverySnapshot = useRef<MapSnapshot | null>(null);
+  const everReady = useRef(false);
+  const readyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const waitingBeat = useRef<number | null>(null);
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tileRetries = useRef(0);
@@ -157,14 +164,22 @@ export function PlantMap({
     spotPaddingTop: spotSetPaddingTop,
     spotPaddingBottom: spotSetPaddingBottom,
   };
-  const loseProcess = useCallback((reason: "process-gone" | "heartbeat-missed" | "webgl-lost" = "process-gone") => {
-    console.warn(`QC.Map reload ${reason}`);
+  const holdView = useCallback(() => {
+    if (!recoverySnapshot.current) {
+      recoverySnapshot.current = { ...snapshot.current, center: viewPoint.current, zoom: viewZoom.current };
+    }
     recovering.current = true;
+  }, []);
+  const loseProcess = useCallback((reason: "process-gone" | "heartbeat-missed" | "webgl-lost" | "not-ready" = "process-gone") => {
+    console.warn(`QC.Map reload ${reason}`);
+    holdView();
+    if (readyTimer.current) clearTimeout(readyTimer.current);
+    readyTimer.current = null;
     waitingBeat.current = null;
     if (resumeTimer.current) clearTimeout(resumeTimer.current);
     setBoot((value) => value + 1);
     setStatus({ token: htmlRef.current, ...initialMapLoad() });
-  }, []);
+  }, [holdView]);
   if (status.token !== html) {
     setStatus({ token: html, ...initialMapLoad() });
     if (attempt !== 0) setAttempt(0);
@@ -214,6 +229,7 @@ export function PlantMap({
       });
       if (decision.retry) {
         retriesUsed.current += 1;
+        if (everReady.current) holdView();
         setGeneration((value) => value + 1);
         mapRef.current?.reload();
         return;
@@ -232,7 +248,7 @@ export function PlantMap({
     } finally {
       gating.current = false;
     }
-  }, []);
+  }, [holdView]);
 
   useEffect(() => {
     if (ready || failed) return;
@@ -283,6 +299,7 @@ export function PlantMap({
     let cancelled = false;
     const retryNow = () => {
       if (!failedRef.current) return;
+      if (everReady.current) holdView();
       retriesUsed.current = 0;
       afterReconnect.current = true;
       setAttempt(0);
@@ -370,10 +387,16 @@ export function PlantMap({
   }
   useEffect(() => {
     if (!ready) return;
+    everReady.current = true;
     if (recovering.current) {
       recovering.current = false;
-      for (const command of recoveryCommands(snapshot.current)) applyRecovery(command);
-      return;
+      const held = recoverySnapshot.current ?? snapshot.current;
+      recoverySnapshot.current = null;
+      const commands = recoveryCommands(held);
+      if (commands.length) {
+        for (const command of commands) applyRecovery(command);
+        return;
+      }
     }
     if (spotSetId && spotFocus) {
       mapRef.current?.focusOneSpot(spotFocus.longitude, spotFocus.latitude, reduceMotion);
@@ -404,6 +427,24 @@ export function PlantMap({
       if (resumeTimer.current) clearTimeout(resumeTimer.current);
     };
   }, [loseProcess]);
+
+  useEffect(() => () => {
+    if (readyTimer.current) clearTimeout(readyTimer.current);
+  }, []);
+
+  // A silent drop never flips the phone offline, so nothing else retries the
+  // missing tiles. Keep asking while the banner is up, and on return to the app (VC49-05).
+  useEffect(() => {
+    if (!tilesIncomplete || !ready) return;
+    const timer = setInterval(() => mapRef.current?.retryTiles(), TILE_RECHECK_MS);
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") mapRef.current?.retryTiles();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [ready, tilesIncomplete]);
 
   useEffect(() => {
     if (failed) onAvailability?.(false, { network: failureNetwork.current });
@@ -436,6 +477,7 @@ export function PlantMap({
       const message = JSON.parse(raw) as MapBridgeMessage & {
         id?: string;
         ids?: string[];
+        spots?: unknown[];
         spot?: number | string | null;
       };
       const line = mapLogLine(message);
@@ -449,6 +491,11 @@ export function PlantMap({
         }
       }
       if (message.type === "map-loaded") {
+        if (readyTimer.current) clearTimeout(readyTimer.current);
+        readyTimer.current = setTimeout(() => {
+          readyTimer.current = null;
+          loseProcess("not-ready");
+        }, MAP_READY_TIMEOUT_MS);
         setStatus((current) => {
           const next = { ...current, ...reduceMapMessage(current, message) };
           statusRef.current = next;
@@ -500,6 +547,8 @@ export function PlantMap({
         onTiles?.(false);
       }
       if (message.type === "ready") {
+        if (readyTimer.current) clearTimeout(readyTimer.current);
+        readyTimer.current = null;
         setStatus((current) => {
           const next = { ...current, loaded: true };
           statusRef.current = next;
@@ -510,7 +559,16 @@ export function PlantMap({
         const spot = typeof message.spot === "number" ? message.spot : Number(message.spot);
         onSelect?.(message.id, Number.isFinite(spot) && spot > 0 ? spot : undefined);
       }
-      if (message.type === "cluster" && Array.isArray(message.ids)) onCluster?.(message.ids);
+      if (message.type === "cluster" && Array.isArray(message.ids)) {
+        const spots = Array.isArray(message.spots)
+          ? (message.spots as unknown[])
+              .map((entry) => entry as { id?: unknown; number?: unknown })
+              .filter((entry) => typeof entry.id === "string")
+              .map((entry) => ({ id: String(entry.id), number: Number(entry.number) || 1 }))
+          : undefined;
+        if (spots) onCluster?.(message.ids, spots);
+        else onCluster?.(message.ids);
+      }
       if (message.type === "spot-list") onSpotList?.();
     } catch {
       // Ignore messages that are not from our map page.

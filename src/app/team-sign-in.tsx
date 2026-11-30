@@ -10,6 +10,9 @@ import { TEAM_SIGN_IN_INTRO, emailLooksValid, teamSignInStage } from "@/data/tea
 import { useTeamAuth } from "@/state/TeamAuth";
 import { theme } from "@/theme/theme";
 
+/** Space kept between Sign in and the keyboard. */
+const SIGN_IN_MARGIN = 8;
+
 export default function TeamSignInScreen() {
   const team = useTeamAuth();
   const [email, setEmail] = useState("");
@@ -23,6 +26,9 @@ export default function TeamSignInScreen() {
   const codeRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
   const codeY = useRef<number | null>(null);
+  const viewport = useRef<{ height: number; contentTop: number } | null>(null);
+  const signInBox = useRef<{ y: number; height: number } | null>(null);
+  const keyboardUp = useRef(false);
   const resendWasEnabled = useRef(false);
   const resend = notice === "sent" && countdownFrom != null ? resendCodeLabel(countdownFrom, now) : { enabled: false, label: busy ? "Sending…" : "Send a new code" };
   const resendFace = resendButtonFace(resend.enabled);
@@ -52,10 +58,19 @@ export default function TeamSignInScreen() {
   // Scroll the code block (label, field, error, Sign in) to just below the
   // sticky Back bar. Scrolling to the end pushed the field under the bar at
   // 2x (VC48-01). The screen's top padding already clears the bar.
+  // If label, field, error and Sign in don't all fit above the keyboard,
+  // scroll further so Sign in is fully visible (VC49-07).
   function scrollToCode() {
     const y = codeY.current;
     if (y == null) return;
-    scrollRef.current?.scrollTo({ y: Math.max(0, Math.round(y)), animated: true });
+    let target = y;
+    const view = viewport.current;
+    const button = signInBox.current;
+    if (view && button) {
+      const bottom = y + button.y + button.height;
+      target = Math.max(y, bottom + view.contentTop - view.height + SIGN_IN_MARGIN);
+    }
+    scrollRef.current?.scrollTo({ y: Math.max(0, Math.round(target)), animated: true });
   }
 
   // At large text the keyboard opens after the field is focused and the
@@ -63,10 +78,26 @@ export default function TeamSignInScreen() {
   useEffect(() => {
     if (!stage.codeField) return;
     const shown = Keyboard.addListener("keyboardDidShow", () => {
+      keyboardUp.current = true;
       scrollToCode();
+      // The screen finishes shrinking a moment later; measure again.
+      setTimeout(scrollToCode, 60);
     });
-    return () => shown.remove();
+    const hidden = Keyboard.addListener("keyboardDidHide", () => {
+      keyboardUp.current = false;
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
   }, [stage.codeField]);
+
+  // An error box pushes Sign in down while the keyboard is up.
+  useEffect(() => {
+    if (!stage.codeField || !keyboardUp.current) return;
+    const timer = setTimeout(scrollToCode, 60);
+    return () => clearTimeout(timer);
+  }, [error, stage.codeField]);
 
   function submitCode() {
     if (busy || code.replace(/\D/g, "").length !== 6) return;
@@ -114,7 +145,15 @@ export default function TeamSignInScreen() {
   }
 
   return (
-    <Screen avoidKeyboard scrollRef={scrollRef} header={<BackBar label="Back" />} landmark="Team sign-in">
+    <Screen
+      avoidKeyboard
+      scrollRef={scrollRef}
+      header={<BackBar label="Back" />}
+      landmark="Team sign-in"
+      onViewport={(height, contentTop) => {
+        viewport.current = { height, contentTop };
+      }}
+    >
       <AppText kind="title1" accessibilityRole="header">Team sign-in</AppText>
       <AppText>{TEAM_SIGN_IN_INTRO}</AppText>
       {stage.email ? (
@@ -172,7 +211,16 @@ export default function TeamSignInScreen() {
             </View>
           ) : null}
           {stage.signIn ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Sign in" disabled={busy} onPress={() => void verify()} style={styles.signIn}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Sign in"
+              disabled={busy}
+              onPress={() => void verify()}
+              onLayout={(event) => {
+                signInBox.current = { y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height };
+              }}
+              style={styles.signIn}
+            >
               <AppText style={styles.actionLabel} color={theme.colors.onColor}>Sign in</AppText>
             </Pressable>
           ) : null}

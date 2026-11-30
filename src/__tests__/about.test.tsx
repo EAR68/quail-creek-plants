@@ -36,6 +36,11 @@ vi.mock("react-native", () => ({
   View: host("View"),
   useWindowDimensions: () => ({ width: 400, height: 800, scale: 1, fontScale: 1 }),
   PixelRatio: { get: () => 1, getFontScale: () => 1 },
+  AppState: { addEventListener: () => ({ remove() {} }) },
+}));
+
+vi.mock("expo-network", () => ({
+  addNetworkStateListener: () => ({ remove() {} }),
 }));
 
 vi.mock("react-native-gesture-handler", () => ({

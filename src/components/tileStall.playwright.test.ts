@@ -1,0 +1,79 @@
+import { createServer } from "node:http";
+import { existsSync } from "node:fs";
+
+import { chromium, type Browser } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import { TILE_STALL_MS } from "@/components/mapPageScript";
+
+const GL_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"];
+
+async function launchBrowser(): Promise<Browser | null> {
+  try {
+    return await chromium.launch({ headless: true, args: GL_ARGS });
+  } catch {
+    for (const executablePath of ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path) => existsSync(path))) {
+      try {
+        return await chromium.launch({ executablePath, headless: true, args: GL_ARGS });
+      } catch {
+        // Next.
+      }
+    }
+  }
+  return null;
+}
+
+const pins: MapPinInput[] = [
+  { id: "ocotillo", name: "Ocotillo", number: 1, latitude: 31.89368, longitude: -110.94342, color: "#2F5D3A", glyph: "🌵" },
+  { id: "lantana", name: "Lantana", number: 1, latitude: 31.8933, longitude: -110.944, color: "#2F5D3A", glyph: "🌸" },
+];
+
+type Posted = { type: string; name?: string; message?: string };
+type Win = { __posts: Posted[]; __qcMap?: { getLayer: (id: string) => unknown } };
+
+describe("VC49-05: a connection that hangs (silent drop) during the first load", () => {
+  let server: ReturnType<typeof createServer>;
+  let origin = "";
+  let browser: Browser | null = null;
+  const html = buildMapHtml(pins);
+
+  beforeAll(async () => {
+    server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(html);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no test server");
+    origin = `http://127.0.0.1:${address.port}`;
+    browser = await launchBrowser();
+  }, 30000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("still draws the pins, says part of the map didn't load, and does not sit blank", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await browser.newPage({ viewport: { width: 412, height: 915 } });
+    try {
+      await page.addInitScript(() => {
+        const win = window as unknown as Win & { ReactNativeWebView: { postMessage: (text: string) => void } };
+        win.__posts = [];
+        win.ReactNativeWebView = { postMessage: (text: string) => win.__posts.push(JSON.parse(text) as Posted) };
+      });
+      // Every vector tile request hangs: no answer, no error (iptables DROP).
+      await page.route(/\.pbf(\?|$)/, () => new Promise(() => undefined));
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "map-loaded"), undefined, { timeout: 8000 });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "ready"), undefined, { timeout: 8000 });
+      const drawn = await page.evaluate(() => ({ layer: Boolean((window as unknown as Win).__qcMap?.getLayer("pin-body")), posts: (window as unknown as Win).__posts }));
+      expect(drawn.layer, JSON.stringify(drawn.posts).slice(0, 3000)).toBe(true);
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-incomplete"), undefined, { timeout: TILE_STALL_MS + 8000 });
+    } finally {
+      await page.close();
+    }
+  }, 90000);
+});
