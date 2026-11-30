@@ -29,4 +29,25 @@ function placeAttribution(chrome) {
     nodes[i].style.bottom = bottom;
     nodes[i].style.zIndex = "4";
   }
+  // In a short strip (move mode at 2x) the zoom column reaches down to the (i)
+  // button: put the button left of the column instead of over Zoom out (VC54-02).
+  var corner = document.querySelector(".maplibregl-ctrl-bottom-right");
+  var zoom = document.querySelector(".maplibregl-ctrl-top-right");
+  if (!corner) return;
+  corner.style.right = "";
+  // The 48px (i) button hangs below its corner box: lift the box so the button
+  // itself ends 8px above the cover, not under the move panel's top edge.
+  var button = corner.querySelector(".maplibregl-ctrl-attrib-button");
+  if (button && button.getBoundingClientRect) {
+    var hang = Math.round(button.getBoundingClientRect().bottom - corner.getBoundingClientRect().bottom);
+    if (hang > 0) corner.style.bottom = (attributionBottom(cover) + hang) + "px";
+  }
+  if (!zoom || !zoom.getBoundingClientRect) return;
+  var a = corner.getBoundingClientRect();
+  var z = zoom.getBoundingClientRect();
+  if (!(z.width > 0) || !(a.width > 0)) return;
+  var overlaps = a.left < z.right && z.left < a.right && a.top < z.bottom && z.top < a.bottom;
+  if (!overlaps) return;
+  var host = corner.parentElement ? corner.parentElement.getBoundingClientRect() : { right: window.innerWidth };
+  corner.style.right = Math.max(0, Math.round(host.right - z.left + 4)) + "px";
 }`;

@@ -149,7 +149,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const basesLoaded = useRef(false);
   const screen = useWindowDimensions();
   const [topChrome, setTopChrome] = useState(0);
-  const [panelFit, setPanelFit] = useState({ view: 0, content: 0, atEnd: false, y: 0 });
+  const [panelFit, setPanelFit] = useState({ view: 0, content: 0, y: 0 });
   /** Where the step sizes sit in the move panel's scroll content (VC53 item 4). */
   const [stepBox, setStepBox] = useState({ y: 0, height: 0 });
   /** The move strip on screen, to put the zoom column in strip coordinates (VC53-02). */
@@ -413,7 +413,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     : null;
   /** The old position, from the strip's center (VC53 item 7). */
   const wasHereRing = origin && draft ? wasHereOffset(origin, draft, mapZoom) : { x: 0, y: 0 };
-  const moreBelow = panelFit.content > panelFit.view + 8 && panelFit.view > 0 && !panelFit.atEnd;
+  // "At the end" from the current sizes, not a flag kept from the last scroll event:
+  // Android sends one while the panel is still full height, and the cue and fade
+  // then stayed hidden until the first scroll (VC54-01).
+  const atEnd = panelFit.y + panelFit.view >= panelFit.content - 8;
+  const moreBelow = panelFit.content > panelFit.view + 8 && panelFit.view > 0 && !atEnd;
   // The cue goes once the step sizes are in view (VC53 item 4).
   const stepsInView = stepBox.height > 0 && stepBox.y + stepBox.height <= panelFit.y + panelFit.view + 1;
   const showMoreCue = moreBelow && !stepsInView;
@@ -855,10 +859,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           }}
           onContentSizeChange={(_width, height) => setPanelFit((fit) => ({ ...fit, content: Math.round(height) }))}
           onScroll={(event) => {
-            const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
-            const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 8;
-            const y = Math.round(contentOffset.y);
-            setPanelFit((fit) => (fit.atEnd === atEnd && fit.y === y ? fit : { ...fit, atEnd, y }));
+            const y = Math.round(event.nativeEvent.contentOffset.y);
+            setPanelFit((fit) => (fit.y === y ? fit : { ...fit, y }));
           }}
         >
           {/* Only the footer is pinned; the title and helper scroll (VC53 item 2). */}

@@ -251,4 +251,41 @@ describe("vc55 map recovery (QA vc54)", () => {
       await page.close();
     }
   }, 120000);
+  it("VC54-02: in the move strip at 2x the attribution (i) button clears Zoom out", async (ctx) => {
+    if (!browser) return ctx.skip();
+    // QA's emulator: 411 x 731 dp, less the 24 dp status bar for the page. At 2x the
+    // strip ends at 322 and the zoom column (two 50 dp buttons) starts at 185.
+    const page = await browser.newPage({ viewport: { width: 411, height: 707 } });
+    try {
+      await page.addInitScript(() => {
+        const win = window as unknown as Win & { ReactNativeWebView: { postMessage: (text: string) => void } };
+        win.__posts = [];
+        win.ReactNativeWebView = { postMessage: (text: string) => win.__posts.push(JSON.parse(text) as Posted) };
+      });
+      await page.goto(origin + "/field", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "ready"), undefined, { timeout: 30000 });
+      const rects = await page.evaluate(() => {
+        const win = window as unknown as { setFieldCheck: (a: boolean, b: boolean) => void; setChrome: (c: unknown) => void };
+        win.setFieldCheck(true, true);
+        win.setChrome({ titleTop: 96, zoomTop: 185, toolsTop: 260, rightInset: 8, zoomButton: 50, zoomHeight: 100, controlsRight: 227, fieldCheck: 1, moveTop: 64, movePanel: 385, fieldCover: 385, fontScale: 2 });
+        const box = (selector: string) => {
+          const node = document.querySelector(selector);
+          const r = node ? node.getBoundingClientRect() : null;
+          return r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+        };
+        const corner = document.querySelector(".maplibregl-ctrl-bottom-right") as HTMLElement | null;
+        return { style: corner ? corner.style.cssText : "", stripBottom: box(".maplibregl-map")!.bottom - 385, attrib: box(".maplibregl-ctrl-attrib-button"), zoom: box(".maplibregl-ctrl-top-right .maplibregl-ctrl-group") ?? box(".maplibregl-ctrl-top-right") };
+      });
+      expect(rects.attrib).not.toBeNull();
+      expect(rects.zoom).not.toBeNull();
+      const a = rects.attrib!;
+      const z = rects.zoom!;
+      const overlap = a.left < z.right && z.left < a.right && a.top < z.bottom && z.top < a.bottom;
+      expect(overlap, JSON.stringify(rects)).toBe(false);
+      // Still above the move panel, inside the strip.
+      expect(a.bottom, JSON.stringify(rects)).toBeLessThanOrEqual(rects.stripBottom);
+    } finally {
+      await page.close();
+    }
+  }, 120000);
 });

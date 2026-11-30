@@ -61,7 +61,9 @@ describe("tile and glyph failures after load", () => {
     expect(html).not.toContain("font:700 16px");
     const attribution = readFileSync("src/components/mapAttribution.ts", "utf8");
     expect(attribution).toContain(".maplibregl-ctrl-bottom-right");
-    expect(attribution).not.toContain("maplibregl-ctrl-attrib");
+    // Only the corner box is moved; since VC54-02 the (i) button is measured, never restyled.
+    expect(attribution).not.toMatch(/maplibregl-ctrl-attrib(?!-button)/);
+    expect(attribution).not.toMatch(/button\.style/);
     expect(attributionCompact(1)).toBe(false);
     expect(attributionCompact(1.5)).toBe(true);
     expect(attributionCompact(2)).toBe(true);

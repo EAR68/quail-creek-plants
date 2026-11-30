@@ -1121,6 +1121,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (!cameraBeforePin && !selectedId && nextSheet > 0) rememberCamera();
         window.__chrome = chrome;
         applyFontScale();
+        // The zoom column first: the (i) button steps left of it when they'd overlap (VC54-02).
+        const zoomFirst = document.querySelector(".maplibregl-ctrl-top-right");
+        if (zoomFirst) {
+          if (chrome.zoomTop != null) zoomFirst.style.top = chrome.zoomTop + "px";
+          if (chrome.rightInset != null) zoomFirst.style.right = chrome.rightInset + "px";
+        }
         placeAttribution(chrome);
         neighborLabelsVisible(!selectedId);
         if (chromeKeepsCamera(previousChrome, chrome, didFit, !!selectedId, window.__chromeApplied)) {

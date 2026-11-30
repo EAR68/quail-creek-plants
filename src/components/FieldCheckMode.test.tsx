@@ -626,6 +626,26 @@ describe("FieldCheckMode", () => {
     expect(texts(tree)).not.toContain("More controls below");
   });
 
+  it("VC54-01: an early scroll event sent while the panel was still full height (Android clamps on layout) doesn't hide the cue and fade once the panel shrinks", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const scroll = () => tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "move-scroll");
+    await act(async () => {
+      // First layout: not yet constrained, the scroll view is as tall as its content.
+      scroll().props.onLayout({ nativeEvent: { layout: { height: 790, width: 400, x: 0, y: 0 } } });
+      scroll().props.onContentSizeChange(400, 790);
+      scroll().props.onScroll({ nativeEvent: { contentOffset: { y: 0, x: 0 }, layoutMeasurement: { height: 790, width: 400 }, contentSize: { height: 790, width: 400 } } });
+    });
+    await act(async () => {
+      // Then the strip takes its 35% and the panel shrinks; no new scroll event comes.
+      scroll().props.onLayout({ nativeEvent: { layout: { height: 420, width: 400, x: 0, y: 0 } } });
+    });
+    expect(texts(tree)).toContain("More controls below");
+    expect(tree.root.findAll((node) => String(node.type) === "View" && node.props.testID === "move-fade")).toHaveLength(1);
+  });
+
   /** RN releases a synthetic event when its handler returns: nativeEvent becomes null (VC51-01). */
   function pooled<T extends object>(nativeEvent: T) {
     return { nativeEvent: nativeEvent as T | null, persist: () => undefined };
