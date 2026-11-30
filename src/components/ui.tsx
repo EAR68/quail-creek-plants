@@ -87,16 +87,18 @@ export function AppText({
   ...props
 }: TextProps & { kind?: TextKind; color?: string }) {
   const base = kindStyle[kind];
-  const scale = Platform.OS === "web" ? readFontScale() : 1;
-  const sized =
-    scale === 1
-      ? base
-      : {
-          ...base,
-          fontSize: typeof base.fontSize === "number" ? base.fontSize * scale : base.fontSize,
-          lineHeight: typeof base.lineHeight === "number" ? base.lineHeight * scale : base.lineHeight,
-        };
-  return <Text {...props} style={[sized, { color }, style]} />;
+  // Web only: scale like Android does, including explicit style sizes and the
+  // maxFontSizeMultiplier cap, so web renders (vc56 UI shots) match the phone.
+  const cap = typeof props.maxFontSizeMultiplier === "number" && props.maxFontSizeMultiplier >= 1 ? props.maxFontSizeMultiplier : Infinity;
+  const scale = Platform.OS === "web" ? Math.min(readFontScale(), cap) : 1;
+  if (scale === 1) return <Text {...props} style={[base, { color }, style]} />;
+  const grow = (entry: TextStyle): TextStyle => ({
+    ...entry,
+    ...(typeof entry.fontSize === "number" ? { fontSize: entry.fontSize * scale } : null),
+    ...(typeof entry.lineHeight === "number" ? { lineHeight: entry.lineHeight * scale } : null),
+  });
+  const own = StyleSheet.flatten(style) as TextStyle | undefined;
+  return <Text {...props} style={[grow(base), { color }, own ? grow(own) : null]} />;
 }
 
 type ButtonTone = "primary" | "secondary" | "text" | "sage" | "terracotta" | "quiet" | "danger";

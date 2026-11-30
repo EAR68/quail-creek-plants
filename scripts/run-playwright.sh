@@ -27,6 +27,7 @@ run pinGroupTap      400  src/components/pinGroupTap.playwright.test.ts
 run tileStall        600  src/components/tileStall.playwright.test.ts
 run vc55Recovery     600  src/components/vc55Recovery.playwright.test.ts
 run vc56Paint        400  src/components/vc56Paint.playwright.test.ts
+run vc56MovePanel    600  src/components/vc56MovePanel.playwright.test.ts
 run mapRound15       400  src/components/mapRound15.playwright.test.ts
 run mapRound16       600  src/components/mapRound16.playwright.test.ts
 run mapPan-pans      600  src/components/mapPan.playwright.test.ts -t "^(?!.*(${FRAMING})).*$"
