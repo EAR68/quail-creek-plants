@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   WAS_HERE_GHOST_OPACITY,
+  WAS_HERE_MAX_SCALE,
   cueScrollTarget,
   fieldChromeTop,
   fieldControlsTop,
@@ -101,5 +102,45 @@ describe("VC53-02: the 'Was here' label clears the zoom buttons", () => {
     // Without the zoom column, the right side is the first choice (vc53 behaviour).
     const old = wasHereLabelBox({ origin: { x: 60, y: -60 }, pins: [], fontScale: 2 });
     expect(overlaps(old, zoom)).toBe(true);
+  });
+});
+
+describe("VC54 smoke at 2x: the 'Was here' label stays whole and inside the map strip", () => {
+  // Measured on the emulator at 2x (411 x 176 dp strip, centre = moving pin): the old spot
+  // 5 m south, the Lantana group to the left, Orange Jubilee 2 to the right, the zoom column.
+  const bounds = { left: -205.5, top: -88, width: 411, height: 176 };
+  const zoom = { left: 139.5, top: -23, width: 50, height: 98 };
+  const input = {
+    origin: { x: 0, y: 19 },
+    pins: [{ x: -91, y: 19 }, { x: -66, y: 19 }, { x: -63, y: 1 }, { x: 103, y: -17 }],
+    fontScale: 2,
+    avoid: [zoom],
+    bounds,
+  };
+  const inside = (box: { left: number; top: number; width: number; height: number }) =>
+    box.left >= bounds.left && box.top >= bounds.top &&
+    box.left + box.width <= bounds.left + bounds.width && box.top + box.height <= bounds.top + bounds.height;
+  const overlaps = (a: { left: number; top: number; width: number; height: number }, b: { left: number; top: number; width: number; height: number }) =>
+    a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+  it("shows the full 'Was here', not a cut-off 'Wa..', inside the strip and clear of the zoom column", () => {
+    const box = wasHereLabelBox(input);
+    expect(box.text).toBe("Was here");
+    expect(inside(box)).toBe(true);
+    expect(overlaps(box, zoom)).toBe(false);
+  });
+
+  it("is wide enough for its text at the label's capped size (no ellipsis)", () => {
+    const box = wasHereLabelBox(input);
+    const scale = Math.min(2, WAS_HERE_MAX_SCALE);
+    // 17 sp body text, about 0.6 em a character, 6 dp padding a side, 1 dp border a side.
+    expect(box.width).toBeGreaterThanOrEqual(Math.ceil(box.text.length * 17 * 0.6 * scale) + 14);
+  });
+
+  it("caps the label text at 1.5x like the rest of the field check chrome", () => {
+    expect(WAS_HERE_MAX_SCALE).toBe(1.5);
+    const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+    expect(mode).toMatch(/testID="was-here"[\s\S]{0,400}maxFontSizeMultiplier=\{WAS_HERE_MAX_SCALE\}/);
+    expect(mode).toMatch(/bounds: stripBounds/);
   });
 });

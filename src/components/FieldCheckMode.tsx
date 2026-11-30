@@ -40,6 +40,7 @@ import {
   scaleAtLeast,
   stepChipLabel,
   undoToastVisible,
+  WAS_HERE_MAX_SCALE,
   wasHereLabelBox,
   wasHereOffset,
   wholeMeters,
@@ -389,6 +390,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         height: props.zoomBox.height,
       }]
     : [];
+  const stripBounds = stripBox.height > 0
+    ? { left: -stripBox.width / 2, top: -stripBox.height / 2, width: stripBox.width, height: stripBox.height }
+    : undefined;
   const wasHereLabel = origin && draft
     ? wasHereLabelBox({
         origin: wasHereOffset(origin, draft, mapZoom),
@@ -400,6 +404,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           : [],
         fontScale: props.fontScale,
         avoid: zoomAvoid,
+        bounds: stripBounds,
       })
     : { left: 0, top: 0, width: 0, height: 0, text: "Was here" };
   /** The old position, from the strip's center (VC53 item 7). */
@@ -795,7 +800,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 <View testID="was-here-ring" style={styles.wasHereRing} />
               </View>
               <View testID="was-here" style={[styles.wasHere, { width: wasHereLabel.width, transform: [{ translateX: wasHereLabel.left }, { translateY: wasHereLabel.top }] }]}>
-                <AppText numberOfLines={1}>{wasHereLabel.text}</AppText>
+                <AppText numberOfLines={1} maxFontSizeMultiplier={WAS_HERE_MAX_SCALE}>{wasHereLabel.text}</AppText>
               </View>
             </>
           ) : null}

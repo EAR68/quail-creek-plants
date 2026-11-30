@@ -521,17 +521,31 @@ const LABEL_GAP = 4;
  * below. If every side is taken it shortens to
  * "Was" and takes the side that covers least (VC49 cosmetic, ui34).
  */
+/** The 'Was here' label's text grows with the system size up to 1.5x, like the field check bar. */
+export const WAS_HERE_MAX_SCALE = 1.5;
+
 export function wasHereLabelBox(input: {
   origin: { x: number; y: number };
   pins: readonly { x: number; y: number }[];
   fontScale: number;
   /** Boxes the label must not sit on, such as the zoom column (VC53-02). */
   avoid?: readonly { left: number; top: number; width: number; height: number }[];
+  /** The map strip, in the same strip-centre coordinates; the label stays inside it. */
+  bounds?: { left: number; top: number; width: number; height: number };
 }): { left: number; top: number; width: number; height: number; text: string } {
-  const scale = Math.max(1, Number(input.fontScale) || 1);
+  // The label text is capped like the rest of the field check chrome, so it fits the strip at 2x.
+  const scale = Math.min(WAS_HERE_MAX_SCALE, Math.max(1, Number(input.fontScale) || 1));
   const blockers = [input.origin, { x: 0, y: 0 }, ...input.pins];
   const r = LABEL_PIN_RADIUS + LABEL_GAP;
-  const size = (text: string) => ({ width: Math.ceil(text.length * 17 * 0.56 * scale) + 12, height: Math.ceil(24 * scale) + 4 });
+  // About 0.62 em a character for 17 sp text, plus padding and border: never a cut-off "Wa..".
+  const size = (text: string) => ({ width: Math.ceil(text.length * 17 * 0.62 * scale) + 16, height: Math.ceil(24 * scale) + 4 });
+  const outside = (box: { left: number; top: number; width: number; height: number }) => {
+    const b = input.bounds;
+    if (!b) return 0;
+    const across = Math.max(0, b.left - box.left) + Math.max(0, box.left + box.width - (b.left + b.width));
+    const down = Math.max(0, b.top - box.top) + Math.max(0, box.top + box.height - (b.top + b.height));
+    return across * box.height + down * box.width;
+  };
   const covered = (box: { left: number; top: number; width: number; height: number }) =>
     blockers.reduce((sum, pin) => {
       const nx = Math.max(box.left, Math.min(pin.x, box.left + box.width));
@@ -543,7 +557,8 @@ export function wasHereLabelBox(input: {
       const across = Math.min(box.left + box.width, area.left + area.width + 4) - Math.max(box.left, area.left - 4);
       const down = Math.min(box.top + box.height, area.top + area.height + 4) - Math.max(box.top, area.top - 4);
       return sum + (across > 0 && down > 0 ? across * down : 0);
-    }, 0);
+    }, 0) +
+    outside(box);
   const sides = (text: string) => {
     const { width, height } = size(text);
     const { x, y } = input.origin;
@@ -552,6 +567,11 @@ export function wasHereLabelBox(input: {
       { left: x - r - width, top: y - height / 2, width, height, text },
       { left: x - width / 2, top: y - r - height, width, height, text },
       { left: x - width / 2, top: y + r, width, height, text },
+      // Corners, when every side is taken.
+      { left: x + r * 0.7, top: y + r * 0.7, width, height, text },
+      { left: x - r * 0.7 - width, top: y + r * 0.7, width, height, text },
+      { left: x + r * 0.7, top: y - r * 0.7 - height, width, height, text },
+      { left: x - r * 0.7 - width, top: y - r * 0.7 - height, width, height, text },
     ];
   };
   for (const text of ["Was here", "Was"]) {
