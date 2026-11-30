@@ -204,23 +204,30 @@ describe("vc55 map recovery (QA vc54)", () => {
     }
   }, 120000);
 
-  it("VC54-08: a frame that draws nothing (transparent canvas on a loaded map) also says so", async (ctx) => {
+  it("VC54-08: a canvas whose buffer stays empty (draws go nowhere) is restored in place, then rebuilt if that fails", async (ctx) => {
     if (!browser) return ctx.skip();
     const page = await open("/");
     try {
       await page.goto(origin + "/", { waitUntil: "load" });
       await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+      // QA's failure: MapLibre draws every frame but nothing reaches the canvas. Every draw is a no-op, and stays one.
       await page.evaluate(() => {
-        const map = (window as unknown as { __qcMap: { getStyle: () => { layers: { id: string }[] }; setLayoutProperty: (id: string, key: string, value: string) => void } }).__qcMap;
-        map.getStyle().layers.forEach((layer) => map.setLayoutProperty(layer.id, "visibility", "none"));
+        const gl = (window as unknown as { __qcMap: { painter: { context: { gl: Record<string, unknown> } } } }).__qcMap.painter.context.gl;
+        for (const name of ["clear", "drawArrays", "drawElements"]) gl[name] = () => undefined;
       });
-      await page.waitForTimeout(500);
       await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());
-      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-stalled"), undefined, { timeout: 5000 });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-repair"), undefined, { timeout: 5000 });
+      // An in-place restore is not reported as a lost GPU process.
+      expect(await page.evaluate(() => (window as unknown as Win).__posts.filter((entry) => entry.type === "webgl-lost").length)).toBe(0);
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => (window as unknown as { mapHeartbeat: () => void }).mapHeartbeat());
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-stalled" && entry.reason === "blank-frame"), undefined, { timeout: 5000 });
+      expect(await page.evaluate(() => (window as unknown as Win).__posts.filter((entry) => entry.type === "paint-repair").length)).toBe(1);
     } finally {
       await page.close();
     }
   }, 120000);
+
   it("VC54-08: a healthy idle map is checked only a few times, not repainted every heartbeat", async (ctx) => {
     if (!browser) return ctx.skip();
     const page = await open("/");

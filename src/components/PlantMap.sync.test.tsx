@@ -227,6 +227,30 @@ describe("PlantMap live pin updates", () => {
     expect(canvas.mounts - before).toBe(2);
   });
 
+  it("VC54-08 (vc56): an in-place WebGL context restore is logged as 'QC.Map reload context-restore' and never rebuilds the page", async () => {
+    await mount([pin("ocotillo")]);
+    const before = canvas.mounts;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "paint-repair", reason: "context-restore" }));
+      });
+      expect(canvas.mounts - before).toBe(0);
+      expect(warn.mock.calls.map((call) => String(call[0]))).toContain("QC.Map reload context-restore");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("VC54-08 (vc56) root cause: the page never makes a throw-away WebGL context, and samples the canvas on screen terms", async () => {
+    const { buildMapHtml } = await import("@/components/mapHtml");
+    const html = buildMapHtml([pin("ocotillo")] as never);
+    const probe = html.slice(html.indexOf("function webglAvailable()"), html.indexOf("const STYLE_URL"));
+    expect(probe).not.toMatch(/getContext\(/);
+    expect(html).toContain("drawImage(canvas");
+    expect(html).not.toContain("gl.readPixels(");
+  });
+
   it("VC54-03: Done in Field check while offline keeps the loaded page (no rebuild, no 'map needs internet'); back online the resident page is built", async () => {
     const pins = [pin("ocotillo")];
     const tree = await mount(pins, true);

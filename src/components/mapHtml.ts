@@ -253,15 +253,18 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       return originalConsoleWarn.apply(console, arguments);
     };
+    /**
+     * VC54-08 root cause: this used to create a throw-away WebGL context to test for
+     * WebGL, just before the map made its own. In Android WebView the contexts are
+     * virtualised on one GPU thread, and dropping the probe (lost at once in vc55,
+     * garbage-collected later in vc54) left the map's new context with a dead drawing
+     * buffer on about half of the cold starts after a fresh install: MapLibre drew every
+     * frame, nothing reached the canvas, and the tan page background showed. Never
+     * create a second context; the map's own context creation failing is caught below.
+     */
     function webglAvailable() {
       try {
-        const canvas = document.createElement("canvas");
-        const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
-        // Give the probe context back at once, so the map's context is the only
-        // one on the page during start-up (VC54-08 hardening).
-        const lose = gl && gl.getExtension && gl.getExtension("WEBGL_lose_context");
-        if (lose) lose.loseContext();
-        return !!gl;
+        return typeof window.WebGLRenderingContext !== "undefined" || typeof window.WebGL2RenderingContext !== "undefined";
       } catch (err) {
         return false;
       }
@@ -317,7 +320,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       }
       post({ type: "milestone", name: "map-constructed" });
       map.on("webglcontextlost", function () {
+        // Our own in-place restore (VC54-08 safety net) is not a lost GPU process.
+        if (window.__qcRestoringContext) return;
         post({ type: "webgl-lost" });
+      });
+      map.on("webglcontextrestored", function () {
+        window.__qcRestoringContext = false;
       });
       function retryTiles(stuck) {
         // reload() skips errored tiles, so drop those first; the next update
@@ -389,14 +397,20 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         checkPaint();
       }
       /**
-       * VC54-08: on some cold starts the map loaded (features, tiles) but the canvas
-       * never showed anything until the page was rebuilt. Ask for a frame; if none is
-       * drawn, or the frame is fully transparent (the style's background layer is
-       * opaque), tell the app so it can rebuild the page.
+       * VC54-08 safety net. QA saw a loaded map (115 rendered features) with nothing on
+       * screen: the canvas's drawing buffer stayed fully transparent while a raw
+       * gl.readPixels returned stale memory (alpha 97), so the vc55 readPixels check
+       * passed. Here the canvas itself is sampled the way the compositor gets it
+       * (drawImage into a 2D canvas, inside the render callback). The style's
+       * background layer is opaque, so three transparent samples mean a dead buffer.
+       * First repair: lose and restore the map's WebGL context in place (MapLibre
+       * rebuilds its painter; measured on the emulator: the map paints at once).
+       * If it is still blank, ask the app to rebuild the page.
        */
       let lastRenderAt = 0;
       let paintChecking = false;
       let paintStallPosted = false;
+      let contextRestores = 0;
       // Only around start-up and on coming back into view, so an idle map is not
       // repainted every 5 s (QA's "no redraw loop" check).
       let paintChecksLeft = 3;
@@ -404,16 +418,54 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState === "visible") paintChecksLeft = Math.max(paintChecksLeft, 1);
       });
-      function framePixelAlpha() {
+      let paintProbe = null;
+      function canvasAlphas() {
         try {
-          const gl = map.painter && map.painter.context && map.painter.context.gl;
-          if (!gl) return -1;
-          const out = new Uint8Array(4);
-          gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
-          return out[3];
+          const canvas = map.getCanvas();
+          if (!canvas || !(canvas.width > 0) || !(canvas.height > 0)) return null;
+          if (!paintProbe) {
+            paintProbe = document.createElement("canvas");
+            paintProbe.width = 1;
+            paintProbe.height = 1;
+          }
+          const g = paintProbe.getContext("2d", { willReadFrequently: true });
+          if (!g) return null;
+          const out = [];
+          [[0.5, 0.5], [0.25, 0.3], [0.75, 0.7]].forEach(function (at) {
+            g.clearRect(0, 0, 1, 1);
+            g.drawImage(canvas, Math.floor(canvas.width * at[0]), Math.floor(canvas.height * at[1]), 1, 1, 0, 0, 1, 1);
+            out.push(g.getImageData(0, 0, 1, 1).data[3]);
+          });
+          return out;
         } catch (err) {
-          return -1;
+          return null;
         }
+      }
+      window.__qcCanvasAlphas = canvasAlphas;
+      function backgroundOpaque() {
+        try {
+          const layers = map.getStyle().layers || [];
+          const bg = layers.find(function (layer) { return layer.type === "background"; });
+          if (!bg) return false;
+          if (bg.layout && bg.layout.visibility === "none") return false;
+          const opacity = map.getPaintProperty(bg.id, "background-opacity");
+          return opacity === undefined || opacity === null || (typeof opacity === "number" && opacity >= 0.99);
+        } catch (err) {
+          return false;
+        }
+      }
+      function restoreContext() {
+        const gl = map.painter && map.painter.context && map.painter.context.gl;
+        const lose = gl && gl.getExtension && gl.getExtension("WEBGL_lose_context");
+        if (!lose) return false;
+        contextRestores += 1;
+        window.__qcRestoringContext = true;
+        post({ type: "paint-repair", reason: "context-restore" });
+        lose.loseContext();
+        setTimeout(function () {
+          try { lose.restoreContext(); } catch (err) { window.__qcRestoringContext = false; }
+        }, 250);
+        return true;
       }
       function checkPaint() {
         if (paintChecking || paintStallPosted || paintChecksLeft <= 0 || !window.__mapLoadedPosted) return;
@@ -422,16 +474,21 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (!(size.width > 0) || !(size.height > 0)) return;
         paintChecking = true;
         const asked = Date.now();
-        let alpha = -1;
-        map.once("render", function () { alpha = framePixelAlpha(); });
+        let alphas = null;
+        map.once("render", function () { alphas = canvasAlphas(); });
         if (map.triggerRepaint) map.triggerRepaint();
         setTimeout(function () {
           paintChecking = false;
           if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
           const noFrame = lastRenderAt < asked;
-          const blank = !noFrame && alpha === 0 && map.loaded && map.loaded();
+          const blank = !noFrame && !!alphas && alphas.every(function (a) { return a === 0; }) && backgroundOpaque();
           if (!noFrame && !blank) {
             paintChecksLeft -= 1;
+            return;
+          }
+          if (blank && contextRestores < 1 && restoreContext()) {
+            // Look again once MapLibre has its context back.
+            paintChecksLeft = Math.max(paintChecksLeft, 1);
             return;
           }
           paintStallPosted = true;

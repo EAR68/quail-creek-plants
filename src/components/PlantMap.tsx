@@ -569,6 +569,12 @@ export function PlantMap({
         return;
       }
       if (message.type === "webgl-lost") loseProcess("webgl-lost");
+      // The page found a dead canvas buffer and restored its WebGL context in place
+      // (VC54-08). No rebuild; logged in QA's "QC.Map reload <reason>" form.
+      if (message.type === "paint-repair") {
+        console.warn(`QC.Map reload ${message.reason === "context-restore" ? "context-restore" : "paint-repair"}`);
+        return;
+      }
       // The map loaded but the canvas shows nothing: rebuild the page, as opening
       // and closing Field check did (VC54-08).
       if (message.type === "paint-stalled" && paintRebuilds.current < 2) {
