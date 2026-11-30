@@ -278,4 +278,38 @@ describe("PlantMap live pin updates", () => {
       vi.useRealTimers();
     }
   });
+
+  it("VC50-02: re-rendering with the same pin data posts nothing to the page while idle", async () => {
+    const make = () => [pin("ocotillo", { numbered: true, checked: true }), pin("lantana", { numbered: true })];
+    const tree = await mount(make(), true);
+    canvas.calls = [];
+    for (let i = 0; i < 50; i += 1) {
+      await act(async () => {
+        tree.update(createElement(PlantMap, { pins: make(), fieldCheck: true, fallbackMode: "parent" }));
+      });
+    }
+    const posts = canvas.calls.filter((call) => call.name === "setFieldMarks" || call.name === "setPins");
+    expect(posts).toHaveLength(0);
+    await act(async () => {
+      tree.update(createElement(PlantMap, { pins: [pin("ocotillo", { numbered: true }), pin("lantana", { numbered: true })], fieldCheck: true, fallbackMode: "parent" }));
+    });
+    expect(canvas.calls.filter((call) => call.name === "setFieldMarks")).toHaveLength(1);
+  });
+
+  it("VC50-03: 'Part of the map didn't load' clears when the page reloads, without an offline flip", async () => {
+    const onTiles = vi.fn();
+    await mount([pin("ocotillo")], false, { onTiles });
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+    });
+    expect(onTiles).toHaveBeenLastCalledWith(true);
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "webgl-lost" }));
+    });
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "map-loaded" }));
+      canvas.onMessage?.(JSON.stringify({ type: "ready" }));
+    });
+    expect(onTiles).toHaveBeenLastCalledWith(false);
+  });
 });

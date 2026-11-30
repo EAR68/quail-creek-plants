@@ -540,3 +540,42 @@ export function wasHereLabelBox(input: {
   }
   return sides("Was").sort((a, b) => covered(a) - covered(b))[0]!;
 }
+
+/**
+ * Move panel arrows: one row of four at normal text, two rows (Up Down /
+ * Left Right) once the labels grow, so no arrow hides below Cancel/Save (VC50-07).
+ */
+export function moveArrowLayout(fontScale: number): "row" | "grid" {
+  return fontScale >= 1.3 ? "grid" : "row";
+}
+
+/**
+ * Height the move panel needs, in dp, from the panel's own styles: the title,
+ * the tip, the arrows, the step row (with "Moved N m"), Cancel/Save and their
+ * padding. Panel text is capped at 1.5x (VC50-07).
+ */
+export function movePanelHeight(fontScale: number): number {
+  const scale = Math.min(Math.max(fontScale || 1, 1), 1.5);
+  const line = Math.ceil(28 * scale);
+  const titleLine = Math.ceil(24 * scale);
+  const title = 16 + titleLine;
+  const tipLines = fontScale >= 1.5 ? 1 : 2;
+  const tip = tipLines * line;
+  const arrows = moveArrowLayout(fontScale) === "row" ? 56 : 56 * 2 + 8;
+  const steps = fontScale >= 1.3 ? line + 8 + 56 : 56;
+  const panel = 16 + tip + 8 + arrows + 8 + steps + 16;
+  const actions = 56 + 16;
+  return 2 + title + panel + actions;
+}
+
+/**
+ * The move-mode map strip: 40% of the screen when the panel still fits under
+ * it, never less than 30%. A banner or a tall top bar takes room from the
+ * strip first (VC50-07).
+ */
+export function moveStripMinHeight(input: { screenHeight: number; topChrome: number; fontScale: number }): number {
+  const most = Math.ceil(input.screenHeight * 0.4);
+  const least = Math.ceil(input.screenHeight * 0.3);
+  const left = Math.floor(input.screenHeight - input.topChrome - movePanelHeight(input.fontScale));
+  return Math.max(least, Math.min(most, left));
+}

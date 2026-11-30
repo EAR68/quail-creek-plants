@@ -456,15 +456,24 @@ export function PlantMap({
     mapRef.current?.setFieldCheck(fieldCheck, reduceMotion);
   }, [fieldCheck, ready, reduceMotion]);
 
+  // Post the marks only when they really change: a new array with the same
+  // data must not redraw the plants source (VC50-02 render loop).
+  const marks = useMemo(
+    () => pins.map((pin) => ({ id: pin.id, number: pin.number, checked: pin.checked, waiting: pin.waiting })),
+    [pins],
+  );
+  const marksKey = JSON.stringify(marks);
+  const postedMarks = useRef("");
   useEffect(() => {
-    if (!ready) return;
-    mapRef.current?.setFieldMarks(pins.map((pin) => ({
-      id: pin.id,
-      number: pin.number,
-      checked: pin.checked,
-      waiting: pin.waiting,
-    })));
-  }, [pins, ready]);
+    if (!ready) {
+      postedMarks.current = "";
+      return;
+    }
+    if (postedMarks.current === marksKey) return;
+    postedMarks.current = marksKey;
+    mapRef.current?.setFieldMarks(marks);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marksKey, ready]);
 
   useEffect(() => {
     if (!ready || !centerRequest) return;
@@ -491,6 +500,14 @@ export function PlantMap({
         }
       }
       if (message.type === "map-loaded") {
+        // A new page: a banner from the old one no longer applies. The new
+        // page raises its own if its tiles fail (VC50-03).
+        if (tilesIncompleteRef.current) {
+          tilesIncompleteRef.current = false;
+          tileRetries.current = 0;
+          setTilesIncomplete(false);
+          onTiles?.(false);
+        }
         if (readyTimer.current) clearTimeout(readyTimer.current);
         readyTimer.current = setTimeout(() => {
           readyTimer.current = null;

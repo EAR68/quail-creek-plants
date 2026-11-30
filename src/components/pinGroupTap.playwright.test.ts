@@ -154,4 +154,67 @@ describe("Field check: tapping a group of pins (VC49-01)", () => {
       await page.context().close();
     }
   }, 90000);
+
+  it("VC50-01: a splittable group still zooms when the app re-sends its chrome or the gesture end stops the camera", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/apart", 16.5);
+    try {
+      const before = await page.evaluate(() => (window as unknown as Win).__qcMap.getZoom());
+      const point = await screenPoint(page, east(7));
+      // Motion on, as on QA's phone: the zoom is a 450 ms ease, not a jump.
+      await page.evaluate(() => (window as unknown as Win).setFieldCheck?.(true, false));
+      await page.evaluate(() => {
+        const win = window as unknown as Win & { setChrome?: (chrome: unknown) => void; __chrome?: unknown };
+        const map = win.__qcMap as unknown as { on: (event: string, fn: () => void) => void; stop: () => void };
+        let stopped = false;
+        map.on("movestart", () => {
+          // On the phone the end of the tap gesture, and the app re-sending
+          // the same chrome, both land while the zoom has just started.
+          setTimeout(() => {
+            if (!stopped) {
+              stopped = true;
+              map.stop();
+            }
+            win.setChrome?.(JSON.parse(JSON.stringify(win.__chrome || {})));
+          }, 30);
+        });
+      });
+      await page.touchscreen.tap(point.x, point.y);
+      await page.waitForTimeout(1800);
+      const after = await page.evaluate(() => (window as unknown as Win).__qcMap.getZoom());
+      expect(after).toBeGreaterThan(before + 0.9);
+    } finally {
+      await page.context().close();
+    }
+  }, 90000);
+
+  it("VC50-05: in Field check, the app's chrome changes after a save do not refit the camera to all the pins", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/apart", 18.5);
+    try {
+      const before = await page.evaluate(() => {
+        const map = (window as unknown as Win).__qcMap;
+        return { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat };
+      });
+      // Panel opens (confirm/move sheet), then closes after the save, then the
+      // Field check cover and top bar are re-measured.
+      for (const chrome of [
+        { titleTop: 120, zoomTop: 140, rightInset: 8, sheetHeight: 0, fontScale: 1, fieldCover: 165 },
+        { titleTop: 120, zoomTop: 140, rightInset: 8, sheetHeight: 0, fontScale: 1, fieldCover: 300, toolsTop: 236 },
+        { titleTop: 128, zoomTop: 148, rightInset: 8, sheetHeight: 0, fontScale: 1, fieldCover: 165, toolsTop: 308, controlsRight: 72 },
+        { titleTop: 128, zoomTop: 160, rightInset: 8, sheetHeight: 0, fontScale: 1, fieldCover: 165, toolsTop: 308, controlsRight: 72, zoomHeight: 120 },
+      ]) {
+        await page.evaluate((next) => (window as unknown as Win & { setChrome: (c: unknown) => void }).setChrome(next), chrome);
+        await page.waitForTimeout(150);
+      }
+      await page.waitForTimeout(500);
+      const after = await page.evaluate(() => {
+        const map = (window as unknown as Win).__qcMap;
+        return { zoom: map.getZoom(), lng: map.getCenter().lng, lat: map.getCenter().lat };
+      });
+      expect(Math.abs(after.zoom - before.zoom)).toBeLessThan(0.05);
+    } finally {
+      await page.context().close();
+    }
+  }, 90000);
 });

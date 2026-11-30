@@ -33,6 +33,8 @@ import {
   pinMoveAccessibility,
   saveTimedOut,
   stepAccessibilityLabel,
+  moveArrowLayout,
+  moveStripMinHeight,
   undoToastVisible,
   wasHereLabelBox,
   wasHereOffset,
@@ -122,8 +124,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [group, setGroup] = useState<SpotRef[]>([]);
   const basesLoaded = useRef(false);
   const screen = useWindowDimensions();
-  /** The move-mode map strip is at least 40% of the screen. The panel scrolls instead. */
-  const moveStripMin = Math.ceil(screen.height * 0.4);
+  const [topChrome, setTopChrome] = useState(0);
+  const [panelFit, setPanelFit] = useState({ view: 0, content: 0, atEnd: false });
+  /** The move-mode map strip: 40% of the screen when the controls still fit, never under 30% (VC50-07). */
+  const moveStripMin = moveStripMinHeight({ screenHeight: screen.height, topChrome, fontScale: props.fontScale });
   const [checks, setChecks] = useState<Record<string, { at: string; by: string }>>({});
   const [gpsLine, setGpsLine] = useState<string | null>(null);
   const [gpsWeak, setGpsWeak] = useState(false);
@@ -265,20 +269,27 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     },
   }));
 
-  useEffect(() => {
-    props.onMoveChange?.(moving);
-  }, [moving, props.onMoveChange]);
+  // The map screen passes fresh inline callbacks on every render. Effects call
+  // the latest one through this ref and only when their data changes, so a
+  // parent re-render can't feed back into another report (VC50-02 render loop).
+  const latest = useRef(props);
+  latest.current = props;
 
   useEffect(() => {
-    props.onOfflineChange?.(!online);
-  }, [online, props.onOfflineChange]);
+    latest.current.onMoveChange?.(moving);
+  }, [moving]);
 
   useEffect(() => {
-    const ids = Object.keys(checks).filter((id) =>
-      checkedSpotToday({ checkedAt: checks[id]?.at ?? null, now: new Date(now), saved: true }),
-    );
-    props.onCheckedToday?.(ids);
-  }, [checks, now, props.onCheckedToday]);
+    latest.current.onOfflineChange?.(!online);
+  }, [online]);
+
+  const checkedIds = Object.keys(checks)
+    .filter((id) => checkedSpotToday({ checkedAt: checks[id]?.at ?? null, now: new Date(now), saved: true }))
+    .sort();
+  const checkedKey = checkedIds.join("|");
+  useEffect(() => {
+    latest.current.onCheckedToday?.(checkedKey ? checkedKey.split("|") : []);
+  }, [checkedKey]);
 
   const pulledCenter = useRef("");
   useEffect(() => {
@@ -293,21 +304,21 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const key = `${props.mapCenter.latitude},${props.mapCenter.longitude}`;
     if (phase !== "saving" && next.recenter && pulledCenter.current !== key) {
       pulledCenter.current = key;
-      props.onCenter(draft.latitude, draft.longitude);
+      latest.current.onCenter(draft.latitude, draft.longitude);
     }
-  }, [draft, moving, phase, props.mapCenter, props.mapGesture, props.onCenter]);
+  }, [draft, moving, phase, props.mapCenter, props.mapGesture]);
 
   const mine = props.userId ? queueForUser(queue, props.userId) : [];
+  const queuedPins = mine
+    .filter((item) => item.status === "pending" || item.status === "saving")
+    .map((item) => ({ spotId: item.spotId, latitude: item.lat, longitude: item.lon }));
+  const queuedKey = JSON.stringify(queuedPins);
   useEffect(() => {
-    props.onQueued?.(
-      mine
-        .filter((item) => item.status === "pending" || item.status === "saving")
-        .map((item) => ({ spotId: item.spotId, latitude: item.lat, longitude: item.lon })),
-    );
-  }, [mine, props.onQueued]);
+    latest.current.onQueued?.(JSON.parse(queuedKey) as typeof queuedPins);
+  }, [queuedKey]);
   useEffect(() => {
-    if (!moving && !selected) props.onPanelHeight?.(0);
-  }, [moving, selected, props.onPanelHeight]);
+    if (!moving && !selected) latest.current.onPanelHeight?.(0);
+  }, [moving, selected]);
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
   const mapZoom = props.mapZoom ?? MOVE_ZOOM;
   const bar = scaleBar(draft?.latitude ?? 0, mapZoom);
@@ -348,7 +359,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           if (timer) clearInterval(timer);
           holdTimers.delete(control);
         }}
-        style={[styles.arrow, phase === "saving" && styles.controlOff]}
+        style={[styles.arrow, styles.arrowFill, phase === "saving" && styles.controlOff]}
       >
         <AppText kind="button" maxFontSizeMultiplier={1.5} numberOfLines={1} color={phase === "saving" ? "#544A42" : theme.colors.onColor}>
           {control === "up" ? "Up" : control === "down" ? "Down" : control === "left" ? "Left" : "Right"}
@@ -649,7 +660,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
 
   return (
     <View style={styles.wrap} pointerEvents="box-none">
-      <View onLayout={(event) => props.onTopHeight?.(Math.round(event.nativeEvent.layout.height))}>
+      <View
+        onLayout={(event) => {
+          const height = Math.round(event.nativeEvent.layout.height);
+          setTopChrome(height);
+          props.onTopHeight?.(height);
+        }}
+      >
       <StatusBar barStyle="light-content" backgroundColor="#1E5A85" />
       <View style={{ paddingTop: props.safeTop }}>
         <View style={styles.bar}>
@@ -712,18 +729,42 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
         {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
         {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
-        <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panel}>
+        <ScrollView
+          testID="move-scroll"
+          style={styles.panelScroll}
+          contentContainerStyle={styles.panel}
+          scrollEventThrottle={32}
+          onLayout={(event) => setPanelFit((fit) => ({ ...fit, view: Math.round(event.nativeEvent.layout.height) }))}
+          onContentSizeChange={(_width, height) => setPanelFit((fit) => ({ ...fit, content: Math.round(height) }))}
+          onScroll={(event) => {
+            const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+            const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 8;
+            setPanelFit((fit) => (fit.atEnd === atEnd ? fit : { ...fit, atEnd }));
+          }}
+        >
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
-          <View style={styles.cross}>
-            <View style={styles.crossRow}>{arrowButton("up")}</View>
-            <View style={styles.crossRow}>
+          {moveArrowLayout(props.fontScale) === "row" ? (
+            <View testID="arrow-row" style={styles.crossRow}>
               {arrowButton("left")}
-              <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
+              {arrowButton("up")}
+              {arrowButton("down")}
               {arrowButton("right")}
             </View>
-            <View style={styles.crossRow}>{arrowButton("down")}</View>
-          </View>
-          <View style={styles.steps}>
+          ) : (
+            <View testID="arrow-row" style={styles.cross}>
+              <View style={styles.crossRow}>
+                {arrowButton("up")}
+                {arrowButton("down")}
+              </View>
+              <View style={styles.crossRow}>
+                {arrowButton("left")}
+                {arrowButton("right")}
+              </View>
+            </View>
+          )}
+          <View testID="step-row" style={props.fontScale >= 1.3 ? styles.cross : styles.stepLine}>
+          <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
+          <View style={[styles.steps, props.fontScale >= 1.3 ? null : styles.stepsFill]}>
             {([1, 5, 20] as const).map((size) => (
               <Pressable
                 key={size}
@@ -743,7 +784,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               </Pressable>
             ))}
           </View>
+          </View>
         </ScrollView>
+          {panelFit.content > panelFit.view + 8 && panelFit.view > 0 && !panelFit.atEnd ? (
+            <View testID="more-cue" pointerEvents="none" style={styles.moreCue}>
+              <AppText maxFontSizeMultiplier={1.5} style={styles.moreCueText}>More controls below ▾</AppText>
+            </View>
+          ) : null}
           {phase === "error" ? (
             <View accessibilityRole="alert" style={styles.error}>
               <AppText style={styles.warnIcon}>⚠</AppText>
@@ -1182,6 +1229,11 @@ const styles = StyleSheet.create({
   cross: { gap: theme.space.sm },
   crossRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: theme.space.sm },
   moved: { minWidth: 96, textAlign: "center" },
+  arrowFill: { flex: 1, minWidth: 56, minHeight: 56, paddingHorizontal: theme.space.xs },
+  stepLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  stepsFill: { flex: 1 },
+  moreCue: { alignItems: "center", paddingVertical: 4, borderTopWidth: 1, borderColor: "#C9B89C", backgroundColor: theme.colors.sand },
+  moreCueText: { fontWeight: "700", color: theme.colors.ink },
   hud: { flex: 1, alignItems: "center", justifyContent: "center" },
   hudSheet: { minHeight: 180 },
   sheetWrap: { flexShrink: 1, maxHeight: "70%", backgroundColor: theme.colors.sand, paddingHorizontal: 4 },

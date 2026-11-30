@@ -1,4 +1,4 @@
-import { createElement, createRef, forwardRef, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { createElement, createRef, forwardRef, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -530,5 +530,81 @@ describe("FieldCheckMode", () => {
     const panel = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-panel");
     const panelStyle = [panel.props.style].flat().reduce((all: Record<string, unknown>, part: Record<string, unknown> | null) => ({ ...all, ...(part ?? {}) }), {});
     expect(panelStyle.flexShrink).toBe(1);
+  });
+
+  it("VC50-02: idle Field check does not loop through the map screen's inline callbacks", async () => {
+    // Mirrors map.tsx: the parent keeps checkedToday/queued in state and passes
+    // fresh inline callbacks on every render.
+    let checkedCalls = 0;
+    let queuedCalls = 0;
+    let parentRenders = 0;
+    function Parent() {
+      parentRenders += 1;
+      const [, setChecked] = useState<ReadonlySet<string>>(new Set());
+      const [, setQueued] = useState<unknown[]>([]);
+      return createElement(FieldCheckMode, {
+        ...props({
+          onCheckedToday: (ids: readonly string[]) => {
+            checkedCalls += 1;
+            if (checkedCalls < 300) setChecked(new Set(ids));
+          },
+          onQueued: (items: readonly unknown[]) => {
+            queuedCalls += 1;
+            if (queuedCalls < 300) setQueued([...items]);
+          },
+          onCenter: () => undefined,
+          onMoveChange: () => undefined,
+          onOfflineChange: () => undefined,
+          onPanelHeight: () => undefined,
+        }),
+      });
+    }
+    await act(async () => {
+      create(createElement(Parent));
+    });
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    const settled = { checkedCalls, queuedCalls, parentRenders };
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    expect(checkedCalls, JSON.stringify(settled)).toBeLessThanOrEqual(2);
+    expect(queuedCalls).toBeLessThanOrEqual(2);
+    expect(parentRenders).toBe(settled.parentRenders);
+  });
+
+  it("VC50-07: at 1x the four arrows sit in one row and Moved shares the step row, with the tip kept", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const row = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "arrow-row");
+    const arrows = row.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)));
+    expect(arrows).toHaveLength(4);
+    const steps = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "step-row");
+    expect(steps.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join("")).join(" ")).toContain("Moved 0 m");
+    expect(texts(tree)).toContain("Drag the map or use the arrows.");
+  });
+
+  it("VC50-07: when the panel has to scroll, a cue says more controls are below, and goes at the end", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const scroll = tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "move-scroll");
+    await act(async () => {
+      scroll.props.onLayout({ nativeEvent: { layout: { height: 200, width: 400, x: 0, y: 0 } } });
+      scroll.props.onContentSizeChange(400, 420);
+    });
+    expect(texts(tree)).toContain("More controls below");
+    await act(async () => {
+      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 220, x: 0 }, layoutMeasurement: { height: 200, width: 400 }, contentSize: { height: 420, width: 400 } } });
+    });
+    expect(texts(tree)).not.toContain("More controls below");
   });
 });

@@ -76,4 +76,21 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
       await page.close();
     }
   }, 90000);
+
+  it("VC50-03: a fresh page says its tiles are in once they load, so an old banner clears", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await browser.newPage({ viewport: { width: 412, height: 915 } });
+    try {
+      await page.addInitScript(() => {
+        const win = window as unknown as Win & { ReactNativeWebView: { postMessage: (text: string) => void } };
+        win.__posts = [];
+        win.ReactNativeWebView = { postMessage: (text: string) => win.__posts.push(JSON.parse(text) as Posted) };
+      });
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+      expect(await page.evaluate(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-incomplete"))).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }, 90000);
 });

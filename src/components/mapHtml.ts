@@ -147,7 +147,17 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       post({ type: "tiles-incomplete" });
       if (tileErrors <= 2 && window.retryTiles) window.retryTiles();
     }
+    let firstTilesPosted = false;
     function noteTileGapReady() {
+      // A new page tells the app once that its tiles are in, so a banner left
+      // from the page before a reload clears (VC50-03).
+      if (!firstTilesPosted && !tilesBroken && window.__mapLoadedPosted) {
+        const fresh = window.__qcMap;
+        if (fresh && fresh.areTilesLoaded && fresh.areTilesLoaded() && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
+          firstTilesPosted = true;
+          post({ type: "tiles-ready" });
+        }
+      }
       if (!tilesBroken) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const map = window.__qcMap;
@@ -437,8 +447,17 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       window.__chrome = ${JSON.stringify(mapChrome(0))};
       let pinFocused = false;
       const CLOSE_OFFSET = ${LABEL_OVERHANG};
+      function samePadding(a, b) {
+        if (!a || !b) return false;
+        return ["top", "right", "bottom", "left"].every(function (side) {
+          return Math.abs((Number(a[side]) || 0) - (Number(b[side]) || 0)) < 0.5;
+        });
+      }
       function applyPadding(pad) {
-        map.setPadding(pad);
+        // setPadding is a jumpTo: it stops any camera ease in flight. The app
+        // re-sends the same chrome often, so skip a no-op (VC50-01).
+        const current = map.getPadding ? map.getPadding() : null;
+        if (!samePadding(current, pad)) map.setPadding(pad);
         const text = "padding-applied top=" + pad.top + " left=" + pad.left + " right=" + pad.right + " bottom=" + pad.bottom;
         if (text !== window.__padLog) {
           window.__padLog = text;
@@ -535,6 +554,25 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         next.padding = padding;
         noteCamera(reason, next);
         map.easeTo(next);
+      }
+      // A zoom started by a tap runs after the tap's gesture has fully ended,
+      // and is finished if something other than a new touch cuts it short (VC50-01).
+      let lastTouchAt = 0;
+      function tapCamera(options, reason) {
+        const startedAt = Date.now();
+        setTimeout(function () {
+          if (lastTouchAt > startedAt) return;
+          easeCamera(options, reason);
+          const target = options.zoom;
+          if (target == null) return;
+          const easedAt = Date.now();
+          map.once("moveend", function () {
+            if (lastTouchAt > easedAt) return;
+            if (Math.abs(map.getZoom() - target) < 0.05) return;
+            post({ type: "log", level: "info", message: "camera " + reason + " finish zoom=" + target });
+            map.jumpTo({ center: options.center, zoom: target });
+          });
+        }, 60);
       }
       function flyCamera(options, reason) {
         const padding = cameraPadding();
@@ -992,6 +1030,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           restoredView = false;
           return;
         }
+        // Field check panels open and close around every save. The admin is
+        // working at a spot: keep their zoom, never refit to all pins (VC50-05).
+        if (fieldCheckOn) return;
         didFit = false;
         fit();
       };
@@ -2119,7 +2160,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           const center = feature.geometry && feature.geometry.coordinates;
           const nextZoom = Math.min(maxZoom, Math.max(expansionZoom, current + 1));
           post({ type: "log", level: "info", message: "cluster-tap zoom " + nextZoom });
-          easeCamera({
+          tapCamera({
             center: center,
             zoom: nextZoom,
             duration: 450
@@ -2223,7 +2264,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           const plan = pinGroupTapPlan(points, { zoom: map.getZoom(), ceiling: Math.min(map.getMaxZoom(), MAX_ZOOM) });
           if (plan.action === "zoom") {
             post({ type: "log", level: "info", message: "pin-group zoom " + plan.zoom });
-            easeCamera({ center: plan.center, zoom: plan.zoom, duration: reduceMotionOn ? 0 : 450 }, "cluster");
+            tapCamera({ center: plan.center, zoom: plan.zoom, duration: reduceMotionOn ? 0 : 450 }, "cluster");
             return;
           }
           post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
@@ -2290,6 +2331,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (map.dragPan && map.dragPan.enable) map.dragPan.enable();
       }
       map.on("touchstart", function (event) {
+        lastTouchAt = Date.now();
         touchStart = event.point ? { x: event.point.x, y: event.point.y } : null;
         heldPin = false;
         clearHold();

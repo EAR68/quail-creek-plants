@@ -110,6 +110,14 @@ export default function MapScreen() {
   const [fieldCover, setFieldCover] = useState(0);
   const [fieldTop, setFieldTop] = useState(0);
   const [checkedToday, setCheckedToday] = useState<ReadonlySet<string>>(new Set());
+  // Stable, and keeps the same Set when nothing changed, so the pins memo and
+  // the page's plants source are not rebuilt in a loop (VC50-02).
+  const onCheckedToday = useCallback((ids: readonly string[]) => {
+    setCheckedToday((current) => {
+      if (current.size === ids.length && ids.every((id) => current.has(id))) return current;
+      return new Set(ids);
+    });
+  }, []);
   const [queuedPins, setQueuedPins] = useState<Record<string, { latitude: number; longitude: number }>>({});
   const [fieldOffline, setFieldOffline] = useState(false);
   const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
@@ -1310,7 +1318,7 @@ export default function MapScreen() {
           onPanelHeight={setMovePanel}
           onCoverHeight={setFieldCover}
           onTopHeight={setFieldTop}
-          onCheckedToday={(ids) => setCheckedToday(new Set(ids))}
+          onCheckedToday={onCheckedToday}
           onQueued={(items) => {
             setQueuedPins((current) => {
               const next: Record<string, { latitude: number; longitude: number }> = {};
