@@ -1320,6 +1320,32 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           });
         }
       }
+      /** A small white clock for the waiting badge (VC53-03). */
+      function addWaitClockImage() {
+        if (map.hasImage("wait-clock")) return true;
+        const ratio = Math.max(1, Math.round(window.devicePixelRatio || 1));
+        const size = 16 * ratio;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const g = canvas.getContext("2d");
+        if (!g) return false;
+        const c = size / 2;
+        g.strokeStyle = "#FFFFFF";
+        g.lineCap = "round";
+        g.lineWidth = 1.75 * ratio;
+        g.beginPath();
+        g.arc(c, c, c - 1.5 * ratio, 0, Math.PI * 2);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(c, c);
+        g.lineTo(c, c - 4.5 * ratio);
+        g.moveTo(c, c);
+        g.lineTo(c + 3.5 * ratio, c);
+        g.stroke();
+        map.addImage("wait-clock", g.getImageData(0, 0, size, size), { pixelRatio: ratio });
+        return true;
+      }
       function selectedLabelLayout() {
         return {
           "text-field": ["get", "name"],
@@ -1846,6 +1872,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "checked"], 1]],
           layout: {
             "text-field": "✓",
+            // A served font: with none set MapLibre asks for a stack the glyph server
+            // 404s, and the plants tiles holding the spot fail to draw (VC53-03).
+            "text-font": LABEL_FONT,
             "text-size": 16,
             "text-offset": [1.6, -1.6],
             "text-allow-overlap": true,
@@ -1865,21 +1894,23 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             "circle-translate": [18, -18]
           }
         });
-        map.addLayer({
-          id: "pin-wait-mark",
-          type: "symbol",
-          source: "plants",
-          minzoom: LABEL_ZOOM,
-          filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "waiting"], 1]],
-          layout: {
-            "text-field": "◷",
-            "text-size": 14,
-            "text-offset": [1.15, -1.25],
-            "text-allow-overlap": true,
-            "text-ignore-placement": true
-          },
-          paint: { "text-color": "#FFFFFF" }
-        });
+        // The clock is drawn, not text: no served font has "◷", and an unserved
+        // font stack fails the plants tiles under it (VC53-03).
+        if (addWaitClockImage()) {
+          map.addLayer({
+            id: "pin-wait-mark",
+            type: "symbol",
+            source: "plants",
+            minzoom: LABEL_ZOOM,
+            filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "waiting"], 1]],
+            layout: {
+              "icon-image": "wait-clock",
+              "icon-offset": [18, -18],
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true
+            }
+          });
+        }
         map.addLayer({
           id: "pin-waiting",
           type: "symbol",

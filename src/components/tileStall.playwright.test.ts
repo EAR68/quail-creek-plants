@@ -37,11 +37,12 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
   let origin = "";
   let browser: Browser | null = null;
   const html = buildMapHtml(pins);
+  const fieldHtml = buildMapHtml(pins, { fieldCheck: true });
 
   beforeAll(async () => {
-    server = createServer((_req, res) => {
+    server = createServer((req, res) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(html);
+      res.end(String(req.url ?? "").startsWith("/field") ? fieldHtml : html);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -238,6 +239,15 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
     if (!browser) return ctx.skip();
     const page = await openPage();
     try {
+      // Deterministic (QA saw one failure): go offline only once the map is idle, every
+      // tile and glyph range in, nothing moving. tiles-ready can come before a late fit.
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        const map = (window as unknown as { __qcMap: { loaded: () => boolean; areTilesLoaded: () => boolean; isMoving: () => boolean; once: (type: string, fn: () => void) => void; triggerRepaint: () => void } }).__qcMap;
+        if (map.loaded() && map.areTilesLoaded() && !map.isMoving()) return resolve();
+        map.once("idle", () => resolve());
+        map.triggerRepaint();
+      }));
+      await page.waitForTimeout(500);
       await page.evaluate(() => { (window as unknown as Win).__posts = []; });
       await page.context().setOffline(true);
       await page.evaluate(() => window.dispatchEvent(new Event("offline")));
@@ -250,4 +260,44 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
       await page.close();
     }
   }, 60000);
+
+  it("VC53-03: zoomed in on spots checked today or waiting to save, every pin stays drawn and no font request 404s", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await openPage("/field");
+    try {
+      const fonts: string[] = [];
+      page.on("request", (request) => {
+        const match = /\/fonts\/([^/]+)\//.exec(request.url());
+        if (match) fonts.push(decodeURIComponent(match[1]));
+      });
+      await page.evaluate(() => {
+        const win = window as unknown as Win & { setFieldCheck?: (a: boolean, b: boolean) => void; setFieldMarks?: (m: unknown[]) => void; __qcMap: { jumpTo: (c: unknown) => void } };
+        win.setFieldCheck?.(true, true);
+        win.setFieldMarks?.([
+          { id: "ocotillo", number: 1, checked: true, waiting: false },
+          { id: "lantana", number: 1, checked: false, waiting: true },
+        ]);
+        win.__qcMap.jumpTo({ center: [-110.94371, 31.89349], zoom: 18.2 });
+      });
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        const map = (window as unknown as { __qcMap: { once: (type: string, fn: () => void) => void; triggerRepaint: () => void } }).__qcMap;
+        map.once("idle", () => resolve());
+        map.triggerRepaint();
+      }));
+      await page.waitForTimeout(1500);
+      const state = await page.evaluate(() => {
+        const win = window as unknown as { __qcErroredTiles: () => number; __qcMap: { queryRenderedFeatures: (o: unknown) => { properties: { id: string } }[] } };
+        return {
+          errored: win.__qcErroredTiles(),
+          pins: [...new Set(win.__qcMap.queryRenderedFeatures({ layers: ["pin-body"] }).map((feature) => feature.properties.id))].sort(),
+        };
+      });
+      const served = ["Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic"];
+      expect(fonts.filter((stack) => !stack.split(",").every((name) => served.includes(name)))).toEqual([]);
+      expect(state.errored).toBe(0);
+      expect(state.pins).toEqual(["lantana", "ocotillo"]);
+    } finally {
+      await page.close();
+    }
+  }, 90000);
 });

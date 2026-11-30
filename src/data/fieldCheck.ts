@@ -373,6 +373,18 @@ export function fieldChromeTop(input: { safeTop: number; fontScale: number; offl
   return Math.max(0, input.safeTop) + bar + banner + 8;
 }
 
+/**
+ * Top of Center on me and the zoom column in Field check: under the measured
+ * bar and banner when that is lower than the estimate. At 2x the offline
+ * banner wraps to three lines and the one-line estimate put the buttons
+ * under it (VC53-01).
+ */
+export function fieldControlsTop(input: { safeTop: number; fontScale: number; offline: boolean; tiles?: boolean; measuredTop?: number }): number {
+  const estimate = fieldChromeTop(input);
+  const measured = Math.round(Number(input.measuredTop) || 0);
+  return measured > 0 ? Math.max(estimate, measured + 8) : estimate;
+}
+
 export function moveInstruction(fontScale: number): string {
   if (scaleAtLeast(fontScale, 1.5)) return "Pin stays in the center.";
   return "Drag the map or use the arrows. The pin stays in the center.";
@@ -505,13 +517,16 @@ const LABEL_GAP = 4;
 /**
  * Where the "Was here" label goes, relative to the centre of the move strip
  * (the moving pin). It sits beside the old spot on the first side that covers
- * no pin: right, left, above, below. If every side is taken it shortens to
+ * no pin and no avoided box (the zoom column, VC53-02): right, left, above,
+ * below. If every side is taken it shortens to
  * "Was" and takes the side that covers least (VC49 cosmetic, ui34).
  */
 export function wasHereLabelBox(input: {
   origin: { x: number; y: number };
   pins: readonly { x: number; y: number }[];
   fontScale: number;
+  /** Boxes the label must not sit on, such as the zoom column (VC53-02). */
+  avoid?: readonly { left: number; top: number; width: number; height: number }[];
 }): { left: number; top: number; width: number; height: number; text: string } {
   const scale = Math.max(1, Number(input.fontScale) || 1);
   const blockers = [input.origin, { x: 0, y: 0 }, ...input.pins];
@@ -523,6 +538,11 @@ export function wasHereLabelBox(input: {
       const ny = Math.max(box.top, Math.min(pin.y, box.top + box.height));
       const gap = Math.hypot(pin.x - nx, pin.y - ny);
       return sum + (gap < LABEL_PIN_RADIUS ? LABEL_PIN_RADIUS - gap : 0);
+    }, 0) +
+    (input.avoid ?? []).reduce((sum, area) => {
+      const across = Math.min(box.left + box.width, area.left + area.width + 4) - Math.max(box.left, area.left - 4);
+      const down = Math.min(box.top + box.height, area.top + area.height + 4) - Math.max(box.top, area.top - 4);
+      return sum + (across > 0 && down > 0 ? across * down : 0);
     }, 0);
   const sides = (text: string) => {
     const { width, height } = size(text);

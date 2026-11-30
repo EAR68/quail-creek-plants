@@ -37,7 +37,7 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { fieldCardChrome, fieldCheckBarHeight, fieldStackBottom, fieldChipLabel, fieldChromeTop, fieldPinOpacity } from "@/data/fieldCheck";
+import { fieldCardChrome, fieldCheckBarHeight, fieldStackBottom, fieldChipLabel, fieldChromeTop, fieldControlsTop, fieldPinOpacity } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { fieldZoomBox, mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, fieldCardToolRow, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -394,7 +394,7 @@ export default function MapScreen() {
     return {
       ...base,
       titleTop: banner.controlsTop + spotPad,
-      zoomTop: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : banner.zoomTop + spotPad,
+      zoomTop: fieldCheck ? fieldControlsTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete, measuredTop: fieldTop }) : banner.zoomTop + spotPad,
       toolsTop,
       sheetHeight: sheetCover,
       fontScale,
@@ -845,7 +845,7 @@ export default function MapScreen() {
       )}
       {mapAvailable ? (
       <Animated.View
-        style={[styles.controls, { top: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : chrome.titleTop, width: tools.centerWidth, opacity: browseOpacity }]}
+        style={[styles.controls, { top: fieldCheck ? fieldControlsTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete, measuredTop: fieldTop }) : chrome.titleTop, width: tools.centerWidth, opacity: browseOpacity }]}
         pointerEvents={selectedId ? "none" : "box-none"}
         accessibilityElementsHidden={Boolean(selectedId)}
         importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
@@ -1360,6 +1360,7 @@ export default function MapScreen() {
           onCardOpen={setFieldCardOpen}
           onMoveChange={setFieldMoving}
           onMovingSpot={setFieldMovingSpot}
+          zoomBox={{ left: windowSize.width - 8 - zoom.columnWidth, top: chrome.zoomTop, width: zoom.columnWidth, height: zoom.columnHeight }}
           onPanelHeight={setMovePanel}
           onCoverHeight={setFieldCover}
           onTopHeight={setFieldTop}

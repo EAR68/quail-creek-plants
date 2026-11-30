@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   WAS_HERE_GHOST_OPACITY,
   cueScrollTarget,
+  fieldChromeTop,
+  fieldControlsTop,
   fieldPinOpacity,
+  wasHereLabelBox,
   movePanelHeight,
   moveStripMinHeight,
 } from "@/data/fieldCheck";
@@ -65,5 +68,38 @@ describe("VC54 (d): the cue scrolls the step chips to 8dp above the footer divid
   it("never scrolls past the end or above the top", () => {
     expect(cueScrollTarget({ stepY: 400, stepHeight: 100, view: 200, content: 505 })).toBe(305);
     expect(cueScrollTarget({ stepY: 20, stepHeight: 50, view: 200, content: 300 })).toBe(0);
+  });
+});
+
+describe("VC53-01: at 2x the offline banner never covers Center on me or Zoom in", () => {
+  it("puts the buttons under the measured top (bar + banner), not the one-line estimate", () => {
+    const input = { safeTop: 24, fontScale: 2, offline: true, tiles: false };
+    // QA: the 3-line banner ends at 619 px = 236 dp; the estimate put the buttons at 202 dp.
+    expect(fieldChromeTop(input)).toBeLessThan(236);
+    expect(fieldControlsTop({ ...input, measuredTop: 236 })).toBe(236 + 8);
+    // Before a measurement, the estimate stands; a short measurement never pulls them up.
+    expect(fieldControlsTop({ ...input, measuredTop: 0 })).toBe(fieldChromeTop(input));
+    expect(fieldControlsTop({ ...input, measuredTop: 100 })).toBe(fieldChromeTop(input));
+  });
+
+  it("the map screen uses it for the buttons and the zoom column", () => {
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen.match(/fieldControlsTop\(\{ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete, measuredTop: fieldTop \}\)/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("VC53-02: the 'Was here' label clears the zoom buttons", () => {
+  const overlaps = (a: { left: number; top: number; width: number; height: number }, b: { left: number; top: number; width: number; height: number }) =>
+    a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+  it("takes another side when the right side would sit on the zoom column (QA's 2x case)", () => {
+    // Strip-centre coordinates at 2x on 411 dp: the old spot up and to the right of the pin,
+    // the zoom column at the strip's top right.
+    const zoom = { left: 120, top: -110, width: 48, height: 96 };
+    const box = wasHereLabelBox({ origin: { x: 60, y: -60 }, pins: [], fontScale: 2, avoid: [zoom] });
+    expect(overlaps(box, zoom)).toBe(false);
+    // Without the zoom column, the right side is the first choice (vc53 behaviour).
+    const old = wasHereLabelBox({ origin: { x: 60, y: -60 }, pins: [], fontScale: 2 });
+    expect(overlaps(old, zoom)).toBe(true);
   });
 });

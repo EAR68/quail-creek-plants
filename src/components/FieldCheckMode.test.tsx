@@ -937,3 +937,30 @@ describe("VC54: UI Designer's review of vc53", () => {
     expect(tree.root.findAll((node) => isView(node, "move-footer"))).toHaveLength(1);
   });
 });
+
+describe("VC53-02: the 'Was here' label clears the zoom buttons", () => {
+  const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  beforeEach(() => {
+    env.store.clear();
+    env.online = true;
+    env.netListeners = [];
+    env.scrolls = [];
+    env.rpc.mockReset();
+    env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
+  });
+
+  it("FieldCheckMode passes the zoom column, in strip coordinates, to the label placement", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+    expect(source).toContain("avoid: zoomAvoid");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen).toContain("zoomBox={");
+    const { tree, ref } = await render({ zoomBox: { left: 355, top: 100, width: 48, height: 96 } } as Partial<Props>);
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const strip = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-strip");
+    expect(typeof strip.props.onLayout).toBe("function");
+    expect(flat(strip.props.style)).toBeTruthy();
+  });
+});

@@ -101,6 +101,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   onMoveChange?: (moving: boolean) => void;
   /** The spot being moved, so the map draws its pin as a 40% ghost (VC54 a). */
   onMovingSpot?: (spot: { plantId: string; number: number } | null) => void;
+  /** The map's zoom column, in screen dp: the 'Was here' label keeps off it (VC53-02). */
+  zoomBox?: { left: number; top: number; width: number; height: number };
   onPanelHeight?: (height: number) => void;
   onCoverHeight?: (height: number) => void;
   /** A spot card is open (VC53 item 1): the map lays its buttons out for it. */
@@ -145,6 +147,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [panelFit, setPanelFit] = useState({ view: 0, content: 0, atEnd: false, y: 0 });
   /** Where the step sizes sit in the move panel's scroll content (VC53 item 4). */
   const [stepBox, setStepBox] = useState({ y: 0, height: 0 });
+  /** The move strip on screen, to put the zoom column in strip coordinates (VC53-02). */
+  const [stripBox, setStripBox] = useState({ x: 0, y: 0, width: 0, height: 0 });
   const moveScrollRef = useRef<ScrollView>(null);
   const safeBottom = Math.max(0, Math.round(props.safeBottom ?? 0));
   const [checks, setChecks] = useState<Record<string, { at: string; by: string }>>({});
@@ -377,6 +381,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
   const mapZoom = props.mapZoom ?? MOVE_ZOOM;
   const bar = scaleBar(draft?.latitude ?? 0, mapZoom);
+  const zoomAvoid = props.zoomBox && stripBox.height > 0
+    ? [{
+        left: props.zoomBox.left - (stripBox.x + stripBox.width / 2),
+        top: props.zoomBox.top - (stripBox.y + stripBox.height / 2),
+        width: props.zoomBox.width,
+        height: props.zoomBox.height,
+      }]
+    : [];
   const wasHereLabel = origin && draft
     ? wasHereLabelBox({
         origin: wasHereOffset(origin, draft, mapZoom),
@@ -387,6 +399,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               .filter((point) => Math.abs(point.x) < 600 && Math.abs(point.y) < 600)
           : [],
         fontScale: props.fontScale,
+        avoid: zoomAvoid,
       })
     : { left: 0, top: 0, width: 0, height: 0, text: "Was here" };
   /** The old position, from the strip's center (VC53 item 7). */
@@ -758,7 +771,16 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       ) : null}
       </View>
       {moving && draft && origin ? (
-        <View testID="move-strip" pointerEvents={phase === "saving" ? "auto" : "none"} style={[styles.hud, { minHeight: moveStripMin }]}>
+        <View
+          testID="move-strip"
+          pointerEvents={phase === "saving" ? "auto" : "none"}
+          style={[styles.hud, { minHeight: moveStripMin }]}
+          onLayout={(event) => {
+            const { x, y, width, height } = event.nativeEvent.layout;
+            const next = { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+            setStripBox((box) => (box.x === next.x && box.y === next.y && box.width === next.width && box.height === next.height ? box : next));
+          }}
+        >
           <View testID="move-pin" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.movePin}>
             <View style={styles.movePinDot} />
           </View>
