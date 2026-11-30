@@ -93,6 +93,19 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       background-position: center !important;
       background-size: 24px 24px !important;
     }
+    /* vc56: closed, the (i) is one clean 48dp white circle. MapLibre's own 24px
+       compact box behind it showed as a second circle (Field check). */
+    .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
+      background: transparent !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+      min-height: 48px !important;
+      min-width: 48px !important;
+    }
+    .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button {
+      background-color: #FFFFFF !important;
+      box-shadow: 0 0 0 1px rgba(28, 20, 14, 0.25) !important;
+    }
     .maplibregl-ctrl-top-right { top: 88px; right: 8px; z-index: 3; }
     .maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; display: flex !important; flex-direction: column !important; }
     .maplibregl-ctrl-group button {
@@ -1537,13 +1550,15 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "text-variable-anchor": ["right", "left", "top", "bottom"],
           "text-radial-offset": 1.35,
           "text-justify": "auto",
+          // Always shown, and it now takes its place in the collision grid, so a
+          // neighbour's name (OJ-1 beside OJ-2) drops instead of drawing on it (vc56 item 3).
           "text-allow-overlap": true,
-          "text-ignore-placement": true,
+          "text-ignore-placement": false,
           "icon-image": "label-chip",
           "icon-text-fit": "both",
           "icon-text-fit-padding": [6, 10, 6, 10],
           "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
+          "icon-ignore-placement": false,
           "symbol-sort-key": 1000,
           "visibility": "none"
         };
@@ -1704,6 +1719,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           "text-justify": "auto",
           "text-allow-overlap": overlap,
           "text-ignore-placement": false,
+          // vc56 item 3: a colliding name drops (the pin stays) until you zoom in.
+          "text-optional": true,
           "text-padding": 0
         };
         if (sortKey) layout["symbol-sort-key"] = sortKey;

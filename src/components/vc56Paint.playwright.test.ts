@@ -140,3 +140,55 @@ describe("vc56 VC54-08: one WebGL context, and a dead canvas buffer is caught on
     }
   }, 120000);
 });
+
+describe("vc56 nice-to-have: the closed (i) attribution is one clean 48dp circle", () => {
+  let browser: Browser | null = null;
+  let server: ReturnType<typeof createServer>;
+  let origin = "";
+  beforeAll(async () => {
+    const field = buildMapHtml(pins, { fieldCheck: true });
+    server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(field);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no test server");
+    origin = `http://127.0.0.1:${address.port}`;
+    browser = await launchBrowser();
+  }, 30000);
+  afterAll(async () => {
+    await browser?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }, 30_000);
+
+  it("in Field check (narrow screen, compact attribution) only the 48dp button draws a circle", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await browser.newPage({ viewport: { width: 411, height: 707 } });
+    try {
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForSelector(".maplibregl-ctrl-attrib.maplibregl-compact", { timeout: 30000 });
+      // As the app does in Field check: the chrome puts the credits behind the (i), closed.
+      await page.evaluate(() => (window as unknown as { setChrome: (c: unknown) => void }).setChrome({
+        titleTop: 12, zoomTop: 185, rightInset: 8, zoomButton: 48, fontScale: 2, toolsTop: 300, sheetHeight: 0, fieldCheck: 1,
+      }));
+      await page.waitForTimeout(200);
+      const m = await page.evaluate(() => {
+        const box = document.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact") as HTMLElement;
+        const button = box.querySelector(".maplibregl-ctrl-attrib-button") as HTMLElement;
+        const cs = getComputedStyle(box);
+        const bs = getComputedStyle(button);
+        const r = button.getBoundingClientRect();
+        return { boxBg: cs.backgroundColor, boxShadow: cs.boxShadow, buttonBg: bs.backgroundColor, w: r.width, h: r.height, radius: bs.borderRadius };
+      });
+      expect(m.boxBg).toBe("rgba(0, 0, 0, 0)");
+      expect(m.boxShadow).toBe("none");
+      expect(m.buttonBg).toBe("rgb(255, 255, 255)");
+      expect(m.w).toBe(48);
+      expect(m.h).toBe(48);
+      expect(m.radius).toBe("24px");
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+});
