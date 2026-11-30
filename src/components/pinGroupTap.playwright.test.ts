@@ -67,7 +67,7 @@ describe("Field check: tapping a group of pins (VC49-01)", () => {
   afterAll(async () => {
     await browser?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
+  }, 30_000);
 
   async function open(path: string, zoom: number): Promise<Page> {
     if (!browser) throw new Error("no browser");

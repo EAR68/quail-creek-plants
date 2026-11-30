@@ -109,7 +109,7 @@ describe("round 16 map blockers", () => {
       if (!server) resolve();
       else server.close((err) => (err ? reject(err) : resolve()));
     });
-  });
+  }, 30_000);
 
   async function openMap(viewport: { width: number; height: number }): Promise<Page> {
     if (!browser) throw new Error("no browser");

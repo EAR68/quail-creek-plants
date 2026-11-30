@@ -75,11 +75,17 @@ const shots = screenshotDir();
 
 /** One case must not sit on a missed map "idle" event. */
 const MAP_TEST_MS = 60_000;
-/** The file must not run for a quarter hour if the browser socket stays open. */
-const MAP_SUITE_MS = 12 * 60_000;
+/**
+ * Last-resort guard if the browser socket stays open. Each case has its own cap
+ * below; a full run takes about 17 minutes, so this must not cut it short (vc51:
+ * a 12-minute guard closed the browser in the middle of the last framing case).
+ * scripts/run-playwright.sh runs the file in two capped groups.
+ */
+const MAP_SUITE_MS = 30 * 60_000;
 /** A framing pass walks the whole catalog, so it needs longer than one pan. */
 const MAP_FRAME_MS = 300_000;
-const MAP_MATRIX_MS = 600_000;
+/** About 270 s on swiftshader. */
+const MAP_MATRIX_MS = 420_000;
 const TEARDOWN_MS = 5_000;
 
 function keepShot(name: string) {

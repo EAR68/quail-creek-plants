@@ -86,7 +86,7 @@ describe("map page updates without a reload (VC47-01, VC47-02) and centered move
   afterAll(async () => {
     await browser?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
+  }, 30_000);
 
   async function open(path: string): Promise<Page> {
     if (!browser) throw new Error("no browser");

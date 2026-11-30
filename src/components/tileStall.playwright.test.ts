@@ -53,7 +53,7 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
   afterAll(async () => {
     await browser?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
+  }, 30_000);
 
   it("still draws the pins, says part of the map didn't load, and does not sit blank", async (ctx) => {
     if (!browser) return ctx.skip();

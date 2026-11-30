@@ -50,7 +50,7 @@ describe("Center on me at 2x: a measured 16dp from the zoom column (VC50 item 8)
   afterAll(async () => {
     await browser?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
+  }, 30_000);
 
   for (const width of [411, 390, 360]) {
     it(`at ${width}dp wide the drawn zoom column is 16dp right of Center on me`, async (ctx) => {
