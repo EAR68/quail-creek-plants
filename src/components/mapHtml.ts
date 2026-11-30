@@ -401,6 +401,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       let mergedAtZoom = null;
       let labeledFar = data.pins.filter(function (pin) { return !(spotMode && pin.numbered); }).map(toFeature);
       let labeledNearby = [];
+      var lastPlantsFar = null;
       let cullReject = {};
       const LABEL_ICON_RADIUS = ${PIN_RADIUS};
       const LABEL_SIDE_GAP = 8;
@@ -480,6 +481,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         window.__nearAnchorKey = nearKey;
         const plants = map.getSource("plants");
         const nearby = map.getSource("nearby");
+        lastPlantsFar = nextFar;
         if (plants) plants.setData({ type: "FeatureCollection", features: nextFar });
         if (nearby) nearby.setData({ type: "FeatureCollection", features: nextNear });
       }
@@ -1106,6 +1108,23 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (text.indexOf("🌼") !== -1 || text.indexOf("🌸") !== -1) return "flower";
         return "leaf";
       }
+      // The field marks (checked today, waiting to save) live on the page, so a
+      // feature rebuilt later (label placement on zoom, a selection) keeps them
+      // (vc54: the ✓ vanished after a zoom).
+      var fieldMarkMap = null;
+      function fieldMarkOf(pin, key) {
+        const mark = fieldMarkMap && fieldMarkMap[String(pin.id) + ":" + String(pin.number || 1)];
+        if (mark) return mark[key] ? 1 : 0;
+        return pin[key] ? 1 : 0;
+      }
+      function applyFieldMarks(features) {
+        (features || []).forEach(function (feature) {
+          const props = feature && feature.properties;
+          if (!props) return;
+          props.checked = fieldMarkOf(props, "checked");
+          props.waiting = fieldMarkOf(props, "waiting");
+        });
+      }
       function toFeature(pin) {
         return {
           type: "Feature",
@@ -1124,9 +1143,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             strokeWidth: pin.strokeWidth || 3,
             stroke: pin.stroke || "#FFFFFF",
             zoomIn: pin.zoomIn ? 1 : 0,
-            checked: pin.checked ? 1 : 0,
+            checked: fieldMarkOf(pin, "checked"),
             chip: pin.chip || "",
-            waiting: pin.waiting ? 1 : 0,
+            waiting: fieldMarkOf(pin, "waiting"),
             chipShift: pin.chipShift || 0
           }
         };
@@ -2478,14 +2497,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         (marks || []).forEach(function (mark) {
           byKey[String(mark.id) + ":" + String(mark.number || 1)] = mark;
         });
-        plantFeatures.forEach(function (feature) {
-          const props = feature.properties || {};
-          const mark = byKey[String(props.id) + ":" + String(props.number || 1)];
-          if (!mark) return;
-          props.checked = mark.checked ? 1 : 0;
-          props.waiting = mark.waiting ? 1 : 0;
-        });
-        source.setData({ type: "FeatureCollection", features: plantFeatures });
+        fieldMarkMap = byKey;
+        applyFieldMarks(plantFeatures);
+        applyFieldMarks(labeledFar);
+        applyFieldMarks(labeledNearby);
+        applyFieldMarks(lastPlantsFar);
+        source.setData({ type: "FeatureCollection", features: lastPlantsFar || plantFeatures });
       };
       // Pins change in the open page. The WebView is never reloaded for a moved
       // or queued pin, or for a highlight change such as "Show all plants".

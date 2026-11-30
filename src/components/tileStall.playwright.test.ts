@@ -266,13 +266,20 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
     const page = await openPage("/field");
     try {
       const fonts: string[] = [];
+      const glyphs: string[] = [];
       page.on("request", (request) => {
         const match = /\/fonts\/([^/]+)\//.exec(request.url());
         if (match) fonts.push(decodeURIComponent(match[1]));
       });
+      page.on("response", (response) => {
+        const match = /\/fonts\/([^/]+)\/(\d+-\d+)\.pbf/.exec(response.url());
+        if (match) glyphs.push(`${decodeURIComponent(match[1])}/${match[2]} ${response.status()}`);
+      });
       await page.evaluate(() => {
         const win = window as unknown as Win & { setFieldCheck?: (a: boolean, b: boolean) => void; setFieldMarks?: (m: unknown[]) => void; __qcMap: { jumpTo: (c: unknown) => void } };
         win.setFieldCheck?.(true, true);
+        // As the app does after a check or a queued move: the marks arrive on the open page,
+        // and then Eric zooms in. Placing the labels at the new zoom must keep the marks.
         win.setFieldMarks?.([
           { id: "ocotillo", number: 1, checked: true, waiting: false },
           { id: "lantana", number: 1, checked: false, waiting: true },
@@ -290,12 +297,23 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
         return {
           errored: win.__qcErroredTiles(),
           pins: [...new Set(win.__qcMap.queryRenderedFeatures({ layers: ["pin-body"] }).map((feature) => feature.properties.id))].sort(),
+          // Marks still on the drawn pins after the zoom placed the labels again.
+          checked: win.__qcMap.queryRenderedFeatures({ layers: ["pin-body"] }).filter((feature) => (feature.properties as unknown as { checked: number }).checked === 1).map((feature) => feature.properties.id),
+          waiting: win.__qcMap.queryRenderedFeatures({ layers: ["pin-wait-badge"] }).map((feature) => feature.properties.id),
+          // Symbols that ignore placement are not queryable; check what they need instead.
+          clock: (win.__qcMap as unknown as { hasImage: (name: string) => boolean }).hasImage("wait-clock"),
         };
       });
       const served = ["Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic"];
       expect(fonts.filter((stack) => !stack.split(",").every((name) => served.includes(name)))).toEqual([]);
       expect(state.errored).toBe(0);
       expect(state.pins).toEqual(["lantana", "ocotillo"]);
+      // The marks survive the zoom (they were wiped when the labels were placed again),
+      // the ✓ comes from the served Noto Sans Bold range, and the clock is an image.
+      expect(state.checked).toEqual(["ocotillo"]);
+      expect(state.waiting).toEqual(["lantana"]);
+      expect(glyphs).toContain("Noto Sans Bold/9984-10239 200");
+      expect(state.clock).toBe(true);
     } finally {
       await page.close();
     }
