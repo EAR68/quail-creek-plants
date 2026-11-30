@@ -56,3 +56,15 @@ export function reduceTileNotice(notice: TileNotice, event: "incomplete" | "read
   if (event === "incomplete") return "incomplete";
   return "clear";
 }
+
+/**
+ * "Part of the map didn't load" stays at least this long once shown, so it can be
+ * read; a quick tiles-ready used to clear it in under a second (VC54-04).
+ */
+export const TILE_BANNER_MIN_MS = 8_000;
+
+/** How long to wait before clearing the banner on tiles-ready: 0 once it has been up long enough. */
+export function tileBannerHideDelay(shownAt: number | null, now: number, min = TILE_BANNER_MIN_MS): number {
+  if (shownAt == null || !Number.isFinite(shownAt)) return 0;
+  return Math.max(0, Math.round(shownAt + min - now));
+}

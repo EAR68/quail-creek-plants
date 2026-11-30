@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MapPinInput } from "@/components/mapHtml";
+import { TILE_BANNER_MIN_MS } from "@/components/mapTiles";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { __DEV__?: boolean }).__DEV__ = false;
@@ -198,10 +199,55 @@ describe("PlantMap live pin updates", () => {
     expect(retries.at(-1)?.args).toEqual([true]);
     // Not cleared yet: the tiles have not loaded.
     expect(tiles.at(-1)).toBe(true);
-    await act(async () => {
-      canvas.onMessage?.(JSON.stringify({ type: "tiles-ready" }));
-    });
+    // The banner has been up past its minimum (VC54-04), so tiles-ready clears it at once.
+    const later = Date.now() + TILE_BANNER_MIN_MS + 1;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "tiles-ready" }));
+      });
+    } finally {
+      clock.mockRestore();
+    }
     expect(tiles.at(-1)).toBe(false);
+  });
+
+  it("VC54-04: a quick tiles-ready keeps the banner up until it has been readable for 8 s, and a new failure cancels the clear", async () => {
+    vi.useFakeTimers();
+    try {
+      const tiles: boolean[] = [];
+      await mount([pin("ocotillo")], true, { onTiles: (incomplete: boolean) => tiles.push(incomplete) });
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+        canvas.onMessage?.(JSON.stringify({ type: "tiles-ready" }));
+      });
+      expect(tiles.at(-1)).toBe(true);
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_BANNER_MIN_MS - 1000);
+      });
+      expect(tiles.at(-1)).toBe(true);
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(tiles.at(-1)).toBe(false);
+      // Again, but the tiles fail before the clear: the banner stays.
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+      });
+      await act(async () => {
+        canvas.onMessage?.(JSON.stringify({ type: "tiles-ready" }));
+        canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_BANNER_MIN_MS + 1000);
+      });
+      expect(tiles.at(-1)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("VC52-03: only tile failures count as 'Part of the map didn't load'; a glyph fetch failing offline does not", async () => {

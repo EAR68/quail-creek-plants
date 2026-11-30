@@ -188,7 +188,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       // from the page before a reload clears (VC50-03).
       if (!firstTilesPosted && !tilesBroken && window.__mapLoadedPosted) {
         const fresh = window.__qcMap;
-        if (fresh && fresh.areTilesLoaded && fresh.areTilesLoaded() && erroredTileCount() === 0 && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
+        if (fresh && fresh.areTilesLoaded && fresh.areTilesLoaded() && erroredTileCount() === 0 && !(window.__qcLostTileJson && window.__qcLostTileJson().length > 0) && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
           firstTilesPosted = true;
           post({ type: "tiles-ready" });
         }
@@ -199,11 +199,14 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       if (!map || (map.areTilesLoaded && !map.areTilesLoaded())) return;
       // An errored tile counts as "loaded": the map is still blank there (VC51-04).
       if (erroredTileCount() > 0) return;
+      // No TileJSON means no tiles were even asked for: "loaded" is not drawn (VC54-05).
+      if (window.__qcLostTileJson && window.__qcLostTileJson().length > 0) return;
       const seen = tileErrors;
       setTimeout(function () {
         if (!tilesBroken || tileErrors !== seen) return;
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
         if (erroredTileCount() > 0) return;
+        if (window.__qcLostTileJson && window.__qcLostTileJson().length > 0) return;
         tilesBroken = false;
         post({ type: "tiles-ready" });
       }, 800);
@@ -336,11 +339,40 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             try { source.reload(); } catch (err) { report(err && err.message ? err.message : err); }
           }
         });
+        if (typeof reloadTileJson === "function") reloadTileJson();
         if (dropped) post({ type: "log", level: "info", message: "tiles retry errored=" + dropped });
         if (map._update) map._update(true);
         else if (map.triggerRepaint) map.triggerRepaint();
       }
       window.retryTiles = retryTiles;
+      /**
+       * Basemap sources whose TileJSON request failed (say, a page built during a
+       * hang). MapLibre never asks for it again, so they have no tile URLs and the
+       * map stays blank until a restart (VC54-05).
+       */
+      function lostTileJson() {
+        const style = map.getStyle && map.getStyle();
+        const sources = style && style.sources ? style.sources : {};
+        const lost = [];
+        Object.keys(sources).forEach(function (id) {
+          const source = map.getSource(id);
+          if (!source || !source.url || typeof source.setUrl !== "function") return;
+          if (source._tileJSONRequest) return;
+          if (source.loaded && source.loaded() && source.tiles) return;
+          lost.push(id);
+        });
+        return lost;
+      }
+      window.__qcLostTileJson = lostTileJson;
+      function reloadTileJson() {
+        const lost = lostTileJson();
+        lost.forEach(function (id) {
+          const source = map.getSource(id);
+          try { source.setUrl(source.url); } catch (err) { report(err && err.message ? err.message : err); }
+        });
+        if (lost.length) post({ type: "log", level: "info", message: "tilejson retry " + lost.join(",") });
+        return lost.length;
+      }
       function mapHeartbeat() {
         let alive = false;
         try {
@@ -602,7 +634,16 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         node.style.setProperty("left", x + "px");
         node.style.setProperty("top", y + "px");
       }
+      // Once the user has moved the map (a drag, pinch or the zoom buttons) or asked
+      // for a view (Center on me, a pin, a cluster), a chrome change such as the tile
+      // banner coming or going must never refit to all the pins (VC54-04).
+      let userMovedCamera = false;
+      map.on("movestart", function (event) {
+        if (event && event.originalEvent) userMovedCamera = true;
+      });
+      window.__qcUserMovedCamera = function () { return userMovedCamera; };
       function noteCamera(reason, options) {
+        if (reason !== "initial") userMovedCamera = true;
         let text = "camera " + reason;
         if (options && options.zoom != null) text += " zoom=" + options.zoom;
         if (options && options.maxZoom != null) text += " maxZoom=" + options.maxZoom;
@@ -1099,6 +1140,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         // Field check panels open and close around every save. The admin is
         // working at a spot: keep their zoom, never refit to all pins (VC50-05).
         if (fieldCheckOn) return;
+        // The resident map does the same once the user has moved it (VC54-04).
+        if (userMovedCamera) return;
         didFit = false;
         fit();
       };
@@ -2861,10 +2904,19 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       setInterval(function () {
         if (!tilesBroken || !window.__mapLoadedPosted) return;
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-        if (erroredTileCount() > 0) retryTiles();
+        if (erroredTileCount() > 0 || lostTileJson().length > 0) retryTiles();
+      }, ${TILE_ERROR_RETRY_MS});
+      // A lost TileJSON doesn't always come with a tile error the banner logic saw:
+      // keep asking for it while online, banner or not (VC54-05).
+      setInterval(function () {
+        if (!window.__mapLoadedPosted || tilesBroken) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+        if (lostTileJson().length === 0) return;
+        noteTileGap("tile json lost");
+        reloadTileJson();
       }, ${TILE_ERROR_RETRY_MS});
       window.addEventListener("online", function () {
-        if (tilesBroken || erroredTileCount() > 0) retryTiles(tilesBroken);
+        if (tilesBroken || erroredTileCount() > 0 || lostTileJson().length > 0) retryTiles(tilesBroken);
       });
       setTimeout(function () {
         if (!map.loaded()) return;

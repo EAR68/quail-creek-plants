@@ -1,0 +1,184 @@
+import { createServer } from "node:http";
+import { existsSync } from "node:fs";
+
+import { chromium, type Browser, type Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { buildMapHtml, type MapPinInput } from "@/components/mapHtml";
+import { TILE_ERROR_RETRY_MS } from "@/components/mapPageScript";
+
+const GL_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"];
+
+async function launchBrowser(): Promise<Browser | null> {
+  try {
+    return await chromium.launch({ headless: true, args: GL_ARGS });
+  } catch {
+    for (const executablePath of ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter((path) => existsSync(path))) {
+      try {
+        return await chromium.launch({ executablePath, headless: true, args: GL_ARGS });
+      } catch {
+        // Next.
+      }
+    }
+  }
+  return null;
+}
+
+const pins: MapPinInput[] = [
+  { id: "ocotillo", name: "Ocotillo", number: 1, latitude: 31.89368, longitude: -110.94342, color: "#2F5D3A", glyph: "🌵" },
+  { id: "lantana", name: "Lantana", number: 1, latitude: 31.8933, longitude: -110.944, color: "#2F5D3A", glyph: "🌸" },
+];
+
+type Posted = { type: string; name?: string; message?: string; reason?: string; gesture?: boolean };
+type Win = { __posts: Posted[] };
+// The basemap's TileJSON (the openmaptiles source url), not the style or a tile.
+const TILEJSON = /tiles\.openfreemap\.org\/[a-z_]+planet$/;
+
+describe("vc55 map recovery (QA vc54)", () => {
+  let browser: Browser | null = null;
+  let server: ReturnType<typeof createServer>;
+  let origin = "";
+  const html = buildMapHtml(pins);
+  const fieldHtml = buildMapHtml(pins, { fieldCheck: true });
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(String(req.url ?? "").startsWith("/field") ? fieldHtml : html);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no test server");
+    origin = `http://127.0.0.1:${address.port}`;
+    browser = await launchBrowser();
+  }, 30000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }, 30_000);
+
+  async function open(path: string): Promise<Page> {
+    const page = await browser!.newPage({ viewport: { width: 412, height: 915 } });
+    await page.addInitScript(() => {
+      const win = window as unknown as Win & { ReactNativeWebView: { postMessage: (text: string) => void } };
+      win.__posts = [];
+      win.ReactNativeWebView = { postMessage: (text: string) => win.__posts.push(JSON.parse(text) as Posted) };
+    });
+    return page;
+  }
+
+  it("VC54-05: a page built during a hang whose TileJSON request failed asks for it again once the network is back, and the basemap draws", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/field");
+    try {
+      // The hang: the TileJSON request is held past the style-ready grace, then fails
+      // (the dropped connection finally errors). Tiles never get a URL.
+      let hang = true;
+      await page.route(TILEJSON, async (route) => {
+        if (!hang) return route.continue();
+        await new Promise((resolve) => setTimeout(resolve, 6000));
+        return route.abort("failed");
+      });
+      await page.goto(origin + "/field", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "map-loaded"), undefined, { timeout: 15000 });
+      await page.waitForTimeout(3000);
+      const lost = await page.evaluate(() => {
+        const source = (window as unknown as { __qcMap: { getSource: (id: string) => { loaded: () => boolean; tiles?: string[] } } }).__qcMap.getSource("openmaptiles");
+        return { loaded: source.loaded(), tiles: source.tiles ?? null };
+      });
+      expect(lost).toEqual({ loaded: false, tiles: null });
+      // The network comes back on the same interface: no "online" event, no app call.
+      hang = false;
+      await page.waitForFunction(() => {
+        const map = (window as unknown as { __qcMap: { getSource: (id: string) => { loaded: () => boolean; tiles?: string[] }; areTilesLoaded: () => boolean } }).__qcMap;
+        const source = map.getSource("openmaptiles");
+        return source.loaded() && Array.isArray(source.tiles) && source.tiles.length > 0 && map.areTilesLoaded();
+      }, undefined, { timeout: TILE_ERROR_RETRY_MS * 3 + 15000 });
+      await page.waitForFunction(() => {
+        const posts = (window as unknown as Win).__posts;
+        const last = posts.filter((entry) => entry.type === "tiles-ready" || entry.type === "tiles-incomplete").pop();
+        return last?.type === "tiles-ready";
+      }, undefined, { timeout: 15000 });
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+
+  it("VC54-05: while the basemap has no TileJSON the page never says its tiles are in", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/");
+    try {
+      await page.route(TILEJSON, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 6000));
+        return route.abort("failed");
+      });
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "map-loaded"), undefined, { timeout: 15000 });
+      await page.waitForTimeout(TILE_ERROR_RETRY_MS + 6000);
+      const posts = await page.evaluate(() => (window as unknown as Win).__posts.map((entry) => entry.type));
+      expect(posts).not.toContain("tiles-ready");
+      expect(posts).toContain("tiles-incomplete");
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+  it("VC54-04: once the user has panned, the banner coming and going never snaps the resident map back home", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/");
+    try {
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "ready"), undefined, { timeout: 30000 });
+      const base = { titleTop: 40, zoomTop: 140, toolsTop: 260, rightInset: 8, zoomButton: 48, zoomHeight: 96, controlsRight: 227, sheetHeight: 0, fontScale: 2 };
+      await page.evaluate((chrome) => (window as unknown as { setChrome: (c: unknown) => void }).setChrome(chrome), base);
+      await page.waitForTimeout(500);
+      // A real drag on the map (gesture), well away from the pins.
+      await page.mouse.move(200, 500);
+      await page.mouse.down();
+      for (let step = 1; step <= 10; step += 1) await page.mouse.move(200 - step * 12, 500 - step * 20);
+      await page.mouse.up();
+      await page.waitForTimeout(800);
+      const read = () => page.evaluate(() => {
+        const map = (window as unknown as { __qcMap: { getCenter: () => { lng: number; lat: number }; getZoom: () => number } }).__qcMap;
+        const c = map.getCenter();
+        return { lng: c.lng, lat: c.lat, zoom: map.getZoom() };
+      });
+      const panned = await read();
+      const before = await page.evaluate(() => (window as unknown as Win).__posts.length);
+      // "Part of the map didn't load" shows (the controls move down), then clears.
+      await page.evaluate((chrome) => (window as unknown as { setChrome: (c: unknown) => void }).setChrome(chrome), { ...base, titleTop: 300, zoomTop: 400, toolsTop: 520 });
+      await page.waitForTimeout(600);
+      const withBanner = await read();
+      await page.evaluate((chrome) => (window as unknown as { setChrome: (c: unknown) => void }).setChrome(chrome), base);
+      await page.waitForTimeout(600);
+      const after = await read();
+      const refits = await page.evaluate((from) => (window as unknown as Win).__posts.slice(from).filter((entry) => entry.type === "log" && /camera initial/.test(String(entry.message))).length, before);
+      expect(refits).toBe(0);
+      for (const view of [withBanner, after]) {
+        expect(view.zoom).toBeCloseTo(panned.zoom, 3);
+        expect(Math.abs(view.lng - panned.lng)).toBeLessThan(0.002);
+        expect(Math.abs(view.lat - panned.lat)).toBeLessThan(0.002);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+
+  it("VC54-04: before the user touches the map, a chrome change still frames all the pins (unchanged)", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await open("/");
+    try {
+      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "ready"), undefined, { timeout: 30000 });
+      const base = { titleTop: 40, zoomTop: 140, toolsTop: 260, rightInset: 8, zoomButton: 48, zoomHeight: 96, controlsRight: 227, sheetHeight: 0, fontScale: 1 };
+      await page.evaluate((chrome) => (window as unknown as { setChrome: (c: unknown) => void }).setChrome(chrome), base);
+      const before = await page.evaluate(() => (window as unknown as Win).__posts.length);
+      await page.evaluate((chrome) => (window as unknown as { setChrome: (c: unknown) => void }).setChrome(chrome), { ...base, titleTop: 300, zoomTop: 400, toolsTop: 520 });
+      await page.waitForTimeout(400);
+      const refits = await page.evaluate((from) => (window as unknown as Win).__posts.slice(from).filter((entry) => entry.type === "log" && /camera initial/.test(String(entry.message))).length, before);
+      expect(refits).toBeGreaterThan(0);
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+});

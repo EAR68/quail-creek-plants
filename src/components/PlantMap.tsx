@@ -6,7 +6,7 @@ import { MapCanvas, type MapCanvasHandle } from "@/components/MapCanvas";
 import { mapFailureCopy } from "@/components/mapFallback";
 import { OfflineMapCard, useTryAgain } from "@/components/OfflineMapCard";
 import { AppText } from "@/components/ui";
-import { TILE_BANNER } from "@/components/mapTiles";
+import { TILE_BANNER, tileBannerHideDelay } from "@/components/mapTiles";
 import { mapAnnouncement, plantCount } from "@/components/mapAnnouncement";
 import type { TryAgainResult } from "@/components/mapRetry";
 import { pinStructureKey, pinsForPage } from "@/components/mapPinSync";
@@ -139,6 +139,9 @@ export function PlantMap({
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tileRetries = useRef(0);
   const tilesIncompleteRef = useRef(false);
+  // When "Part of the map didn't load" went up, and the pending clear (VC54-04).
+  const bannerShownAt = useRef<number | null>(null);
+  const bannerHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onTilesRef = useRef(onTiles);
   onTilesRef.current = onTiles;
   const viewPoint = useRef<{ longitude: number; latitude: number } | null>(null);
@@ -429,6 +432,7 @@ export function PlantMap({
 
   useEffect(() => () => {
     if (readyTimer.current) clearTimeout(readyTimer.current);
+    if (bannerHideTimer.current) clearTimeout(bannerHideTimer.current);
   }, []);
 
   // A silent drop never flips the phone offline, so nothing else retries the
@@ -503,6 +507,9 @@ export function PlantMap({
       if (message.type === "map-loaded") {
         // A new page: a banner from the old one no longer applies. The new
         // page raises its own if its tiles fail (VC50-03).
+        if (bannerHideTimer.current) clearTimeout(bannerHideTimer.current);
+        bannerHideTimer.current = null;
+        bannerShownAt.current = null;
         if (tilesIncompleteRef.current) {
           tilesIncompleteRef.current = false;
           tileRetries.current = 0;
@@ -551,6 +558,9 @@ export function PlantMap({
       }
       if (message.type === "webgl-lost") loseProcess("webgl-lost");
       if (message.type === "tiles-incomplete") {
+        if (bannerHideTimer.current) clearTimeout(bannerHideTimer.current);
+        bannerHideTimer.current = null;
+        if (!tilesIncompleteRef.current || bannerShownAt.current == null) bannerShownAt.current = Date.now();
         const plan = planTileRetry(tileRetries.current);
         tileRetries.current = plan.next;
         if (plan.retry) mapRef.current?.retryTiles();
@@ -562,8 +572,18 @@ export function PlantMap({
       if (message.type === "tiles-ready") {
         tileRetries.current = 0;
         tilesIncompleteRef.current = false;
-        setTilesIncomplete(false);
-        onTiles?.(false);
+        // Keep the banner up long enough to read before clearing it (VC54-04).
+        const clear = () => {
+          bannerHideTimer.current = null;
+          if (tilesIncompleteRef.current) return;
+          bannerShownAt.current = null;
+          setTilesIncomplete(false);
+          onTilesRef.current?.(false);
+        };
+        if (bannerHideTimer.current) clearTimeout(bannerHideTimer.current);
+        const wait = tileBannerHideDelay(bannerShownAt.current, Date.now());
+        if (wait > 0) bannerHideTimer.current = setTimeout(clear, wait);
+        else clear();
       }
       if (message.type === "ready") {
         if (readyTimer.current) clearTimeout(readyTimer.current);

@@ -54,28 +54,51 @@ export function undoErrorCopy(code: string): string {
   return "Couldn't undo. Please try again.";
 }
 
-export async function callAdminRpc(input: {
+/**
+ * The first try gets this long. A request on a dead pooled connection (a TCP stall
+ * that cleared on the same interface) never answers, so it is cut off here and
+ * tried once more on a fresh connection within the 15 s budget (VC54-07).
+ */
+export const ADMIN_ATTEMPT_TIMEOUT_MS = 7_000;
+/** A retry needs at least this much of the budget left to be worth sending. */
+const ADMIN_RETRY_MIN_MS = 2_000;
+
+/** Drops React Native's pooled HTTP connections (native QcNetwork), so the next request opens a new one. */
+export function evictHttpConnections(): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { requireOptionalNativeModule } = require("expo-modules-core") as {
+      requireOptionalNativeModule: <T>(name: string) => T | null;
+    };
+    requireOptionalNativeModule<{ evictConnections: () => number }>("QcNetwork")?.evictConnections();
+  } catch {
+    // No native module (web, tests): nothing pooled to drop.
+  }
+}
+
+type Attempt = AdminRpcResult | "network" | "timeout";
+
+async function attemptAdminRpc(input: {
   origin: string;
   anonKey: string;
   accessToken: string;
   name: string;
-  body: Record<string, unknown>;
-  fetcher?: typeof fetch;
-  timeoutMs?: number;
-}): Promise<AdminRpcResult> {
-  const fetcher = input.fetcher ?? fetch;
+  body: string;
+  fetcher: typeof fetch;
+  timeoutMs: number;
+}): Promise<Attempt> {
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timedOut = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => {
       controller?.abort();
       resolve("timeout");
-    }, input.timeoutMs ?? ADMIN_SAVE_TIMEOUT_MS);
+    }, Math.max(0, input.timeoutMs));
   });
-  const attempt = (async (): Promise<AdminRpcResult> => {
+  const attempt = (async (): Promise<Attempt> => {
     let response: Response;
     try {
-      response = await fetcher(`${input.origin}/rest/v1/rpc/${input.name}`, {
+      response = await input.fetcher(`${input.origin}/rest/v1/rpc/${input.name}`, {
         method: "POST",
         headers: {
           apikey: input.anonKey,
@@ -83,11 +106,11 @@ export async function callAdminRpc(input: {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify(input.body),
+        body: input.body,
         signal: controller?.signal,
       });
     } catch {
-      return { ok: false, code: "could_not_save" };
+      return "network";
     }
     const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) {
@@ -111,6 +134,38 @@ export async function callAdminRpc(input: {
   })();
   const result = await Promise.race([attempt, timedOut]);
   if (timer) clearTimeout(timer);
-  if (result === "timeout") return { ok: false, code: "timeout" };
   return result;
+}
+
+/**
+ * One admin RPC within its budget (15 s by default). A request that never got an
+ * answer (fetch threw, or the first try's 7 s ran out) is retried once on a fresh
+ * connection. Every write carries its request_id and the server replays a repeat,
+ * so a retry can't apply twice. A server answer is final (VC54-07).
+ */
+export async function callAdminRpc(input: {
+  origin: string;
+  anonKey: string;
+  accessToken: string;
+  name: string;
+  body: Record<string, unknown>;
+  fetcher?: typeof fetch;
+  timeoutMs?: number;
+  /** Drops pooled connections before the retry; the native pool by default. */
+  evict?: () => void;
+}): Promise<AdminRpcResult> {
+  const fetcher = input.fetcher ?? fetch;
+  const budget = input.timeoutMs ?? ADMIN_SAVE_TIMEOUT_MS;
+  const started = Date.now();
+  const body = JSON.stringify(input.body);
+  const common = { origin: input.origin, anonKey: input.anonKey, accessToken: input.accessToken, name: input.name, body, fetcher };
+  const first = await attemptAdminRpc({ ...common, timeoutMs: Math.min(budget, ADMIN_ATTEMPT_TIMEOUT_MS) });
+  if (first !== "network" && first !== "timeout") return first;
+  const left = budget - (Date.now() - started);
+  if (left < ADMIN_RETRY_MIN_MS) return { ok: false, code: first === "timeout" ? "timeout" : "could_not_save" };
+  (input.evict ?? evictHttpConnections)();
+  const second = await attemptAdminRpc({ ...common, timeoutMs: left });
+  if (second === "network") return { ok: false, code: "could_not_save" };
+  if (second === "timeout") return { ok: false, code: "timeout" };
+  return second;
 }
