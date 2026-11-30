@@ -85,9 +85,14 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth 
 export function fieldCardToolRow(fontScale: number, viewportWidth = 390, zoomWidth = 48) {
   const full = Math.max(1, Number(fontScale) || 1);
   const tries = [Math.min(full, 1.3), 1.2, 1.1, 1].filter((scale) => scale <= Math.min(full, 1.3));
+  // At 1.5x up Center on me fixes the column width; the row must fit it, or
+  // Filters' right border is clipped (emulator 2x recheck).
+  const column = full >= 1.5 ? toolRowLayout(full, viewportWidth, zoomWidth).centerWidth : Infinity;
   for (const scale of tries) {
     const layout = toolRowLayout(scale, viewportWidth, zoomWidth);
-    if (!layout.stacked) return { ...layout, centerWidth: toolRowLayout(full, viewportWidth, zoomWidth).centerWidth, labelScale: scale };
+    if (!layout.stacked && layout.panelWidth <= column) {
+      return { ...layout, centerWidth: full >= 1.5 ? column : layout.centerWidth, labelScale: scale };
+    }
   }
   return { ...toolRowLayout(full, viewportWidth, zoomWidth), labelScale: full };
 }

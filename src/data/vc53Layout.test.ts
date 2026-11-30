@@ -75,6 +75,8 @@ describe("VC53 item 1: the open spot card at 2x (u01)", () => {
     expect(row.labelScale).toBeLessThanOrEqual(1.3);
     expect(row.labelScale).toBeGreaterThanOrEqual(1);
     expect(row.fits).toBe(true);
+    // Emulator 2x: a 314dp row in the 311dp column clipped Filters' right border.
+    expect(row.panelWidth).toBeLessThanOrEqual(row.centerWidth);
   });
 
   it("leaves 1x as it was", () => {
