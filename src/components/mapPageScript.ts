@@ -489,3 +489,41 @@ export const focusPadding = compilePageFunction<
     viewport: { width: number; height: number },
   ) => { top: number; left: number; right: number; bottom: number }
 >(focusPaddingSource, "focusPadding");
+
+/**
+ * A tap that hits more than one pin. Based on pin geometry only, never on
+ * text scale: zoom in until the pins separate, and list them only when they
+ * still overlap at the zoom ceiling or share the same coordinates.
+ */
+export const pinGroupTapSource = `function pinGroupTapPlan(points, view) {
+  var list = (points || []).filter(function (p) { return p && isFinite(p.latitude) && isFinite(p.longitude); });
+  if (list.length < 2) return { action: "select" };
+  var lat = 0, lon = 0;
+  list.forEach(function (p) { lat += Number(p.latitude); lon += Number(p.longitude); });
+  lat /= list.length;
+  lon /= list.length;
+  var closest = Infinity;
+  for (var i = 0; i < list.length; i += 1) {
+    for (var j = i + 1; j < list.length; j += 1) {
+      var dy = (list[i].latitude - list[j].latitude) * 111320;
+      var dx = (list[i].longitude - list[j].longitude) * 111320 * Math.cos(lat * Math.PI / 180);
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d < closest) closest = d;
+    }
+  }
+  var ceiling = Number(view && view.ceiling) || 19;
+  var current = Number(view && view.zoom) || 0;
+  if (!(closest > 0.05)) return { action: "list" };
+  // Two pin circles stop touching at 2 x PIN_RADIUS pixels apart. MapLibre zoom uses 512px tiles.
+  var need = Math.log(2 * ${PIN_RADIUS} * 78271.517 * Math.cos(lat * Math.PI / 180) / closest) / Math.LN2 + 0.15;
+  if (need > ceiling) return { action: "list" };
+  return { action: "zoom", zoom: Math.min(ceiling, Math.max(need, current + 1)), center: [lon, lat] };
+}`;
+
+export const pinGroupTapPlan = compilePageFunction<
+  (points: { latitude: number; longitude: number }[], view: { zoom: number; ceiling: number }) =>
+    | { action: "select" }
+    | { action: "list" }
+    | { action: "zoom"; zoom: number; center: [number, number] }
+>(pinGroupTapSource, "pinGroupTapPlan");
+

@@ -91,7 +91,7 @@ export function PlantMap({
   /** Admins only. Long-press on a pin starts the same move flow as Move pin. */
   fieldCheck?: boolean;
   onPinHold?: (id: string, spot?: number) => void;
-  onView?: (point: { latitude: number; longitude: number; gesture?: boolean }) => void;
+  onView?: (point: { latitude: number; longitude: number; gesture?: boolean; zoom?: number }) => void;
   centerRequest?: { latitude: number; longitude: number; token: number } | null;
   centerPadded?: boolean;
 }) {
@@ -130,6 +130,9 @@ export function PlantMap({
   const waitingBeat = useRef<number | null>(null);
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tileRetries = useRef(0);
+  const tilesIncompleteRef = useRef(false);
+  const onTilesRef = useRef(onTiles);
+  onTilesRef.current = onTiles;
   const viewPoint = useRef<{ longitude: number; latitude: number } | null>(null);
   const viewZoom = useRef<number | null>(null);
   const snapshot = useRef<MapSnapshot>({
@@ -291,6 +294,17 @@ export function PlantMap({
       mapRef.current?.reload();
     };
     const onState = (state: NetworkSnapshot) => {
+      // Back online with a tile gap: drop "Part of the map didn't load" and
+      // fetch the missing tiles again. A new gap posts tiles-incomplete (VC48-04).
+      const wasOffline = previous != null && (previous.isConnected === false || previous.isInternetReachable === false);
+      const nowOnline = state.isConnected !== false && state.isInternetReachable !== false;
+      if (wasOffline && nowOnline && tilesIncompleteRef.current) {
+        tilesIncompleteRef.current = false;
+        tileRetries.current = 0;
+        setTilesIncomplete(false);
+        onTilesRef.current?.(false);
+        mapRef.current?.retryTiles();
+      }
       const plan = planConnectivityRetry({
         previous,
         next: state,
@@ -453,7 +467,12 @@ export function PlantMap({
         const zoom = Number((message as { zoom?: number }).zoom);
         if (Number.isFinite(lng) && Number.isFinite(lat)) {
           viewPoint.current = { longitude: lng, latitude: lat };
-          onView?.({ latitude: lat, longitude: lng, gesture: (message as { gesture?: boolean }).gesture === true });
+          onView?.({
+            latitude: lat,
+            longitude: lng,
+            gesture: (message as { gesture?: boolean }).gesture === true,
+            ...(Number.isFinite(zoom) ? { zoom } : {}),
+          });
         }
         if (Number.isFinite(zoom)) viewZoom.current = zoom;
       }
@@ -470,11 +489,13 @@ export function PlantMap({
         const plan = planTileRetry(tileRetries.current);
         tileRetries.current = plan.next;
         if (plan.retry) mapRef.current?.retryTiles();
+        tilesIncompleteRef.current = true;
         setTilesIncomplete(true);
         onTiles?.(true);
       }
       if (message.type === "tiles-ready") {
         tileRetries.current = 0;
+        tilesIncompleteRef.current = false;
         setTilesIncomplete(false);
         onTiles?.(false);
       }

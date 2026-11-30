@@ -104,6 +104,7 @@ export default function MapScreen() {
   const fieldRef = useRef<FieldCheckHandle>(null);
   const [mapView, setMapView] = useState<{ latitude: number; longitude: number } | null>(null);
   const [mapGesture, setMapGesture] = useState(false);
+  const [mapZoom, setMapZoom] = useState<number | null>(null);
   const [fieldMoving, setFieldMoving] = useState(false);
   const [movePanel, setMovePanel] = useState(0);
   const [fieldCover, setFieldCover] = useState(0);
@@ -519,7 +520,8 @@ export default function MapScreen() {
   function onControlsLayout(event: LayoutChangeEvent) {
     const next = Math.round(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
     setStackBottom((current) => (current === next ? current : next));
-    const edge = Math.round(event.nativeEvent.layout.x + event.nativeEvent.layout.width);
+    // Center on me may be wider at large text; its own box is in the control boxes the page avoids.
+    const edge = Math.round(event.nativeEvent.layout.x + tools.panelWidth);
     setControlsRight((current) => (current === edge ? current : edge));
     syncControlBoxes();
   }
@@ -646,6 +648,7 @@ export default function MapScreen() {
         onView={fieldCheck ? (point) => {
           setMapGesture(point.gesture === true);
           setMapView({ latitude: point.latitude, longitude: point.longitude });
+          if (typeof point.zoom === "number") setMapZoom(point.zoom);
         } : undefined}
         onPinHold={(id, spot) => fieldRef.current?.startMove(id, spot ?? 1)}
         onSelect={(id, spot) => {
@@ -788,7 +791,7 @@ export default function MapScreen() {
       )}
       {mapAvailable ? (
       <Animated.View
-        style={[styles.controls, { top: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : chrome.titleTop, width: tools.panelWidth, opacity: browseOpacity }]}
+        style={[styles.controls, { top: fieldCheck ? fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : chrome.titleTop, width: tools.centerWidth, opacity: browseOpacity }]}
         pointerEvents={selectedId ? "none" : "box-none"}
         accessibilityElementsHidden={Boolean(selectedId)}
         importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
@@ -824,7 +827,7 @@ export default function MapScreen() {
         />
         )}
         {fieldMoving ? null : (
-        <View style={styles.toolRow}>
+        <View style={[styles.toolRow, { width: tools.panelWidth }]}>
           <Pressable
             ref={bindList}
             onLayout={syncControlBoxes}
@@ -1296,6 +1299,8 @@ export default function MapScreen() {
           safeTop={safeTop}
           mapCenter={mapView}
           mapGesture={mapGesture}
+          mapZoom={mapZoom}
+          tileBanner={mapAvailable && tilesIncomplete && !fieldOffline ? bannerHeight : 0}
           onMoveChange={setFieldMoving}
           onPanelHeight={setMovePanel}
           onCoverHeight={setFieldCover}

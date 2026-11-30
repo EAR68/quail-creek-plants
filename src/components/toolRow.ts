@@ -55,8 +55,11 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth 
   const stacked = sideBySide > maxWidth;
   const panelWidth = stacked ? Math.min(maxWidth, Math.max(longest, MIN_TAP)) : sideBySide;
   const fits = MAP_TOOL_LABELS.every((label) => toolLabelWidth(label, fontScale) <= panelWidth - PAD_X * 2);
+  // At large text, Center on me gets the whole top row left of the zoom column so it stays on one line.
+  const centerWidth = Number(fontScale) >= 1.5 ? Math.max(panelWidth, maxWidth) : panelWidth;
   return {
     panelWidth,
+    centerWidth,
     stacked,
     minHeight: MAP_TOOL_MIN_HEIGHT,
     gap: GAP,

@@ -14,6 +14,7 @@ import {
   selectedChipAnchorSource,
   numericFilterSource,
   separationSource,
+  pinGroupTapSource,
 } from "@/components/mapPageScript";
 import { chromeKeepsCameraSource } from "@/components/mapCamera";
 import { placeAttributionSource } from "@/components/mapAttribution";
@@ -423,6 +424,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       ${focusPaddingSource}
       ${focusedGapPaddingSource}
       ${separationSource}
+      ${pinGroupTapSource}
       ${clusterInViewSource}
       ${closeNeighborSource}
       ${neighborLabelAnchorSource}
@@ -2190,6 +2192,24 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (!ids.length) return;
         lastTap = now;
         if (ids.length > 1) {
+          // Plan from where the hit pins are, not from which labels the
+          // finger touched: big text makes labels overlap (vc48 ui13).
+          const points = [];
+          pins.forEach(function (feature) {
+            const props = feature.properties || {};
+            if (props.tappable === 0) return;
+            const coords = feature.geometry && feature.geometry.coordinates;
+            if (!coords) return;
+            const key = String(props.id) + ":" + String(props.number || 1);
+            if (points.some(function (p) { return p.key === key; })) return;
+            points.push({ key: key, longitude: Number(coords[0]), latitude: Number(coords[1]) });
+          });
+          const plan = pinGroupTapPlan(points, { zoom: map.getZoom(), ceiling: Math.min(map.getMaxZoom(), MAX_ZOOM) });
+          if (plan.action === "zoom") {
+            post({ type: "log", level: "info", message: "pin-group zoom " + plan.zoom });
+            easeCamera({ center: plan.center, zoom: plan.zoom, duration: reduceMotionOn ? 0 : 450 }, "cluster");
+            return;
+          }
           post({ type: "log", level: "info", message: "cluster-tap list " + ids.length });
           post({ type: "cluster", ids: ids });
         } else {

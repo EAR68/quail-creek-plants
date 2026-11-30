@@ -22,6 +22,7 @@ export default function TeamSignInScreen() {
   const [busy, setBusy] = useState(false);
   const codeRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const codeY = useRef<number | null>(null);
   const resendWasEnabled = useRef(false);
   const resend = notice === "sent" && countdownFrom != null ? resendCodeLabel(countdownFrom, now) : { enabled: false, label: busy ? "Sending…" : "Send a new code" };
   const resendFace = resendButtonFace(resend.enabled);
@@ -48,12 +49,21 @@ export default function TeamSignInScreen() {
     return () => clearTimeout(timer);
   }, [stage.codeField]);
 
+  // Scroll the code block (label, field, error, Sign in) to just below the
+  // sticky Back bar. Scrolling to the end pushed the field under the bar at
+  // 2x (VC48-01). The screen's top padding already clears the bar.
+  function scrollToCode() {
+    const y = codeY.current;
+    if (y == null) return;
+    scrollRef.current?.scrollTo({ y: Math.max(0, Math.round(y)), animated: true });
+  }
+
   // At large text the keyboard opens after the field is focused and the
   // screen shrinks. Scroll again once it is up so Sign in stays above it (VC47-04).
   useEffect(() => {
     if (!stage.codeField) return;
     const shown = Keyboard.addListener("keyboardDidShow", () => {
-      scrollRef.current?.scrollToEnd({ animated: true });
+      scrollToCode();
     });
     return () => shown.remove();
   }, [stage.codeField]);
@@ -132,7 +142,13 @@ export default function TeamSignInScreen() {
       ) : null}
       {notice === "slow" && !error ? <AppText>{CODE_SEND_SLOW}</AppText> : null}
       {stage.codeField ? (
-        <>
+        <View
+          testID="code-block"
+          style={styles.codeBlock}
+          onLayout={(event) => {
+            codeY.current = event.nativeEvent.layout.y;
+          }}
+        >
           <AppText kind="title3">6-digit code</AppText>
           <TextInput
             ref={codeRef}
@@ -143,16 +159,26 @@ export default function TeamSignInScreen() {
             textContentType="oneTimeCode"
             autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
             autoFocus
-            onFocus={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            onFocus={() => scrollToCode()}
             returnKeyType="done"
             onSubmitEditing={() => submitCode()}
             accessibilityLabel="6-digit code"
             maxLength={6}
             style={[styles.field, error ? styles.fieldError : null]}
           />
-        </>
+          {error ? (
+            <View accessibilityRole="alert" style={styles.error}>
+              <AppText>⚠ {error}</AppText>
+            </View>
+          ) : null}
+          {stage.signIn ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Sign in" disabled={busy} onPress={() => void verify()} style={styles.signIn}>
+              <AppText style={styles.actionLabel} color={theme.colors.onColor}>Sign in</AppText>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
-      {error ? (
+      {!stage.codeField && error ? (
         <View accessibilityRole="alert" style={styles.error}>
           <AppText>⚠ {error}</AppText>
         </View>
@@ -160,11 +186,6 @@ export default function TeamSignInScreen() {
       {stage.sendCode ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Send code" disabled={!emailLooksValid(email) || busy} onPress={() => submitEmail()} style={styles.send}>
           <AppText kind="button" color={theme.colors.onColor}>{busy ? "Sending…" : "Send code"}</AppText>
-        </Pressable>
-      ) : null}
-      {stage.signIn ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Sign in" disabled={busy} onPress={() => void verify()} style={styles.signIn}>
-          <AppText style={styles.actionLabel} color={theme.colors.onColor}>Sign in</AppText>
         </Pressable>
       ) : null}
       {stage.resend ? (
@@ -187,6 +208,7 @@ export default function TeamSignInScreen() {
 }
 
 const styles = StyleSheet.create({
+  codeBlock: { gap: theme.space.lg },
   field: {
     minHeight: 56,
     borderWidth: 2,

@@ -6,8 +6,9 @@ import { AccessibilityInfo, AppState, BackHandler, Modal, Pressable, ScrollView,
 
 import {
   CONFIRM_SPOT_QUESTION,
+  MOVE_ZOOM,
+  scaleBar,
   HOLD_HINT,
-  HOLD_HINT_KEY,
   HOLD_REPEAT_MS,
   arrowAccessibilityLabel,
   arrowDirectionFor,
@@ -15,7 +16,6 @@ import {
   bigMoveCopy,
   fieldCheckLeave,
   freshSaveToken,
-  metersPerPixel,
   moveDraftAfterMapMove,
   newRequestId,
   queuedSaveToast,
@@ -24,11 +24,9 @@ import {
   spotWaitingToSave,
   waitingRowCopy,
   gpsAccuracyCopy,
-  holdHintVisible,
   lastCheckedLine,
   moveInstruction,
   moveModeAnnouncement,
-  nextHoldHintCount,
   movedMeters,
   needsLargeMoveConfirm,
   nudgeCoordinate,
@@ -51,7 +49,7 @@ import {
   undoQueuedEdit,
   type FieldQueueItem,
 } from "@/services/fieldQueue";
-import { applyFlush, flushPending, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
+import { applyFlush, flushPending, requeueStaleSaving, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
 import { AppText } from "@/components/ui";
 import { theme } from "@/theme/theme";
 
@@ -66,6 +64,9 @@ type Step = 1 | 5 | 20;
 
 let rememberedStep: Step = 5;
 
+/** How long a save waits for a fresh token before using the current one. */
+const REFRESH_WAIT_MS = 5_000;
+
 export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   plants: readonly PlantView[];
   userId: string | null;
@@ -74,6 +75,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   safeTop: number;
   mapCenter: { latitude: number; longitude: number } | null;
   mapGesture: boolean;
+  /** Current map zoom, from the page. The scale bar follows it. */
+  mapZoom?: number | null;
+  /** Height of the map's "Part of the map didn't load" banner, 0 when hidden. It gets its own space above the strip (VC48-04). */
+  tileBanner?: number;
   onCenter: (latitude: number, longitude: number) => void;
   onMoveChange?: (moving: boolean) => void;
   onPanelHeight?: (height: number) => void;
@@ -105,6 +110,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [queueLoaded, setQueueLoaded] = useState(false);
   const [netKnown, setNetKnown] = useState(false);
   const [askConfirm, setAskConfirm] = useState<SpotRef | null>(null);
+  const [confirmSaving, setConfirmSaving] = useState(false);
+  const [undoBusy, setUndoBusy] = useState(false);
   const [notice, setNotice] = useState<{ message: string; retry: () => void } | null>(null);
   const screen = useWindowDimensions();
   /** The move-mode map strip is at least 40% of the screen. The panel scrolls instead. */
@@ -116,7 +123,6 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [waiting, setWaiting] = useState(false);
   const panelSeen = useRef(0);
   const wasOffline = useRef(false);
-  const [showHint, setShowHint] = useState(false);
   const saveStarted = useRef<number | null>(null);
   const saveToken = useRef(0);
 
@@ -126,7 +132,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       if (!text) return;
       try {
         const parsed = JSON.parse(text) as FieldQueueItem[];
-        if (Array.isArray(parsed)) setQueue(parsed);
+        if (Array.isArray(parsed)) setQueue(requeueStaleSaving(parsed));
       } catch {
         // A broken queue is ignored. The catalog is unchanged.
       }
@@ -139,12 +145,6 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const net = Network.addNetworkStateListener((state) => {
       setOnline(state.isConnected !== false && state.isInternetReachable !== false);
     });
-    AsyncStorage.getItem(HOLD_HINT_KEY).then((text) => {
-      const count = Number(text);
-      const visits = Number.isFinite(count) && count > 0 ? count : 0;
-      setShowHint(holdHintVisible(visits));
-      AsyncStorage.setItem(HOLD_HINT_KEY, String(nextHoldHintCount(visits))).catch(() => undefined);
-    }).catch(() => undefined);
     return () => {
       sub.remove();
       net.remove();
@@ -260,6 +260,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     if (!moving && !selected) props.onPanelHeight?.(0);
   }, [moving, selected, props.onPanelHeight]);
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
+  const mapZoom = props.mapZoom ?? MOVE_ZOOM;
+  const bar = scaleBar(draft?.latitude ?? 0, mapZoom);
   const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
 
   function chooseStep(next: Step) {
@@ -334,6 +336,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     });
   }
 
+  /**
+   * A token refresh on a dead network can hang far longer than the save
+   * timeout. Give it a few seconds, then use the current token (VC48-02).
+   */
+  function refreshToken(): Promise<string | null> {
+    return Promise.race([
+      props.refreshAccessToken().catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), REFRESH_WAIT_MS)),
+    ]);
+  }
+
   function send(item: FieldQueueItem, allowFar: boolean, token: string) {
     return sendFieldEdit(item, allowFar, token);
   }
@@ -369,7 +382,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       AccessibilityInfo.announceForAccessibility(queuedSaveToast(selected.number));
       return;
     }
-    const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    const token = freshSaveToken(await refreshToken(), props.accessToken);
     if (!token) {
       setPhase("error");
       setErrorCode("could_not_save");
@@ -393,7 +406,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     clearTimeout(timer);
     if (saveToken.current !== generation) return;
     if (!result.ok && result.code === "request_mismatch") {
-      const replay = await send(item, allowFar, freshSaveToken(await props.refreshAccessToken(), token) ?? token);
+      const replay = await send(item, allowFar, freshSaveToken(await refreshToken(), token) ?? token);
       if (replay.ok) {
         finishSave(item, next);
         return;
@@ -460,12 +473,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       return;
     }
     await withFlushLock(async () => {
-      const token = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+      const token = freshSaveToken(await refreshToken(), props.accessToken);
       if (!token) return;
       const outcome = await flushPending({
         items: pending,
         token,
-        refresh: props.refreshAccessToken,
+        refresh: refreshToken,
         send: (item, current) => send(item, item.allowFar, current),
       });
       setQueue((current) => applyFlush(current, outcome));
@@ -588,6 +601,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"You're offline. Changes will save when you're back online."}</AppText>
         </View>
       ) : null}
+      {online && (props.tileBanner ?? 0) > 0 ? (
+        <View testID="tile-banner-space" pointerEvents="none" style={{ height: Math.round(props.tileBanner ?? 0) + 16 }} />
+      ) : null}
       </View>
       {moving && draft && origin ? (
         <View testID="move-strip" pointerEvents={phase === "saving" ? "auto" : "none"} style={[styles.hud, { minHeight: moveStripMin }]}>
@@ -595,13 +611,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             <View style={styles.movePinDot} />
           </View>
           {showWasHereMarker(movedMeters(origin, draft)) ? (
-            <View style={[styles.wasHere, { transform: [{ translateX: wasHereOffset(origin, draft).x }, { translateY: wasHereOffset(origin, draft).y }] }]}>
+            <View style={[styles.wasHere, { transform: [{ translateX: wasHereOffset(origin, draft, mapZoom).x }, { translateY: wasHereOffset(origin, draft, mapZoom).y }] }]}>
               <AppText>Was here</AppText>
             </View>
           ) : null}
           <View style={styles.scaleRow}>
-            <View style={[styles.scaleBar, { width: Math.max(24, Math.round(5 / metersPerPixel(draft.latitude))) }]} />
-            <AppText>5 m</AppText>
+            <View testID="scale-bar" style={[styles.scaleBar, { width: bar.width }]} />
+            <AppText testID="scale-label">{`${bar.meters} m`}</AppText>
           </View>
         </View>
       ) : (
@@ -709,7 +725,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 </Pressable>
               </View>
             ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" onPress={() => askToConfirm(selected)} style={styles.sheetButton}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Position confirmed" disabled={confirmSaving} accessibilityState={{ disabled: confirmSaving }} onPress={() => askToConfirm(selected)} style={[styles.sheetButton, confirmSaving && styles.controlOff]}>
               <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>✓</AppText>
               <AppText kind="button" color={theme.colors.onColor}>Position confirmed</AppText>
             </Pressable>
@@ -722,8 +738,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               <AppText kind="button" color={theme.colors.sky}>Use my current location</AppText>
             </Pressable>
             {toast && toast.spot === selected.number ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Undo last move" onPress={() => void undoLast()} style={[styles.sheetButton, styles.sheetPlain]}>
-                <AppText kind="button">Undo last move</AppText>
+              <Pressable accessibilityRole="button" accessibilityLabel={undoBusy ? "Undoing" : "Undo last move"} disabled={undoBusy} accessibilityState={{ disabled: undoBusy, busy: undoBusy }} onPress={() => void undoLast()} style={[styles.sheetButton, styles.sheetPlain]}>
+                <AppText kind="button">{undoBusy ? "Undoing…" : "Undo last move"}</AppText>
               </Pressable>
             ) : null}
             <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setSelected(null); props.onPanelHeight?.(0); }} style={[styles.sheetButton, styles.sheetClose]}>
@@ -732,9 +748,15 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           </ScrollView>
         </View>
       ) : (
-        <View style={styles.idle} onLayout={(event) => props.onCoverHeight?.(Math.round(event.nativeEvent.layout.height))}>
+        <ScrollView
+          testID="idle-panel"
+          style={styles.idleScroll}
+          contentContainerStyle={styles.idle}
+          onLayout={(event) => props.onCoverHeight?.(Math.round(event.nativeEvent.layout.height))}
+        >
           <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
-          {showHint ? <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText> : null}
+          {/* Always shown. The panel scrolls when space is tight (UI Designer, vc48). */}
+          <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText>
           {notice ? (
             <View accessibilityRole="alert" style={[styles.error, styles.noticeBox]}>
               <AppText style={styles.warnIcon}>⚠</AppText>
@@ -745,7 +767,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             </View>
           ) : null}
           <AppText maxFontSizeMultiplier={1.5} numberOfLines={2}>{`Checked today: ${checked} of ${pins.length} spots`}</AppText>
-        </View>
+        </ScrollView>
       )}
       <View style={styles.srOnly} accessibilityElementsHidden={false}>
         {pins.map((pin) => {
@@ -782,29 +804,36 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         <View style={styles.toast}>
           <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>{toast.queued ? queuedSaveToast(toast.spot) : `Spot ${toast.spot} moved.`}</AppText>
           <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>Undo for 10 sec</AppText>
-          <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={() => void undoLast()} style={styles.toastUndo}>
-            <AppText kind="button" maxFontSizeMultiplier={1.5}>Undo</AppText>
+          <Pressable accessibilityRole="button" accessibilityLabel={undoBusy ? "Undoing" : "Undo"} disabled={undoBusy} accessibilityState={{ disabled: undoBusy, busy: undoBusy }} onPress={() => void undoLast()} style={styles.toastUndo}>
+            <AppText kind="button" maxFontSizeMultiplier={1.5}>{undoBusy ? "Undoing…" : "Undo"}</AppText>
           </Pressable>
         </View>
       ) : null}
-      <Modal visible={askConfirm != null} transparent animationType="fade" onRequestClose={() => setAskConfirm(null)}>
+      <Modal visible={askConfirm != null} transparent animationType="fade" onRequestClose={() => { if (!confirmSaving) setAskConfirm(null); }}>
         <View style={styles.modal}>
           <View style={styles.dialog} accessibilityViewIsModal>
             <AppText kind="title2" accessibilityRole="header">{CONFIRM_SPOT_QUESTION}</AppText>
             {askConfirm ? <AppText kind="title3">{`${askConfirm.name} · Spot ${askConfirm.number}`}</AppText> : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Yes"
+              accessibilityLabel={confirmSaving ? "Saving" : "Yes"}
+              disabled={confirmSaving}
+              accessibilityState={{ disabled: confirmSaving, busy: confirmSaving }}
               onPress={() => {
                 const target = askConfirm;
-                setAskConfirm(null);
-                if (target) void confirmSpot(target);
+                if (!target || confirmSaving) return;
+                setConfirmSaving(true);
+                void confirmSpot(target).finally(() => {
+                  setConfirmSaving(false);
+                  setAskConfirm(null);
+                });
               }}
-              style={[styles.arrow, styles.confirmButton]}
+              style={[styles.arrow, styles.confirmButton, confirmSaving && styles.saving]}
             >
-              <AppText kind="button" color={theme.colors.onColor}>Yes</AppText>
+              {confirmSaving ? <View style={styles.spinner} /> : null}
+              <AppText kind="button" color={confirmSaving ? "#544A42" : theme.colors.onColor}>{confirmSaving ? "Saving…" : "Yes"}</AppText>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => setAskConfirm(null)} style={[styles.cancel, styles.confirmButton]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" disabled={confirmSaving} accessibilityState={{ disabled: confirmSaving }} onPress={() => setAskConfirm(null)} style={[styles.cancel, styles.confirmButton, confirmSaving && styles.controlOff]}>
               <AppText kind="button">Cancel</AppText>
             </Pressable>
           </View>
@@ -882,14 +911,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       persist(enqueueFieldEdit(queue, item));
       return;
     }
-    const tokenNow = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
+    const tokenNow = freshSaveToken(await refreshToken(), props.accessToken);
     if (!tokenNow) {
       failedConfirm("could_not_save");
       return;
     }
     let result = await send(item, false, tokenNow);
     if (!result.ok && result.code === "request_mismatch") {
-      result = await send(item, false, freshSaveToken(await props.refreshAccessToken(), tokenNow) ?? tokenNow);
+      result = await send(item, false, freshSaveToken(await refreshToken(), tokenNow) ?? tokenNow);
     }
     if (!result.ok) {
       failedConfirm(result.code);
@@ -926,14 +955,32 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       status: "pending",
       updatedAt: Date.now(),
     };
-    const undoToken = freshSaveToken(await props.refreshAccessToken(), props.accessToken);
-    const result = online && undoToken ? await send(item, false, undoToken) : { ok: false as const, code: "could_not_save" };
-    if (!online) persist(enqueueFieldEdit(queue, item));
-    if (result.ok) {
-      clearCheck(selected.locationId);
-      setToast(null);
-      props.onRefreshCatalog();
-      AccessibilityInfo.announceForAccessibility(`Move undone. Spot ${selected.number} is back where it was.`);
+    if (!online) {
+      persist(enqueueFieldEdit(queue, item));
+      return;
+    }
+    await sendUndo(item, selected);
+  }
+
+  /** Online undo. Shows Undoing… while in flight and an error with Try again on failure (VC48-02). */
+  async function sendUndo(item: FieldQueueItem, spot: SpotRef) {
+    if (undoBusy) return;
+    setUndoBusy(true);
+    setNotice(null);
+    try {
+      const undoToken = freshSaveToken(await refreshToken(), props.accessToken);
+      const result = undoToken ? await send(item, false, undoToken) : { ok: false as const, code: "could_not_save" };
+      if (result.ok) {
+        clearCheck(spot.locationId);
+        setToast(null);
+        props.onRefreshCatalog();
+        AccessibilityInfo.announceForAccessibility(`Move undone. Spot ${spot.number} is back where it was.`);
+        return;
+      }
+      setNotice({ message: adminErrorCopy(result.code), retry: () => void sendUndo(item, spot) });
+      AccessibilityInfo.announceForAccessibility(adminErrorCopy(result.code));
+    } finally {
+      setUndoBusy(false);
     }
   }
 });
@@ -1011,6 +1058,7 @@ const styles = StyleSheet.create({
     padding: theme.space.md,
     gap: theme.space.sm,
   },
+  idleScroll: { flexGrow: 0, flexShrink: 1, maxHeight: "45%", backgroundColor: theme.colors.sand },
   idle: {
     backgroundColor: theme.colors.sand,
     padding: theme.space.md,

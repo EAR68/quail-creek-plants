@@ -348,9 +348,11 @@ export function offlineSavePlan(online: boolean): "queue" | "send" {
 /** Move mode opens at this zoom, so the scale bar and the old pin share one scale. */
 export const MOVE_ZOOM = 18;
 
+/** Meters per screen pixel at a MapLibre zoom. MapLibre zoom uses 512px tiles. */
 export function metersPerPixel(latitude: number, zoom = MOVE_ZOOM): number {
   const lat = Number.isFinite(latitude) ? latitude : 0;
-  return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
+  const z = Number.isFinite(zoom) ? zoom : MOVE_ZOOM;
+  return (78271.517 * Math.cos((lat * Math.PI) / 180)) / 2 ** z;
 }
 
 /** Screen offset of the old pin while the new pin stays in the center. Y grows downward. */
@@ -476,3 +478,22 @@ export function checkedToday(iso: string | null, now: Date): boolean {
 
 /** Asked before "Position confirmed" writes. Plain words, large text, Yes or Cancel. */
 export const CONFIRM_SPOT_QUESTION = "Mark this spot as checked?";
+
+/** Standard map-scale steps for the move-mode scale bar. */
+export const SCALE_BAR_STEPS = [1, 2, 5, 10, 20] as const;
+
+/**
+ * Scale bar for the map at this zoom (VC48-03). MapLibre zoom uses 512px
+ * tiles. Picks the longest step that fits in maxWidth, like a standard map
+ * scale, and returns its length in dp.
+ */
+export function scaleBar(latitude: number, zoom: number, maxWidth = 120): { meters: number; width: number } {
+  const lat = Number.isFinite(latitude) ? latitude : 0;
+  const z = Number.isFinite(zoom) ? zoom : MOVE_ZOOM;
+  const perPixel = metersPerPixel(lat, z);
+  let meters: number = SCALE_BAR_STEPS[0];
+  for (const step of SCALE_BAR_STEPS) {
+    if (step / perPixel <= maxWidth) meters = step;
+  }
+  return { meters, width: Math.max(4, Math.round(Math.min(maxWidth, meters / perPixel))) };
+}

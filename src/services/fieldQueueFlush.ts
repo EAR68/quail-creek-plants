@@ -7,11 +7,28 @@ import { readCatalogEnv } from "@/services/remoteCatalog";
 export type FieldSendResult = { ok: true } | { ok: false; code: string };
 
 /**
- * Server answers that will never succeed on a resend. The edit is marked
- * failed and the rest of the queue keeps going. spot_changed is the staleness
- * guard: the server compares base_lat/base_lon and writes nothing.
+ * Codes that stop the flush: the connection, the session, or the server
+ * itself. The edit stays pending and later edits wait, still in order.
+ * not_admin means the session lost team rights (sign in again).
+ * revision_missing is a broken server catalog row, not this edit.
  */
-const REJECTED = new Set(["spot_changed", "same_plant_overlap", "too_far", "not_found"]);
+const STOP = new Set(["could_not_save", "timeout", "session_expired", "server_error", "not_admin", "revision_missing"]);
+
+/**
+ * Everything else is permanent for this edit, including every other code the
+ * server functions raise (see adminServerCodes.test.ts) and unknown 4xx
+ * answers (save_failed): the edit is marked failed and the flush goes on.
+ * spot_changed is the staleness guard: the server compared base_lat/base_lon
+ * and wrote nothing.
+ */
+export function saveFailureKind(code: string): "permanent" | "stop" {
+  return STOP.has(code) ? "stop" : "permanent";
+}
+
+/** An app closed mid-send leaves "saving". Those edits are sent again. */
+export function requeueStaleSaving(queue: readonly FieldQueueItem[]): FieldQueueItem[] {
+  return queue.map((item) => (item.status === "saving" ? { ...item, status: "pending" as const } : item));
+}
 
 let openCount = 0;
 let busy = false;
@@ -89,7 +106,7 @@ export async function flushPending(input: {
       outcome.sent.push(item.requestId);
       continue;
     }
-    if (REJECTED.has(result.code)) {
+    if (saveFailureKind(result.code) === "permanent") {
       outcome.rejected.push({ requestId: item.requestId, code: result.code });
       continue;
     }
@@ -109,7 +126,7 @@ export function applyFlush(queue: readonly FieldQueueItem[], outcome: FlushOutco
 async function readQueue(): Promise<FieldQueueItem[]> {
   try {
     const parsed = JSON.parse((await AsyncStorage.getItem(FIELD_QUEUE_KEY)) ?? "[]") as unknown;
-    return Array.isArray(parsed) ? (parsed as FieldQueueItem[]) : [];
+    return Array.isArray(parsed) ? requeueStaleSaving(parsed as FieldQueueItem[]) : [];
   } catch {
     return [];
   }

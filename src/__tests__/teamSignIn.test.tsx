@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const env = vi.hoisted(() => ({
   keyboard: [] as { event: string; fn: () => void }[],
   scrollToEnd: vi.fn(),
+  scrollTo: vi.fn(),
   verifyCode: vi.fn(async () => "That code didn't work."),
 }));
 
@@ -38,7 +39,7 @@ vi.mock("react-native", () => ({
 vi.mock("expo-router", () => ({ router: { back: vi.fn() } }));
 vi.mock("@/components/Screen", () => ({
   Screen: (props: { children?: ReactNode; scrollRef?: RefObject<unknown> }) => {
-    if (props.scrollRef) props.scrollRef.current = { scrollToEnd: env.scrollToEnd };
+    if (props.scrollRef) props.scrollRef.current = { scrollToEnd: env.scrollToEnd, scrollTo: env.scrollTo };
     return createElement("Screen", null, props.children);
   },
 }));
@@ -102,14 +103,32 @@ describe("team sign-in at large text (VC47-04)", () => {
     expect(env.verifyCode.mock.calls[0]).toEqual(expect.arrayContaining(["eric@example.com", "123456"]));
   });
 
-  it("scrolls Sign in above the keyboard once the keyboard has opened", async () => {
+  it("VC48-01: once the keyboard is up, scrolls the code field to just below the Back bar, not past it", async () => {
     tree = await toCodeStep();
     env.scrollToEnd.mockClear();
+    env.scrollTo.mockClear();
+    const block = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "code-block");
+    await act(async () => {
+      block.props.onLayout({ nativeEvent: { layout: { x: 0, y: 612, width: 360, height: 180 } } });
+    });
     const shown = env.keyboard.filter((entry) => entry.event === "keyboardDidShow");
     expect(shown.length).toBeGreaterThan(0);
     await act(async () => {
       shown.forEach((entry) => entry.fn());
     });
-    expect(env.scrollToEnd).toHaveBeenCalled();
+    expect(env.scrollTo).toHaveBeenLastCalledWith({ y: 612, animated: true });
+    expect(env.scrollToEnd).not.toHaveBeenCalled();
+    await act(async () => {
+      input(tree!, "6-digit code").props.onFocus();
+    });
+    expect(env.scrollTo).toHaveBeenCalledTimes(2);
+    expect(env.scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it("VC48-01: Sign in sits right under the code field so both fit above the keyboard", async () => {
+    tree = await toCodeStep();
+    const block = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "code-block");
+    const signIn = block.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Sign in");
+    expect(signIn).toHaveLength(1);
   });
 });

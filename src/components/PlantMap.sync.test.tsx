@@ -12,6 +12,7 @@ const canvas = vi.hoisted(() => ({
   htmls: [] as string[],
   calls: [] as { name: string; args: unknown[] }[],
   onMessage: null as null | ((raw: string) => void),
+  net: [] as ((state: { isConnected: boolean; isInternetReachable: boolean }) => void)[],
 }));
 
 function host(name: string) {
@@ -28,7 +29,10 @@ vi.mock("react-native", () => ({
 
 vi.mock("expo-network", () => ({
   getNetworkStateAsync: () => Promise.resolve({ isConnected: true, isInternetReachable: true }),
-  addNetworkStateListener: () => ({ remove() {} }),
+  addNetworkStateListener: (fn: (state: { isConnected: boolean; isInternetReachable: boolean }) => void) => {
+    canvas.net.push(fn);
+    return { remove() {} };
+  },
 }));
 
 vi.mock("@/components/ui", () => ({ AppText: host("AppText") }));
@@ -100,6 +104,7 @@ async function mount(pins: MapPinInput[], fieldCheck = false, extra: Record<stri
 
 describe("PlantMap live pin updates", () => {
   beforeEach(() => {
+    canvas.net = [];
     canvas.mounts = 0;
     canvas.htmls = [];
     canvas.calls = [];
@@ -153,5 +158,39 @@ describe("PlantMap live pin updates", () => {
     });
     expect(canvas.calls.filter((call) => call.name === "setPins")).toHaveLength(0);
     expect(canvas.calls.filter((call) => call.name === "setFieldMarks").length).toBeGreaterThan(0);
+  });
+
+  it("VC48-03: reports the map zoom with the view so the scale bar can follow it", async () => {
+    const seen: unknown[] = [];
+    await mount([pin("ocotillo")], true, { onView: (point: unknown) => seen.push(point) });
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "view", lng: -110.94, lat: 31.89, zoom: 18.4, gesture: true }));
+    });
+    expect(seen.at(-1)).toEqual({ latitude: 31.89, longitude: -110.94, gesture: true, zoom: 18.4 });
+    const { readFileSync } = await import("node:fs");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen).toContain("mapZoom={mapZoom}");
+  });
+
+  it("VC48-04: 'Part of the map didn't load' clears when the connection returns and the tiles are retried", async () => {
+    const tiles: boolean[] = [];
+    await mount([pin("ocotillo")], true, { onTiles: (incomplete: boolean) => tiles.push(incomplete) });
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
+    });
+    expect(tiles.at(-1)).toBe(true);
+    canvas.calls = [];
+    await act(async () => {
+      canvas.net.forEach((fn) => fn({ isConnected: false, isInternetReachable: false }));
+    });
+    expect(tiles.at(-1)).toBe(true);
+    await act(async () => {
+      canvas.net.forEach((fn) => fn({ isConnected: true, isInternetReachable: true }));
+    });
+    expect(tiles.at(-1)).toBe(false);
+    expect(canvas.calls.filter((call) => call.name === "retryTiles").length).toBeGreaterThan(0);
   });
 });

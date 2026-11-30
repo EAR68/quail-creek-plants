@@ -227,6 +227,115 @@ describe("FieldCheckMode", () => {
     expect(byLabel(tree, "Try again")).toHaveLength(1);
   });
 
+  it("VC48-02: Yes shows Saving… and cannot be tapped again while the confirm is in flight", async () => {
+    let finish!: (value: unknown) => void;
+    env.rpc.mockImplementation(() => new Promise((resolve) => { finish = resolve; }) as never);
+    const { tree, ref } = await render();
+    await openSheet(tree, ref);
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    expect(confirmCalls()).toHaveLength(1);
+    const saving = byLabel(tree, "Saving");
+    expect(saving).toHaveLength(1);
+    expect(saving[0].props.disabled).toBe(true);
+    expect(texts(tree)).toContain("Saving…");
+    expect(byLabel(tree, "Position confirmed")[0].props.disabled).toBe(true);
+    await press(saving[0]);
+    expect(confirmCalls()).toHaveLength(1);
+    await act(async () => {
+      finish({ ok: false, code: "timeout" });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(texts(tree)).not.toContain(CONFIRM_SPOT_QUESTION);
+    expect(texts(tree)).toContain(adminErrorCopy("timeout"));
+    expect(byLabel(tree, "Try again")).toHaveLength(1);
+  });
+
+  it("VC48-02: a token refresh that never answers does not hang the confirm", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { tree, ref } = await render({ refreshAccessToken: () => new Promise(() => undefined) });
+    await openSheet(tree, ref);
+    await press(byLabel(tree, "Position confirmed")[0]);
+    await press(byLabel(tree, "Yes")[0]);
+    expect(confirmCalls()).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000);
+    });
+    expect(confirmCalls()).toHaveLength(1);
+  });
+
+  it("VC48-02: an online undo shows Undoing…, then an error with Try again when it times out", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    await press(tree.root.findAll((node) => String(node.type) === "Pressable" && String(node.props.accessibilityLabel ?? "").startsWith("Move pin "))[0]);
+    await press(byLabel(tree, "Save")[0]);
+    expect(env.rpc.mock.calls.filter(([input]) => input.name === "admin_move_spot")).toHaveLength(1);
+    await act(async () => {
+      ref.current?.selectSpot("ocotillo", 1);
+    });
+    let finish!: (value: unknown) => void;
+    env.rpc.mockImplementation(() => new Promise((resolve) => { finish = resolve; }) as never);
+    await press(byLabel(tree, "Undo")[0]);
+    const undoing = byLabel(tree, "Undoing");
+    expect(undoing.length).toBeGreaterThan(0);
+    expect(undoing[0].props.disabled).toBe(true);
+    await press(undoing[0]);
+    expect(env.rpc.mock.calls.filter(([input]) => input.name === "admin_undo_spot")).toHaveLength(1);
+    await act(async () => {
+      finish({ ok: false, code: "timeout" });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(texts(tree)).toContain(adminErrorCopy("timeout"));
+    env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
+    await press(byLabel(tree, "Try again")[0]);
+    const undos = env.rpc.mock.calls.filter(([input]) => input.name === "admin_undo_spot");
+    expect(undos).toHaveLength(2);
+    expect(undos[1][0].body.undo_of).toBe(undos[0][0].body.undo_of);
+  });
+
+  it("VC48-03: the move-mode scale bar follows the map zoom", async () => {
+    const { tree, ref } = await render({ mapZoom: 18.5 } as Partial<Props>);
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const bar = () => tree.root.find((node) => String(node.type) === "View" && node.props.testID === "scale-bar");
+    const width = () => Number([bar().props.style].flat().reduce((all: Record<string, unknown>, part: Record<string, unknown> | null) => ({ ...all, ...(part ?? {}) }), {}).width);
+    const label = () => [tree.root.find((node) => String(node.type) === "AppText" && node.props.testID === "scale-label").props.children].flat().join("");
+    expect(label()).toBe("20 m");
+    const wide = width();
+    await act(async () => {
+      tree.update(createElement(FieldCheckMode, { ...props({ mapZoom: 20 } as Partial<Props>), ref }));
+    });
+    expect(label()).toBe("5 m");
+    expect(Math.abs(width() - wide)).toBeGreaterThan(0);
+  });
+
+  it("VC48-04: the tile banner gets its own space above the move strip", async () => {
+    const { tree, ref } = await render({ tileBanner: 72 } as Partial<Props>);
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const space = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "tile-banner-space");
+    expect(space.props.style).toMatchObject({ height: 72 + 16 });
+    const { readFileSync } = await import("node:fs");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen).toContain("tileBanner={mapAvailable && tilesIncomplete && !fieldOffline ? bannerHeight : 0}");
+  });
+
+  it("UI-1: the idle hint stays on every visit, in a panel that scrolls when space is tight", async () => {
+    env.store.set("quail-creek.field-check-hint-visits.v1", "25");
+    const { tree } = await render();
+    expect(texts(tree)).toContain("Tip: press and hold a pin to move it.");
+    const idle = tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "idle-panel");
+    expect(idle.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join("")).join("\n")).toContain("Tip: press and hold a pin to move it.");
+  });
+
   it("VC47-06: a queue saved by an earlier session flushes in order when field check opens online", async () => {
     const item = (requestId: string, spotId: string, kind: FieldQueueItem["kind"], userId = "u1", updatedAt = 1): FieldQueueItem => ({
       requestId, userId, spotId, kind, baseLat: 31.89368, baseLon: -110.94342, lat: 31.8938, lon: -110.9434,

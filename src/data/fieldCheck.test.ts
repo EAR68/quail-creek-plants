@@ -297,7 +297,7 @@ describe("field check move rules", () => {
     expect(mode).toContain("#EADBC2");
     expect(mode).toContain("#544A42");
     expect(mode).toContain("Was here");
-    expect(mode).toContain(">5 m<");
+    expect(mode).toContain("scaleBar(");
     const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
     expect(map).toContain('barStyle={fieldCheck ? "light-content" : "dark-content"}');
     expect(map).toContain("fieldCheck ? theme.colors.sky : theme.colors.sand");
@@ -316,7 +316,9 @@ describe("field check move rules", () => {
     const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
     const saveAt = mode.indexOf("async function save(");
     const sendAt = mode.indexOf("await send(", saveAt);
-    expect(mode.slice(saveAt, sendAt)).toContain("refreshAccessToken");
+    expect(mode.slice(saveAt, sendAt)).toContain("refreshToken()");
+    const refreshAt = mode.indexOf("function refreshToken()");
+    expect(mode.slice(refreshAt, refreshAt + 300)).toContain("props.refreshAccessToken()");
     expect(mode.slice(saveAt, sendAt)).toContain("freshSaveToken");
   });
 
