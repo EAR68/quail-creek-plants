@@ -9,7 +9,8 @@ import type { PlantView } from "@/data/types";
 // URL: ?fs=1.5&online=0&moved=1&name=...
 const q = new URLSearchParams(location.search);
 const fs = Number(q.get("fs") || "1");
-(window as unknown as { __QA_FS: number }).__QA_FS = fs;
+(window as unknown as { __QA_FS: number; __QA_SCALE_STYLE: boolean }).__QA_FS = fs;
+(window as unknown as { __QA_SCALE_STYLE: boolean }).__QA_SCALE_STYLE = true;
 (window as unknown as { __online: boolean }).__online = q.get("online") !== "0";
 const name = q.get("name") || "Tecoma Orange Jubilee";
 const plants = [{

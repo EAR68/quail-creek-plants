@@ -87,8 +87,9 @@ export function AppText({
   ...props
 }: TextProps & { kind?: TextKind; color?: string }) {
   const base = kindStyle[kind];
-  // Web only: scale like Android does, including explicit style sizes and the
-  // maxFontSizeMultiplier cap, so web renders (vc56 UI shots) match the phone.
+  // Web only. Like Android, honour maxFontSizeMultiplier. The Field check web
+  // harness (vc56 UI shots) also sets __QA_SCALE_STYLE so explicit style sizes
+  // scale as they do on the phone; app web pages keep their own pre-scaled sizes.
   const cap = typeof props.maxFontSizeMultiplier === "number" && props.maxFontSizeMultiplier >= 1 ? props.maxFontSizeMultiplier : Infinity;
   const scale = Platform.OS === "web" ? Math.min(readFontScale(), cap) : 1;
   if (scale === 1) return <Text {...props} style={[base, { color }, style]} />;
@@ -97,7 +98,11 @@ export function AppText({
     ...(typeof entry.fontSize === "number" ? { fontSize: entry.fontSize * scale } : null),
     ...(typeof entry.lineHeight === "number" ? { lineHeight: entry.lineHeight * scale } : null),
   });
-  const own = StyleSheet.flatten(style) as TextStyle | undefined;
+  const scaleStyle = typeof window !== "undefined" && Boolean((window as Window & { __QA_SCALE_STYLE?: boolean }).__QA_SCALE_STYLE);
+  if (!scaleStyle) return <Text {...props} style={[grow(base), { color }, style]} />;
+  const own = (typeof StyleSheet.flatten === "function"
+    ? StyleSheet.flatten(style)
+    : Object.assign({}, ...[style].flat(Infinity as 1).filter((entry) => entry && typeof entry === "object"))) as TextStyle | undefined;
   return <Text {...props} style={[grow(base), { color }, own ? grow(own) : null]} />;
 }
 
