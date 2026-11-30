@@ -88,10 +88,10 @@ describe("VC55 item 2: from 1.5x the move strip keeps 35% of the screen online t
 
 describe("VC55 item 3: the footer from 1.5x is stacked, and 'N m' never splits", () => {
   it("joins the number and 'm' with a non-breaking space", () => {
-    expect(movedLabel(5)).toBe("Moved 5\u00a0m");
-    expect(movedLabel(120)).toBe("Moved 120\u00a0m");
+    expect(movedLabel(5)).toBe("Moved\u00a05\u00a0m");
+    expect(movedLabel(120)).toBe("Moved\u00a0120\u00a0m");
     const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
-    expect(mode).toContain("{movedLabel(moved)}");
+    expect(mode).toContain("{moveStatusLabel(moved, !online)}");
   });
 
   it("counts a stacked footer (Moved line + 48dp cue button) from 1.5x, one 48dp line below", () => {

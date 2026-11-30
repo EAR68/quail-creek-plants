@@ -659,9 +659,9 @@ export function movePinnedHeight(fontScale: number, safeBottom = 0): number {
   return footer + 8 + 56 + 16 + Math.max(0, Math.round(Number(safeBottom) || 0));
 }
 
-/** "Moved 5 m" with a non-breaking space, so "5 m" never splits (VC55 item 3). */
+/** "Moved 5 m" with non-breaking spaces, so it never splits (VC55 item 3, vc56 item 1). */
 export function movedLabel(meters: number): string {
-  return `Moved ${meters}\u00a0m`;
+  return `Moved\u00a0${meters}\u00a0m`;
 }
 
 export function movePanelHeight(fontScale: number, safeBottom = 0): number {
@@ -696,7 +696,15 @@ export function moveStripMinHeight(input: { screenHeight: number; topChrome: num
   // from 1.5x it keeps 35% online too (VC55 item 2).
   const least = input.offline || scaleAtLeast(input.fontScale, 1.5) ? Math.max(scaled, Math.ceil(input.screenHeight * 0.35)) : scaled;
   const left = Math.floor(input.screenHeight - input.topChrome - movePanelHeight(input.fontScale, input.safeBottom ?? 0));
-  return Math.max(least, Math.min(most, left));
+  const strip = Math.max(least, Math.min(most, left));
+  // vc56 item 1: the first arrow row (after a title of up to two lines) and 8dp
+  // must sit above the fade without scrolling. On a short screen the strip gives
+  // up just that much, never below 30% of the screen.
+  const scale = Math.min(Math.max(input.fontScale || 1, 1), 1.5);
+  const firstRow = 16 + 2 * Math.ceil(24 * scale) + 8 + 56;
+  const need = Math.max(0, Math.round(input.topChrome)) + 2 + movePinnedHeight(input.fontScale, input.safeBottom ?? 0) + firstRow + 16 + 8;
+  const roomy = Math.floor(input.screenHeight - need);
+  return strip > roomy ? Math.max(Math.ceil(input.screenHeight * 0.3), roomy) : strip;
 }
 
 /** The pinned footer line above Cancel and Save: "Moved N m" and the cue (VC54 c). */
@@ -724,4 +732,40 @@ export function cueScrollTarget(input: { stepY: number; stepHeight: number; view
   const want = input.stepY + input.stepHeight - input.view + 8;
   const end = Math.max(0, input.content - input.view);
   return Math.max(0, Math.min(end, Math.round(want)));
+}
+
+/**
+ * Footer status line in move mode. Offline is always said here (vc56 item 1):
+ * "Moved 0 m · Offline", with non-breaking spaces so the line can only wrap
+ * after the dot.
+ */
+export function moveStatusLabel(meters: number, offline: boolean): string {
+  const moved = movedLabel(meters);
+  return offline ? `${moved}\u00a0· Offline` : moved;
+}
+
+/** The fade at the bottom of the move panel's scroll area. */
+export const MOVE_FADE_HEIGHT = 16;
+
+/**
+ * vc56 item 1: where the first arrow row ends in the move panel's scroll area,
+ * before any scrolling. The panel reads: the title (two lines at most), the
+ * Up/Down row, then the helper lines. `aboveFade` is the room between the row's
+ * bottom and the top of the fade.
+ */
+export function moveArrowClearance(input: { screenHeight: number; topChrome: number; fontScale: number; safeBottom?: number; offline?: boolean }): {
+  rowHeight: number;
+  rowBottom: number;
+  scrollHeight: number;
+  aboveFade: number;
+} {
+  const strip = moveStripMinHeight(input);
+  const panel = input.screenHeight - Math.max(0, Math.round(input.topChrome)) - strip;
+  const scrollHeight = panel - 2 - movePinnedHeight(input.fontScale, input.safeBottom ?? 0);
+  const scale = Math.min(Math.max(input.fontScale || 1, 1), 1.5);
+  const title = 2 * Math.ceil(24 * scale);
+  const rowHeight = 56;
+  const rowBottom = 16 + title + 8 + rowHeight;
+  // MOVE_FADE_HEIGHT matches styles.fade in FieldCheckMode.
+  return { rowHeight, rowBottom, scrollHeight, aboveFade: scrollHeight - MOVE_FADE_HEIGHT - rowBottom };
 }

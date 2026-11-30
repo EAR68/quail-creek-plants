@@ -42,7 +42,7 @@ import {
   undoToastVisible,
   WAS_HERE_KEY,
   WAS_HERE_MAX_SCALE,
-  movedLabel,
+  moveStatusLabel,
   wasHereLabelBox,
   wasHereOffset,
   wholeMeters,
@@ -864,20 +864,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           }}
         >
           {/* Only the footer is pinned; the title and helper scroll (VC53 item 2). */}
-          {!online ? (
-            <View testID="move-offline" style={styles.moveOffline}>
-              <WifiOffIcon />
-              <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"Offline. Saves when you're back online."}</AppText>
-            </View>
-          ) : null}
-          <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
-          {/* The label didn't fit on the strip: say what the red ring is here instead (VC55 item 1). */}
-          {showWasHereMarker(movedMeters(origin, draft)) && !wasHereLabel ? (
-            <AppText testID="was-here-key" maxFontSizeMultiplier={1.5}>{WAS_HERE_KEY}</AppText>
-          ) : null}
-          {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
-          {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
-          <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
+          {/* vc56 item 1: the title (two lines at most), then the arrows, then the helper lines, so Up/Down
+              are above the fade on the first render at every text size, online and offline. */}
+          <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5} numberOfLines={2} ellipsizeMode="tail">{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
           {moveArrowLayout(props.fontScale) === "row" ? (
             <View testID="arrow-row" style={styles.crossRow}>
               {arrowButton("left")}
@@ -897,6 +886,19 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               </View>
             </View>
           )}
+          <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
+          {/* The label didn't fit on the strip: say what the red ring is here instead (VC55 item 1). */}
+          {showWasHereMarker(movedMeters(origin, draft)) && !wasHereLabel ? (
+            <AppText testID="was-here-key" maxFontSizeMultiplier={1.5}>{WAS_HERE_KEY}</AppText>
+          ) : null}
+          {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
+          {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
+          {!online ? (
+            <View testID="move-offline" style={styles.moveOffline}>
+              <WifiOffIcon />
+              <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"Offline. Saves when you're back online."}</AppText>
+            </View>
+          ) : null}
           <View
             testID="step-row"
             style={scaleAtLeast(props.fontScale, 1.3) ? styles.cross : styles.stepLine}
@@ -939,7 +941,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           {/* Pinned footer line: the live "Moved" value, and the cue right-aligned when needed (VC54 c). */}
           {/* From 1.5x the footer stacks: "Moved" on its own line, then the cue as a full-width button (VC55 item 3). */}
           <View testID="move-footer" style={[styles.moveFooter, footerStacked && styles.moveFooterStacked]}>
-            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={[styles.moved, footerStacked && styles.movedStacked]} numberOfLines={1}>{movedLabel(moved)}</AppText>
+            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={[styles.moved, footerStacked && styles.movedStacked]} numberOfLines={online ? 1 : 2}>{moveStatusLabel(moved, !online)}</AppText>
             {showMoreCue ? (
               <Pressable
                 testID="more-cue"
