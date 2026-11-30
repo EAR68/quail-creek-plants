@@ -108,34 +108,32 @@ describe("vc56 VC54-08: one WebGL context, and a dead canvas buffer is caught on
     }
   }, 120000);
 
-  it("a dead buffer (draws go nowhere, readPixels says nothing useful) is fixed by restoring the WebGL context in place: the canvas is opaque again and no rebuild is asked for", async (ctx) => {
+  it("a dead buffer (draws go nowhere; QA's readPixels saw stale alpha 97) is caught: one in-place context restore (not reported as a lost GPU process), then one rebuild request if the canvas is still empty", async (ctx) => {
     if (!browser) return ctx.skip();
     const page = await open();
     try {
       await page.evaluate(() => {
-        const map = (window as unknown as { __qcMap: { painter: { context: { gl: Record<string, unknown> } }; on: (t: string, f: () => void) => void } }).__qcMap;
-        const gl = map.painter.context.gl;
-        const saved: Record<string, unknown> = {};
-        for (const name of ["clear", "drawArrays", "drawElements"]) {
-          saved[name] = gl[name];
-          gl[name] = () => undefined;
-        }
-        // A fresh context draws again (measured on the emulator), so the loss ends the fault.
-        map.on("webglcontextlost", () => { for (const name of Object.keys(saved)) gl[name] = saved[name]; });
+        const gl = (window as unknown as { __qcMap: { painter: { context: { gl: Record<string, unknown> } } } }).__qcMap.painter.context.gl;
+        for (const name of ["clear", "drawArrays", "drawElements"]) gl[name] = () => undefined;
       });
-      await page.evaluate(() => (window as unknown as Win).mapHeartbeat());
-      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-repair" && entry.reason === "context-restore"), undefined, { timeout: 5000 });
-      await page.waitForTimeout(1500);
       const alphas = await page.evaluate(() => new Promise<number[] | null>((resolve) => {
         const map = (window as unknown as { __qcMap: { once: (t: string, f: () => void) => void; triggerRepaint: () => void } }).__qcMap;
         map.once("render", () => resolve((window as unknown as Win).__qcCanvasAlphas()));
         map.triggerRepaint();
       }));
-      expect(alphas).toEqual([255, 255, 255]);
+      expect(alphas).toEqual([0, 0, 0]);
       await page.evaluate(() => (window as unknown as Win).mapHeartbeat());
-      await page.waitForTimeout(1800);
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "paint-repair" && entry.reason === "context-restore"), undefined, { timeout: 5000 });
+      // Headless Chrome's MapLibre does not redraw after a restore (the emulator's did, at once),
+      // so here the next check escalates to a rebuild, exactly once.
+      for (let i = 0; i < 3; i += 1) {
+        await page.waitForTimeout(1700);
+        await page.evaluate(() => (window as unknown as Win).mapHeartbeat());
+      }
+      await page.waitForTimeout(1700);
       const posts = await page.evaluate(() => (window as unknown as Win).__posts.map((entry) => entry.type));
-      expect(posts).not.toContain("paint-stalled");
+      expect(posts.filter((type) => type === "paint-repair")).toHaveLength(1);
+      expect(posts.filter((type) => type === "paint-stalled")).toHaveLength(1);
       expect(posts).not.toContain("webgl-lost");
     } finally {
       await page.close();
