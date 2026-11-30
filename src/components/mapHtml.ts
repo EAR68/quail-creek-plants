@@ -308,8 +308,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
         map = new maplibregl.Map(options);
       } catch (err) {
-        const reason = err && err.message ? err.message : err;
-        report(reason);
+        const raw = err && err.message ? err.message : err;
+        // No probe context any more (VC54-08): the map's own context failing is how a
+        // missing WebGL shows up, so name it "webgl" for the app's fatal handling.
+        const reason = /webgl/i.test(String(raw)) ? "webgl" : raw;
+        report(raw);
         if (buffer) {
           try {
             map = new maplibregl.Map({
@@ -323,7 +326,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
               maxTileCacheSize: 64
             });
           } catch (again) {
-            fail(again && again.message ? again.message : again, true);
+            const second = again && again.message ? again.message : again;
+            fail(/webgl/i.test(String(second)) ? "webgl" : second, true);
             return;
           }
         } else {
