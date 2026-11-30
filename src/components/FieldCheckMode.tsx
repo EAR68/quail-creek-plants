@@ -35,6 +35,7 @@ import {
   stepAccessibilityLabel,
   moveArrowLayout,
   moveStripMinHeight,
+  cueScrollTarget,
   fieldCardMaxHeight,
   scaleAtLeast,
   stepChipLabel,
@@ -59,6 +60,7 @@ import {
   type FieldQueueItem,
 } from "@/services/fieldQueue";
 import { applyFlush, flushPending, requeueStaleSaving, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
+import { WifiOffIcon } from "@/components/WifiOffIcon";
 import { AppText } from "@/components/ui";
 import { theme } from "@/theme/theme";
 
@@ -97,6 +99,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   tilesMissing?: boolean;
   onCenter: (latitude: number, longitude: number) => void;
   onMoveChange?: (moving: boolean) => void;
+  /** The spot being moved, so the map draws its pin as a 40% ghost (VC54 a). */
+  onMovingSpot?: (spot: { plantId: string; number: number } | null) => void;
   onPanelHeight?: (height: number) => void;
   onCoverHeight?: (height: number) => void;
   /** A spot card is open (VC53 item 1): the map lays its buttons out for it. */
@@ -143,13 +147,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [stepBox, setStepBox] = useState({ y: 0, height: 0 });
   const moveScrollRef = useRef<ScrollView>(null);
   const safeBottom = Math.max(0, Math.round(props.safeBottom ?? 0));
-  /** The move-mode map strip: 40% of the screen when the controls still fit, never under 30%; 35% with the bar at 1.5x up (VC50-07, VC53 item 3). */
-  const moveStripMin = moveStripMinHeight({ screenHeight: screen.height, topChrome, fontScale: props.fontScale, safeBottom });
   const [checks, setChecks] = useState<Record<string, { at: string; by: string }>>({});
   const [checksTick, setChecksTick] = useState(0);
   const [gpsLine, setGpsLine] = useState<string | null>(null);
   const [gpsWeak, setGpsWeak] = useState(false);
   const [online, setOnline] = useState(true);
+  /** The move-mode map strip: 40% of the screen when the controls still fit, never under 30%; 35% with the bar at 1.5x up (VC50-07, VC53 item 3); 35% offline (VC54 b). */
+  const moveStripMin = moveStripMinHeight({ screenHeight: screen.height, topChrome, fontScale: props.fontScale, safeBottom, offline: !online });
   const [waiting, setWaiting] = useState(false);
   const panelSeen = useRef(0);
   const wasOffline = useRef(false);
@@ -364,6 +368,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     latest.current.onCardOpen?.(cardOpen);
   }, [cardOpen]);
   useEffect(() => () => latest.current.onCardOpen?.(false), []);
+  const movingPlant = moving ? selected?.plantId ?? null : null;
+  const movingNumber = moving ? selected?.number ?? null : null;
+  useEffect(() => {
+    latest.current.onMovingSpot?.(movingPlant && movingNumber ? { plantId: movingPlant, number: movingNumber } : null);
+  }, [movingPlant, movingNumber]);
+  useEffect(() => () => latest.current.onMovingSpot?.(null), []);
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
   const mapZoom = props.mapZoom ?? MOVE_ZOOM;
   const bar = scaleBar(draft?.latitude ?? 0, mapZoom);
@@ -731,7 +741,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           )}
         </View>
       </View>
-      {!online ? (
+      {!online && !moving ? (
         <View style={styles.offline}>
           <View style={styles.cloud}>
             <View style={styles.cloudPuff} />
@@ -754,11 +764,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           </View>
           {showWasHereMarker(movedMeters(origin, draft)) ? (
             <>
+              {/* Over the 40% ghost of the old pin: 3dp trail red with a 2dp white halo (VC54 a). */}
               <View
-                testID="was-here-ring"
+                testID="was-here-halo"
                 pointerEvents="none"
-                style={[styles.wasHereRing, { transform: [{ translateX: wasHereRing.x }, { translateY: wasHereRing.y }] }]}
-              />
+                style={[styles.wasHereHalo, { transform: [{ translateX: wasHereRing.x }, { translateY: wasHereRing.y }] }]}
+              >
+                <View testID="was-here-ring" style={styles.wasHereRing} />
+              </View>
               <View testID="was-here" style={[styles.wasHere, { width: wasHereLabel.width, transform: [{ translateX: wasHereLabel.left }, { translateY: wasHereLabel.top }] }]}>
                 <AppText numberOfLines={1}>{wasHereLabel.text}</AppText>
               </View>
@@ -807,7 +820,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             setPanelFit((fit) => (fit.atEnd === atEnd && fit.y === y ? fit : { ...fit, atEnd, y }));
           }}
         >
-          {/* Only Cancel and Save are pinned; the title and helper scroll (VC53 item 2). */}
+          {/* Only the footer is pinned; the title and helper scroll (VC53 item 2). */}
+          {!online ? (
+            <View testID="move-offline" style={styles.moveOffline}>
+              <WifiOffIcon />
+              <AppText style={styles.offlineCopy} maxFontSizeMultiplier={1.5}>{"Offline. Saves when you're back online."}</AppText>
+            </View>
+          ) : null}
           <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
           {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
           {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
@@ -840,7 +859,6 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               setStepBox((box) => (box.y === next.y && box.height === next.height ? box : next));
             }}
           >
-          <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
           <View style={[styles.steps, scaleAtLeast(props.fontScale, 1.3) ? null : styles.stepsFill]}>
             {([1, 5, 20] as const).map((size) => (
               <Pressable
@@ -871,17 +889,24 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             </View>
           ) : null}
         </View>
-          {showMoreCue ? (
-            <Pressable
-              testID="more-cue"
-              accessibilityRole="button"
-              accessibilityLabel="More controls below. Scrolls to the step sizes."
-              onPress={() => moveScrollRef.current?.scrollTo({ y: Math.max(0, stepBox.y + stepBox.height - panelFit.view + 8), animated: true })}
-              style={styles.moreCue}
-            >
-              <AppText maxFontSizeMultiplier={1.5} style={styles.moreCueText}>More controls below ▾</AppText>
-            </Pressable>
-          ) : null}
+          {/* Pinned footer line: the live "Moved" value, and the cue right-aligned when needed (VC54 c). */}
+          <View testID="move-footer" style={styles.moveFooter}>
+            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
+            {showMoreCue ? (
+              <Pressable
+                testID="more-cue"
+                accessibilityRole="button"
+                accessibilityLabel="More controls below. Scrolls to the step sizes."
+                onPress={() => moveScrollRef.current?.scrollTo({
+                  y: cueScrollTarget({ stepY: stepBox.y, stepHeight: stepBox.height, view: panelFit.view, content: panelFit.content }),
+                  animated: true,
+                })}
+                style={styles.moreCue}
+              >
+                <AppText maxFontSizeMultiplier={1.5} style={styles.moreCueText}>More controls below ▾</AppText>
+              </Pressable>
+            ) : null}
+          </View>
           {phase === "error" ? (
             <View accessibilityRole="alert" style={styles.error}>
               <AppText style={styles.warnIcon}>⚠</AppText>
@@ -1324,11 +1349,23 @@ const styles = StyleSheet.create({
   pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
   cross: { gap: theme.space.sm },
   crossRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: theme.space.sm },
-  moved: { minWidth: 96, textAlign: "center" },
+  moved: { flexShrink: 1 },
+  moveFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.space.sm,
+    minHeight: 48,
+    paddingHorizontal: theme.space.md,
+    borderTopWidth: 1,
+    borderColor: "#C9B89C",
+    backgroundColor: theme.colors.sand,
+  },
+  moveOffline: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   arrowFill: { flex: 1, minWidth: 56, minHeight: 56, paddingHorizontal: theme.space.xs },
   stepLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   stepsFill: { flex: 1 },
-  moreCue: { minHeight: 48, alignItems: "center", justifyContent: "center", paddingVertical: 4, borderTopWidth: 1, borderColor: "#C9B89C", backgroundColor: theme.colors.sand },
+  moreCue: { minHeight: 48, alignItems: "flex-end", justifyContent: "center", paddingVertical: 4, paddingLeft: theme.space.sm, flexShrink: 1 },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 16 },
   fadeBand: { flex: 1, backgroundColor: theme.colors.sand },
   moreCueText: { fontWeight: "700", color: theme.colors.ink },
@@ -1372,18 +1409,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-  /** A small hollow ring at the old position: 2dp, Sonoran dark brown at 60% (VC53 item 7). */
-  wasHereRing: {
+  /** 2dp white halo outside the ring (VC54 a). */
+  wasHereHalo: {
     position: "absolute",
     top: "50%",
     left: "50%",
+    width: WAS_HERE_RING + 4,
+    height: WAS_HERE_RING + 4,
+    marginLeft: -(WAS_HERE_RING + 4) / 2,
+    marginTop: -(WAS_HERE_RING + 4) / 2,
+    borderRadius: (WAS_HERE_RING + 4) / 2,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    backgroundColor: "transparent",
+  },
+  /** The ring at the old position: 3dp trail red, drawn over the ghosted pin (VC54 a). */
+  wasHereRing: {
     width: WAS_HERE_RING,
     height: WAS_HERE_RING,
-    marginLeft: -WAS_HERE_RING / 2,
-    marginTop: -WAS_HERE_RING / 2,
     borderRadius: WAS_HERE_RING / 2,
-    borderWidth: 2,
-    borderColor: "rgba(74, 64, 56, 0.6)",
+    borderWidth: 3,
+    borderColor: theme.colors.terracotta,
     backgroundColor: "transparent",
   },
   scaleRow: { position: "absolute", left: theme.space.md, top: theme.space.sm, flexDirection: "row", alignItems: "center", gap: theme.space.sm },

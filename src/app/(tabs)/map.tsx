@@ -37,7 +37,7 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { fieldCardChrome, fieldCheckBarHeight, fieldStackBottom, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
+import { fieldCardChrome, fieldCheckBarHeight, fieldStackBottom, fieldChipLabel, fieldChromeTop, fieldPinOpacity } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { fieldZoomBox, mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, fieldCardToolRow, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
@@ -106,6 +106,8 @@ export default function MapScreen() {
   const [mapGesture, setMapGesture] = useState(false);
   const [mapZoom, setMapZoom] = useState<number | null>(null);
   const [fieldMoving, setFieldMoving] = useState(false);
+  /** The spot being moved: its pin is a 40% ghost under the 'Was here' ring (VC54 a). */
+  const [fieldMovingSpot, setFieldMovingSpot] = useState<{ plantId: string; number: number } | null>(null);
   const [movePanel, setMovePanel] = useState(0);
   const [fieldCover, setFieldCover] = useState(0);
   /** A Field check spot card is open (VC53 item 1). */
@@ -466,7 +468,7 @@ export default function MapScreen() {
         longitude: (spot.id && queuedPins[spot.id]?.longitude) || spot.longitude,
         color: theme.colors.saguaro,
         glyph: categoryGlyph[plant.category ?? ""] ?? "🌿",
-        opacity: 1,
+        opacity: fieldPinOpacity({ id: plant.id, number: index + 1 }, fieldMovingSpot),
         numbered: false,
         accessLabel: spotAccessLabel(plant.commonName, index + 1),
         checked: Boolean(spot.id && checkedToday.has(spot.id)),
@@ -511,7 +513,7 @@ export default function MapScreen() {
       });
     }
     return drawn;
-  }, [checkedToday, filtered, fixtureOn, focusPlant, plants, queuedPins, seeAll, seeAllSpots, spotPick]);
+  }, [checkedToday, fieldMovingSpot, filtered, fixtureOn, focusPlant, plants, queuedPins, seeAll, seeAllSpots, spotPick]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -1357,6 +1359,7 @@ export default function MapScreen() {
           safeBottom={insets.bottom}
           onCardOpen={setFieldCardOpen}
           onMoveChange={setFieldMoving}
+          onMovingSpot={setFieldMovingSpot}
           onPanelHeight={setMovePanel}
           onCoverHeight={setFieldCover}
           onTopHeight={setFieldTop}

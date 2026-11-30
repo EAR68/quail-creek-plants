@@ -596,7 +596,7 @@ describe("FieldCheckMode", () => {
     expect(parentRenders).toBe(settled.parentRenders);
   });
 
-  it("VC50-07: at 1x the four arrows sit in one row and Moved shares the step row, with the tip kept", async () => {
+  it("VC50-07: at 1x the four arrows sit in one row, with the tip kept (Moved is in the pinned footer since VC54 c)", async () => {
     const { tree, ref } = await render();
     await act(async () => {
       ref.current?.startMove("ocotillo", 1);
@@ -604,8 +604,8 @@ describe("FieldCheckMode", () => {
     const row = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "arrow-row");
     const arrows = row.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)));
     expect(arrows).toHaveLength(4);
-    const steps = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "step-row");
-    expect(steps.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join("")).join(" ")).toContain("Moved 0 m");
+    const footer = tree.root.find((node) => String(node.type) === "View" && node.props.testID === "move-footer");
+    expect(footer.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join("")).join(" ")).toContain("Moved 0 m");
     expect(texts(tree)).toContain("Drag the map or use the arrows.");
   });
 
@@ -816,18 +816,124 @@ describe("VC53: UI Designer's review of vc52", () => {
     expect(steps.findAll((node) => isView(node, "step-underline"))).toHaveLength(0);
   });
 
-  it("item 7: 'Was here' is a small hollow ring at the old spot with a bordered label beside it", async () => {
+  it("item 7: 'Was here' is a hollow ring at the old spot with a bordered label beside it (ring restyled in VC54 a)", async () => {
     const { tree } = await startMove();
     const up = tree.root.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)) && /north|up/i.test(String(node.props.accessibilityLabel)))[0];
     await press(up);
     const ring = tree.root.find((node) => isView(node, "was-here-ring"));
-    const ringStyle = flat(ring.props.style);
-    expect(ringStyle.borderWidth).toBe(2);
-    expect(ringStyle.borderColor).toBe("rgba(74, 64, 56, 0.6)");
-    expect(ringStyle.backgroundColor ?? "transparent").toBe("transparent");
+    expect(flat(ring.props.style).backgroundColor ?? "transparent").toBe("transparent");
     const label = flat(tree.root.find((node) => isView(node, "was-here")).props.style);
     expect(label.borderWidth).toBe(1);
     expect(label.borderRadius).toBe(8);
     expect(["#FFFFFF", "#F7EFE2"]).toContain(label.backgroundColor);
+  });
+});
+
+describe("VC54: UI Designer's review of vc53", () => {
+  const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const isView = (node: ReactTestInstance, id: string) => String(node.type) === "View" && node.props.testID === id;
+  const textOf = (node: ReactTestInstance) => node.findAll((child) => String(child.type) === "AppText").map((child) => [child.props.children].flat().join("")).join("\n");
+  const scrollOf = (tree: ReactTestRenderer) => tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "move-scroll");
+
+  beforeEach(() => {
+    env.store.clear();
+    env.online = true;
+    env.netListeners = [];
+    env.scrolls = [];
+    env.rpc.mockReset();
+    env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
+  });
+
+  async function startMove(extra: Partial<Props> = {}) {
+    const rendered = await render(extra);
+    await act(async () => {
+      rendered.ref.current?.startMove("ocotillo", 1);
+    });
+    return rendered;
+  }
+
+  it("(a) 'Was here': the moving pin is reported for a 40% ghost, and the ring is 3dp trail red with a 2dp white halo", async () => {
+    const onMovingSpot = vi.fn();
+    const { tree } = await startMove({ onMovingSpot } as Partial<Props>);
+    expect(onMovingSpot).toHaveBeenLastCalledWith({ plantId: "ocotillo", number: 1 });
+    const up = tree.root.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)) && /north|up/i.test(String(node.props.accessibilityLabel)))[0];
+    await press(up);
+    const halo = tree.root.find((node) => isView(node, "was-here-halo"));
+    const haloStyle = flat(halo.props.style);
+    expect(haloStyle.borderWidth).toBe(2);
+    expect(haloStyle.borderColor).toBe("#FFFFFF");
+    const ring = halo.find((node) => isView(node, "was-here-ring"));
+    const ringStyle = flat(ring.props.style);
+    expect(ringStyle.borderWidth).toBe(3);
+    expect(ringStyle.borderColor).toBe("#A3402A");
+    expect(ringStyle.backgroundColor ?? "transparent").toBe("transparent");
+    // The label stays as built in vc53.
+    const label = flat(tree.root.find((node) => isView(node, "was-here")).props.style);
+    expect(label.borderWidth).toBe(1);
+    expect(label.borderRadius).toBe(8);
+    await press(byLabel(tree, "Cancel move")[0]);
+    expect(onMovingSpot).toHaveBeenLastCalledWith(null);
+  });
+
+  it("(b) offline in move mode: a compact row at the top of the panel, not the full banner, and a 35% strip", async () => {
+    env.online = false;
+    const { tree } = await startMove();
+    expect(texts(tree)).not.toContain("You're offline. Changes will save when you're back online.");
+    const scroll = scrollOf(tree);
+    const row = scroll.find((node) => isView(node, "move-offline"));
+    expect(textOf(row)).toBe("Offline. Saves when you're back online.");
+    expect(row.findAll((node) => isView(node, "wifi-off-icon"))).toHaveLength(1);
+    // It is the first thing in the scrolling panel, so it wraps and scrolls with it.
+    const first = scroll.findAll((node) => String(node.type) === "View" || String(node.type) === "AppText")
+      .find((node) => node.props.testID === "move-offline" || String(node.type) === "AppText");
+    expect(first?.props.testID).toBe("move-offline");
+    const strip = flat(tree.root.find((node) => isView(node, "move-strip")).props.style);
+    expect(Number(strip.minHeight)).toBeGreaterThanOrEqual(Math.ceil(800 * 0.35));
+  });
+
+  it("(b) the idle map keeps the full offline banner", async () => {
+    env.online = false;
+    const { tree } = await render();
+    expect(texts(tree)).toContain("You're offline. Changes will save when you're back online.");
+    expect(tree.root.findAll((node) => isView(node, "move-offline"))).toHaveLength(0);
+  });
+
+  it("(c) the pinned footer shows the live 'Moved' value with the cue right-aligned; 'Moved' left the scroll area", async () => {
+    const { tree } = await startMove();
+    const footer = () => tree.root.find((node) => isView(node, "move-footer"));
+    expect(textOf(footer())).toContain("Moved 0 m");
+    expect(textOf(scrollOf(tree))).not.toContain("Moved");
+    // Footer is outside the scroll area, above Cancel and Save.
+    expect(scrollOf(tree).findAll((node) => isView(node, "move-footer"))).toHaveLength(0);
+    const up = tree.root.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)) && /north|up/i.test(String(node.props.accessibilityLabel)))[0];
+    await press(up);
+    expect(textOf(footer())).toContain("Moved 5 m");
+    await act(async () => {
+      scrollOf(tree).props.onLayout({ nativeEvent: { layout: { height: 200, width: 400, x: 0, y: 0 } } });
+      scrollOf(tree).props.onContentSizeChange(400, 560);
+      tree.root.find((node) => isView(node, "step-row")).props.onLayout({ nativeEvent: { layout: { height: 100, width: 400, x: 0, y: 400 } } });
+    });
+    const cue = footer().find((node) => String(node.type) === "Pressable" && node.props.testID === "more-cue");
+    expect(Number(flat(cue.props.style).minHeight)).toBeGreaterThanOrEqual(48);
+    expect(flat(footer().props.style).flexDirection).toBe("row");
+    expect(flat(footer().props.style).justifyContent).toBe("space-between");
+  });
+
+  it("(d) after the cue tap the step chips sit 8dp above the footer divider", async () => {
+    const { tree } = await startMove();
+    await act(async () => {
+      scrollOf(tree).props.onLayout({ nativeEvent: { layout: { height: 200, width: 400, x: 0, y: 0 } } });
+      scrollOf(tree).props.onContentSizeChange(400, 560);
+      tree.root.find((node) => isView(node, "step-row")).props.onLayout({ nativeEvent: { layout: { height: 100, width: 400, x: 0, y: 400 } } });
+    });
+    await press(tree.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "more-cue"));
+    const y = (env.scrolls.at(-1) as { y: number }).y;
+    expect(y + 200 - (400 + 100)).toBe(8);
+    // The footer line stays when the cue goes, so the scroll area keeps its height.
+    await act(async () => {
+      scrollOf(tree).props.onScroll({ nativeEvent: { contentOffset: { y, x: 0 }, layoutMeasurement: { height: 200, width: 400 }, contentSize: { height: 560, width: 400 } } });
+    });
+    expect(tree.root.findAll((node) => node.props.testID === "more-cue")).toHaveLength(0);
+    expect(tree.root.findAll((node) => isView(node, "move-footer"))).toHaveLength(1);
   });
 });

@@ -593,8 +593,8 @@ export function fieldCardChrome(input: { screenHeight: number; cardHeight: numbe
 
 /**
  * Height the move panel needs, in dp, from the panel's own styles: the title,
- * the tip, the arrows, the step row (with "Moved N m"), Cancel/Save and their
- * padding. Panel text is capped at 1.5x (VC50-07).
+ * the tip, the arrows, the step chips, the pinned footer line ("Moved N m" and
+ * the cue), Cancel/Save and their padding. Panel text is capped at 1.5x (VC50-07).
  */
 export function movePanelHeight(fontScale: number, safeBottom = 0): number {
   const scale = Math.min(Math.max(fontScale || 1, 1), 1.5);
@@ -604,9 +604,10 @@ export function movePanelHeight(fontScale: number, safeBottom = 0): number {
   const tipLines = scaleAtLeast(fontScale, 1.5) ? 1 : 2;
   const tip = tipLines * line;
   const arrows = moveArrowLayout(fontScale) === "row" ? 56 : 56 * 2 + 8;
-  const steps = scaleAtLeast(fontScale, 1.3) ? line + 8 + 56 : 56;
+  // The step chips alone: "Moved N m" lives in the pinned footer line (VC54 c).
+  const steps = 56;
   const panel = 16 + tip + 8 + arrows + 8 + steps + 16;
-  const actions = 56 + 16 + Math.max(0, Math.round(Number(safeBottom) || 0));
+  const actions = MOVE_FOOTER_LINE + 8 + 56 + 16 + Math.max(0, Math.round(Number(safeBottom) || 0));
   return 2 + title + panel + actions;
 }
 
@@ -615,13 +616,40 @@ export function movePanelHeight(fontScale: number, safeBottom = 0): number {
  * it, never less than 30%. A banner or a tall top bar takes room from the
  * strip first (VC50-07). At 1.5x text and up the strip may drop until the top
  * bar and strip together are 35% of the screen, so the panel fits without
- * scrolling unless the plant name wraps (VC53 item 3).
+ * scrolling unless the plant name wraps (VC53 item 3). Offline in move mode the
+ * strip never drops under 35% of the screen; the panel scrolls instead (VC54 b).
  */
-export function moveStripMinHeight(input: { screenHeight: number; topChrome: number; fontScale: number; safeBottom?: number }): number {
+export function moveStripMinHeight(input: { screenHeight: number; topChrome: number; fontScale: number; safeBottom?: number; offline?: boolean }): number {
   const most = Math.ceil(input.screenHeight * 0.4);
-  const least = scaleAtLeast(input.fontScale, 1.5)
+  const scaled = scaleAtLeast(input.fontScale, 1.5)
     ? Math.max(0, Math.ceil(input.screenHeight * 0.35) - Math.max(0, Math.round(input.topChrome)))
     : Math.ceil(input.screenHeight * 0.3);
+  // Offline, the banner moves into the panel and the strip keeps 35% of the screen (VC54 b).
+  const least = input.offline ? Math.max(scaled, Math.ceil(input.screenHeight * 0.35)) : scaled;
   const left = Math.floor(input.screenHeight - input.topChrome - movePanelHeight(input.fontScale, input.safeBottom ?? 0));
   return Math.max(least, Math.min(most, left));
+}
+
+/** The pinned footer line above Cancel and Save: "Moved N m" and the cue (VC54 c). */
+export const MOVE_FOOTER_LINE = 48;
+
+/** The pin being moved is drawn as a ghost at this opacity (VC54 a). */
+export const WAS_HERE_GHOST_OPACITY = 0.4;
+
+/** Map pin opacity in field check: the spot being moved is a 40% ghost (VC54 a). */
+export function fieldPinOpacity(
+  pin: { id: string; number: number },
+  moving: { plantId: string; number: number } | null | undefined,
+): number {
+  return moving && moving.plantId === pin.id && moving.number === pin.number ? WAS_HERE_GHOST_OPACITY : 1;
+}
+
+/**
+ * Scroll offset after a tap on "More controls below": the step chips' bottom
+ * sits 8dp above the footer divider, within the scroll range (VC54 d).
+ */
+export function cueScrollTarget(input: { stepY: number; stepHeight: number; view: number; content: number }): number {
+  const want = input.stepY + input.stepHeight - input.view + 8;
+  const end = Math.max(0, input.content - input.view);
+  return Math.max(0, Math.min(end, Math.round(want)));
 }

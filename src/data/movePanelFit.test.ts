@@ -30,6 +30,12 @@ describe("VC50-07: the move panel shows every control", () => {
 
   it("a tile banner takes room from the map strip first, not from the controls", () => {
     const withBanner = moveStripMinHeight({ screenHeight: 731, topChrome: QA.topChrome + 60, fontScale: 1 });
-    expect(731 - QA.topChrome - 60 - withBanner).toBeGreaterThanOrEqual(movePanelHeight(1));
+    const without = moveStripMinHeight({ ...QA, fontScale: 1 });
+    // The strip gives up room first, down to its 30% floor.
+    expect(withBanner).toBeLessThan(without);
+    expect(withBanner).toBe(Math.ceil(731 * 0.3));
+    // VC54 (c): the pinned 'Moved' footer line adds 56dp, so with a 60dp tile banner the
+    // panel scrolls by under one footer line; Cancel, Save and the cue stay pinned.
+    expect(movePanelHeight(1) - (731 - QA.topChrome - 60 - withBanner)).toBeLessThan(56);
   });
 });
