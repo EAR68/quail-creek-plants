@@ -758,7 +758,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           style={styles.panelScroll}
           contentContainerStyle={styles.panel}
           scrollEventThrottle={32}
-          onLayout={(event) => setPanelFit((fit) => ({ ...fit, view: Math.round(event.nativeEvent.layout.height) }))}
+          onLayout={(event) => {
+            // Read the height now: RN releases the event when this handler returns,
+            // before the updater runs (VC51-01).
+            const view = Math.round(event.nativeEvent.layout.height);
+            setPanelFit((fit) => (fit.view === view ? fit : { ...fit, view }));
+          }}
           onContentSizeChange={(_width, height) => setPanelFit((fit) => ({ ...fit, content: Math.round(height) }))}
           onScroll={(event) => {
             const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;

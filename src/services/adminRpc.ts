@@ -1,5 +1,8 @@
+/** A set-returning RPC (e.g. admin_spot_checks) answers with an array; keep it (VC51-03). */
+export type AdminRpcData = Record<string, unknown> | unknown[];
+
 export type AdminRpcResult =
-  | { ok: true; data: Record<string, unknown> }
+  | { ok: true; data: AdminRpcData }
   | { ok: false; code: string };
 
 const CODES = [
@@ -99,7 +102,11 @@ export async function callAdminRpc(input: {
       if (response.status >= 500 || response.status === 429 || response.status === 408) return { ok: false, code: "server_error" };
       return { ok: false, code: adminErrorCode(message) };
     }
-    const data = payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+    const data: AdminRpcData = Array.isArray(payload)
+      ? payload
+      : payload && typeof payload === "object"
+        ? (payload as Record<string, unknown>)
+        : {};
     return { ok: true, data };
   })();
   const result = await Promise.race([attempt, timedOut]);

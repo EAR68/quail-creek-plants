@@ -610,6 +610,67 @@ describe("FieldCheckMode", () => {
     expect(texts(tree)).not.toContain("More controls below");
   });
 
+  /** RN releases a synthetic event when its handler returns: nativeEvent becomes null (VC51-01). */
+  function pooled<T extends object>(nativeEvent: T) {
+    return { nativeEvent: nativeEvent as T | null, persist: () => undefined };
+  }
+
+  async function firePooled(handler: (event: unknown) => unknown, nativeEvent: object) {
+    await act(async () => {
+      // Twice in one batch: React may run the first updater eagerly, but a second
+      // update on a busy component is queued and runs after the handler returns,
+      // the way it does on device.
+      for (let round = 0; round < 2; round += 1) {
+        const event = pooled({ ...nativeEvent });
+        handler(event);
+        // Pooling happens synchronously, before React runs any queued state updater.
+        event.nativeEvent = null;
+      }
+    });
+  }
+
+  it("VC51-01: opening Move pin survives RN event pooling (move-scroll onLayout reads the height first)", async () => {
+    const { tree, ref } = await render();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    const scroll = tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "move-scroll");
+    await firePooled(scroll.props.onLayout, { layout: { height: 200, width: 400, x: 0, y: 0 } });
+    await act(async () => {
+      scroll.props.onContentSizeChange(400, 420);
+    });
+    expect(texts(tree)).toContain("More controls below");
+    await firePooled(scroll.props.onScroll, { contentOffset: { y: 220, x: 0 }, layoutMeasurement: { height: 200, width: 400 }, contentSize: { height: 420, width: 400 } });
+    expect(texts(tree)).not.toContain("More controls below");
+  });
+
+  it("VC51-01: every onLayout and onScroll in Field check, the group list and the move panel survives event pooling", async () => {
+    const { tree, ref } = await render();
+    const seen: string[] = [];
+    const fireAll = async () => {
+      const nodes = tree.root.findAll((node) => typeof node.props.onLayout === "function" || typeof node.props.onScroll === "function", { deep: true });
+      expect(nodes.length).toBeGreaterThan(0);
+      for (const node of nodes) {
+        if (node.props.testID) seen.push(String(node.props.testID));
+        if (typeof node.props.onLayout === "function") await firePooled(node.props.onLayout, { layout: { height: 180, width: 390, x: 0, y: 40 } });
+        if (typeof node.props.onScroll === "function") {
+          await firePooled(node.props.onScroll, { contentOffset: { y: 10, x: 0 }, layoutMeasurement: { height: 180, width: 390 }, contentSize: { height: 400, width: 390 } });
+        }
+      }
+    };
+    await fireAll();
+    await act(async () => {
+      ref.current?.showGroup([{ plantId: "ocotillo", number: 1 }, { plantId: "ocotillo", number: 2 }]);
+    });
+    await fireAll();
+    await act(async () => {
+      ref.current?.startMove("ocotillo", 1);
+    });
+    expect(tree.root.findAll((node) => node.props.testID === "move-panel").length).toBeGreaterThan(0);
+    await fireAll();
+    expect(seen).toEqual(expect.arrayContaining(["idle-panel", "group-list", "move-panel", "move-scroll"]));
+  });
+
   it("VC50-04: a spot picked from the 'N spots here' list is re-centered", async () => {
     const onCenter = vi.fn();
     const { tree, ref } = await render({ onCenter });
