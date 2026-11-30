@@ -918,7 +918,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         </View>
           {/* Pinned footer line: the live "Moved" value, and the cue right-aligned when needed (VC54 c). */}
           <View testID="move-footer" style={styles.moveFooter}>
-            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
+            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved} numberOfLines={1}>{`Moved ${moved} m`}</AppText>
             {showMoreCue ? (
               <Pressable
                 testID="more-cue"
@@ -1376,7 +1376,8 @@ const styles = StyleSheet.create({
   pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
   cross: { gap: theme.space.sm },
   crossRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: theme.space.sm },
-  moved: { flexShrink: 1 },
+  // Never "Moved 5 / m": the cue beside it wraps instead (vc54 smoke at 2x).
+  moved: { flexShrink: 0 },
   moveFooter: {
     flexDirection: "row",
     alignItems: "center",

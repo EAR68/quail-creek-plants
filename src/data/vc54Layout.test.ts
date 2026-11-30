@@ -146,3 +146,12 @@ describe("VC54 smoke at 2x: the 'Was here' label stays whole and inside the map 
     expect(mode).toMatch(/bounds: stripBounds/);
   });
 });
+
+describe("VC54 smoke at 2x: the pinned footer keeps 'Moved 5 m' on one line", () => {
+  it("does not let 'Moved N m' shrink (it wrapped to 'Moved 5 / m' beside the cue); the cue wraps instead", () => {
+    const mode = readFileSync("src/components/FieldCheckMode.tsx", "utf8");
+    expect(mode).toMatch(/\n  moved: \{[^}]*flexShrink: 0[^}]*\}/);
+    expect(mode).toMatch(/style=\{styles\.moved\}[^>]*numberOfLines=\{1\}|numberOfLines=\{1\}[^>]*style=\{styles\.moved\}/);
+    expect(mode).toMatch(/\n  moreCue: \{[^}]*flexShrink: 1[^}]*\}/);
+  });
+});
