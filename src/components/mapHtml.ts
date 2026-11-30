@@ -9,6 +9,7 @@ import {
   focusPaddingSource,
   focusedGapPaddingSource,
   mapPaddingSource,
+  fieldClampPaddingSource,
   focusedPinPlacementSource,
   neighborLabelAnchorSource,
   selectedChipAnchorSource,
@@ -469,6 +470,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       const SPOT_MIN_ZOOM = 11;
       const mapPadding = ${mapPaddingSource};
       ${focusPaddingSource}
+      ${fieldClampPaddingSource}
       ${focusedGapPaddingSource}
       ${separationSource}
       ${pinGroupTapSource}
@@ -538,6 +540,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
               var nextBottom = still > 0 ? Math.max(0, pad.bottom - still) : pad.bottom;
               pad = { top: nextTop, right: pad.right, bottom: nextBottom, left: pad.left };
             }
+          } else if (Number(chrome.fieldCheck) > 0) {
+            pad = fieldClampPadding(pad, viewport, chrome);
           } else {
             pad = clampMapPadding(pad, viewport, ${MIN_MAP_VIEW});
           }
@@ -1362,7 +1366,9 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
             button.style.setProperty("background-size", "24px 24px", "important");
           }
         }
-        if (full < 1.5 && attribs[0]) {
+        // Field check keeps the credits behind the info button at every size,
+        // so the long line never covers a pin (VC51-02).
+        if (full < 1.5 && attribs[0] && !(Number(chrome.fieldCheck) > 0)) {
           attribs[0].classList.remove("maplibregl-compact", "maplibregl-compact-show");
           attribs[0].setAttribute("open", "");
         }

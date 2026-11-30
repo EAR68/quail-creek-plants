@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { FIELD_ATTRIBUTION_BAR } from "@/components/mapAttribution";
 import { fieldZoomBox } from "@/components/mapZoom";
+import { MIN_MAP_VIEW, PIN_RADIUS, clampMapPadding, fieldClampPadding } from "@/components/mapPageScript";
 import { mapChrome, mapPadding } from "@/components/safeInset";
 
 /**
@@ -24,7 +25,34 @@ describe("field check camera padding (VC47-05)", () => {
 
   it("centers Center on me and cluster taps between the button stack and the attribution bar", () => {
     const pad = mapPadding({ ...mapChrome(0), fieldCheck: 1, moveTop: 140, toolsTop: 260, fieldCover: 200, movePanel: 0, zoomTop: 140, zoomButton: 48 } as never);
-    expect(pad).toEqual({ top: 260, bottom: 200 + 8 + FIELD_ATTRIBUTION_BAR + 8, left: 0, right: 0 });
+    // VC51-02: the whole pin clears the stack, not just its center.
+    expect(pad).toEqual({ top: 260 + PIN_RADIUS + 8, bottom: 200 + 8 + FIELD_ATTRIBUTION_BAR + 8, left: 0, right: 0 });
+  });
+
+  it("VC51-02: at 2x on a short screen the re-centred spot stays below Filters (tight room is taken from the credit gap first)", () => {
+    // QA's 2x shape (ui05/ui11): stack bottom 327 (+8), card 355, map 731 tall.
+    const chrome = { ...mapChrome(0), fieldCheck: 1, moveTop: 100, toolsTop: 335, fieldCover: 355, movePanel: 0, zoomTop: 140, zoomButton: 48, fontScale: 2 };
+    const viewport = { width: 412, height: 731 };
+    const pad = fieldClampPadding(mapPadding(chrome as never), viewport, chrome);
+    const centerY = pad.top + (viewport.height - pad.top - pad.bottom) / 2;
+    expect(centerY - PIN_RADIUS).toBeGreaterThanOrEqual(335);
+    expect(centerY).toBeLessThanOrEqual(viewport.height - 355);
+    expect(pad.top + pad.bottom).toBeLessThanOrEqual(viewport.height - MIN_MAP_VIEW);
+    // The old proportional clamp put the pin under the stack.
+    const old = clampMapPadding({ top: 335, bottom: 389, left: 0, right: 0 }, viewport, MIN_MAP_VIEW);
+    expect(old.top + (viewport.height - old.top - old.bottom) / 2 - PIN_RADIUS).toBeLessThan(335);
+  });
+
+  it("VC51-02: with room to spare the field padding is left alone", () => {
+    const chrome = { ...mapChrome(0), fieldCheck: 1, moveTop: 100, toolsTop: 260, fieldCover: 200, movePanel: 0 };
+    const pad = mapPadding(chrome as never);
+    expect(fieldClampPadding(pad, { width: 412, height: 915 }, chrome)).toEqual(pad);
+  });
+
+  it("VC51-02: the page uses the field clamp in Field check and keeps the credits collapsed there at 1x", () => {
+    const page = readFileSync("src/components/mapHtml.ts", "utf8");
+    expect(page).toContain("fieldClampPadding(pad, viewport, chrome)");
+    expect(page).toContain("if (full < 1.5 && attribs[0] && !(Number(chrome.fieldCheck) > 0))");
   });
 
   it("still clears the field-check top bar when the stack is not measured yet", () => {

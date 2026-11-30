@@ -92,8 +92,10 @@ export const mapPaddingSource = `function mapPadding(chrome) {
     // visible map, below the button stack and above the credit bar.
     var fieldCover = Math.max(0, Math.round(Number(chrome.fieldCover) || 0));
     var stackBottom = Math.max(0, Math.round(Number(chrome.toolsTop) || 0));
+    // VC51-02: clear the whole pin below the stack (Center on me, Show list,
+    // Filters), not only its center.
     return {
-      top: Math.max(stackBottom, moveTop + gap),
+      top: Math.max(stackBottom > 0 ? stackBottom + pinRadius + gap : 0, moveTop + gap),
       left: 0,
       right: 0,
       bottom: fieldCover + 8 + ${FIELD_ATTRIBUTION_BAR} + gap
@@ -105,6 +107,31 @@ export const mapPaddingSource = `function mapPadding(chrome) {
     right: rightInset + zoomWidth + pinRadius + gap,
     bottom: movePanel > 0 ? movePanel : (focused ? Math.max(tabClearance, aboveCard) : tabClearance)
   };
+}`;
+
+/**
+ * Field check on a short screen (2x): the stack and the open card leave little
+ * map. A proportional clamp pushed the pin up under Filters (VC51-02). Take the
+ * room from below first: the credit gap, then half the pin behind the card's
+ * edge, then the pin's clearance under the stack, and only then shrink both.
+ * Needs clampMapPadding in scope.
+ */
+export const fieldClampPaddingSource = `function fieldClampPadding(pad, viewport, chrome) {
+  var height = Math.max(0, Math.round(Number(viewport && viewport.height) || 0));
+  var room = ${MIN_MAP_VIEW};
+  var pinRadius = ${PIN_RADIUS};
+  var stack = Math.max(0, Math.round(Number(chrome && chrome.toolsTop) || 0));
+  var cover = Math.max(0, Math.round(Number(chrome && chrome.fieldCover) || 0));
+  var top = Math.max(0, Number(pad && pad.top) || 0);
+  var bottom = Math.max(0, Number(pad && pad.bottom) || 0);
+  var left = Math.max(0, Number(pad && pad.left) || 0);
+  var right = Math.max(0, Number(pad && pad.right) || 0);
+  function over() { return top + bottom + room - height; }
+  if (over() > 0) bottom = Math.max(Math.min(bottom, cover), bottom - over());
+  if (over() > 0) bottom = Math.max(Math.min(bottom, Math.max(0, cover - pinRadius)), bottom - over());
+  if (over() > 0) top = Math.max(Math.min(top, stack), top - over());
+  if (over() > 0) return clampMapPadding({ top: top, left: left, right: right, bottom: bottom }, viewport, room);
+  return { top: top, left: left, right: right, bottom: bottom };
 }`;
 
 /**
@@ -246,6 +273,14 @@ export const clampMapPadding = compilePageFunction<
     minRoom: number,
   ) => { top: number; left: number; right: number; bottom: number }
 >(clampMapPaddingSource, "clampMapPadding");
+
+export const fieldClampPadding = compilePageFunction<
+  (
+    pad: { top: number; left: number; right: number; bottom: number },
+    viewport: { width: number; height: number },
+    chrome: { toolsTop?: number; fieldCover?: number },
+  ) => { top: number; left: number; right: number; bottom: number }
+>(`${clampMapPaddingSource}\n${fieldClampPaddingSource}`, "fieldClampPadding");
 /** A cluster that would show on screen has to sit fully inside the padded map. */
 export const clusterInViewSource = `function clusterFullyInView(x, y, radius, size, pad) {
   var r = Math.max(0, Number(radius) || 0);
