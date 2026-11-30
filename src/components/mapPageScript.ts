@@ -92,6 +92,18 @@ export const mapPaddingSource = `function mapPadding(chrome) {
     // visible map, below the button stack and above the credit bar.
     var fieldCover = Math.max(0, Math.round(Number(chrome.fieldCover) || 0));
     var stackBottom = Math.max(0, Math.round(Number(chrome.toolsTop) || 0));
+    if (Number(chrome.fieldCard) > 0) {
+      // VC53 item 1: a spot card is open. The spot centers between the stack
+      // (toolsTop is its bottom + 8) and the card's top - 8, so the whole pin
+      // shows with at least 8dp clear on every side. With the buttons hidden
+      // (toolsTop 0) the bar's bottom + 8 is the top.
+      return {
+        top: Math.max(stackBottom, moveTop + gap),
+        left: 0,
+        right: 0,
+        bottom: fieldCover + gap
+      };
+    }
     // VC51-02: clear the whole pin below the stack (Center on me, Show list,
     // Filters), not only its center.
     return {

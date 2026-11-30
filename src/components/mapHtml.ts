@@ -141,12 +141,29 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
     ${tileErrorTestSource}
     let tilesBroken = false;
     let tileErrors = 0;
+    let tileGapReason = "";
     function noteTileGap(text) {
       if (!window.__mapLoadedPosted || !isTileOrGlyphError(text)) return;
+      // Say what failed: a glyph or sprite fetch is not a missing map tile (VC52-03).
+      const reason = /glyph|sprite|[/]fonts?[/]/i.test(String(text || "")) ? "glyph" : text === "offline" ? "offline" : "tiles";
+      if (reason === "glyph") {
+        // A font range failing (say, offline) on a fully drawn map is not
+        // "Part of the map didn't load" (VC52-03).
+        const drawn = window.__qcMap;
+        if (drawn && drawn.areTilesLoaded && drawn.areTilesLoaded() && erroredTileCount() === 0) return;
+      }
       tileErrors += 1;
-      if (tilesBroken) return;
+      if (tilesBroken) {
+        // A real tile failure after a glyph one: say so.
+        if (tileGapReason === "glyph" && reason !== "glyph") {
+          tileGapReason = reason;
+          post({ type: "tiles-incomplete", reason: reason });
+        }
+        return;
+      }
       tilesBroken = true;
-      post({ type: "tiles-incomplete" });
+      tileGapReason = reason;
+      post({ type: "tiles-incomplete", reason: reason });
       if (tileErrors <= 2 && window.retryTiles) window.retryTiles();
     }
     /** Tiles MapLibre gave up on. It never asks for them again by itself (VC51-04). */
@@ -294,16 +311,19 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
       map.on("webglcontextlost", function () {
         post({ type: "webgl-lost" });
       });
-      function retryTiles() {
+      function retryTiles(stuck) {
         // reload() skips errored tiles, so drop those first; the next update
-        // asks for them again (VC51-04).
+        // asks for them again (VC51-04). On reconnect (stuck) also drop tiles
+        // whose requests hung, so they are asked for now, not when the held
+        // request finally fails about 50 s later (VC52-02).
         const caches = map.style && map.style.sourceCaches ? map.style.sourceCaches : {};
         let dropped = 0;
         Object.keys(caches).forEach(function (id) {
           const cache = caches[id];
           if (!cache || !cache._tiles || !cache._removeTile) return;
           Object.keys(cache._tiles).forEach(function (key) {
-            if (cache._tiles[key] && cache._tiles[key].state === "errored") {
+            const state = cache._tiles[key] && cache._tiles[key].state;
+            if (state === "errored" || (stuck === true && state === "loading")) {
               try { cache._removeTile(key); dropped += 1; } catch (err) { report(err && err.message ? err.message : err); }
             }
           });
@@ -1029,7 +1049,12 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
           var nextTop = Number(chrome.moveTop) || 0;
           var previousCover = previousChrome && previousChrome.fieldCover ? Number(previousChrome.fieldCover) : 0;
           var nextCover = Number(chrome.fieldCover) || 0;
-          if (previousPanel !== nextPanel || previousTop !== nextTop || previousCover !== nextCover) cameraPadding();
+          var previousStack = previousChrome && previousChrome.toolsTop ? Number(previousChrome.toolsTop) : 0;
+          var nextStack = Number(chrome.toolsTop) || 0;
+          var previousCard = previousChrome && previousChrome.fieldCard ? Number(previousChrome.fieldCard) : 0;
+          var nextCard = Number(chrome.fieldCard) || 0;
+          var fieldStackMoved = Number(chrome.fieldCheck) > 0 && (previousStack !== nextStack || previousCard !== nextCard);
+          if (previousPanel !== nextPanel || previousTop !== nextTop || previousCover !== nextCover || fieldStackMoved) cameraPadding();
           if (!selectedId && map.getSource && map.getSource("plants")) {
             cullReject = {};
             cullMiss = {};
@@ -2579,7 +2604,11 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         }
         noteTileGap(text);
       });
-      window.addEventListener("offline", function () { noteTileGap("offline"); });
+      window.addEventListener("offline", function () {
+        // A fully loaded map is not missing anything just because the phone went offline (VC52-03).
+        if (map.areTilesLoaded && map.areTilesLoaded() && erroredTileCount() === 0) return;
+        noteTileGap("offline");
+      });
       window.addEventListener("online", function () {
         if (map && map.triggerRepaint) map.triggerRepaint();
         noteTileGapReady();
@@ -2772,6 +2801,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         tileStallSince = 0;
         tileErrors += 1;
         tilesBroken = true;
+        tileGapReason = "stalled";
         post({ type: "log", level: "warn", message: "tiles stalled" });
         post({ type: "tiles-incomplete", reason: "stalled" });
         retryTiles();
@@ -2784,7 +2814,7 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         if (erroredTileCount() > 0) retryTiles();
       }, ${TILE_ERROR_RETRY_MS});
       window.addEventListener("online", function () {
-        if (tilesBroken || erroredTileCount() > 0) retryTiles();
+        if (tilesBroken || erroredTileCount() > 0) retryTiles(tilesBroken);
       });
       setTimeout(function () {
         if (!map.loaded()) return;

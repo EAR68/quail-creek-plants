@@ -17,6 +17,7 @@ const env = vi.hoisted(() => {
     netListeners: [] as ((state: { isConnected: boolean; isInternetReachable: boolean }) => void)[],
     appListeners: [] as ((state: string) => void)[],
     rpc: vi.fn(async (_input: { name: string; body: Record<string, unknown> }) => ({ ok: true as const, data: null as unknown })),
+    scrolls: [] as unknown[],
   };
 });
 
@@ -45,7 +46,7 @@ vi.mock("react-native", () => ({
   },
   Pressable: host("Pressable"),
   ScrollView: forwardRef(function ScrollView(props: { children?: ReactNode }, ref: Ref<{ scrollTo: () => void }>) {
-    useImperativeHandle(ref, () => ({ scrollTo() {} }));
+    useImperativeHandle(ref, () => ({ scrollTo: (to: unknown) => env.scrolls.push(to) }) as never);
     return createElement("ScrollView", props, props.children);
   }),
   StatusBar: host("StatusBar"),
@@ -462,7 +463,7 @@ describe("FieldCheckMode", () => {
     expect(texts(tree)).toContain("You're offline. Part of the map didn't load. Changes will save when you're back online.");
     const { readFileSync } = await import("node:fs");
     const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
-    expect(screen).toContain("tilesMissing={mapAvailable && tilesIncomplete}");
+    expect(screen).toContain("tilesMissing={mapAvailable && tilesIncomplete && tilesFailed}");
   });
 
   it("VC51-04: offline with the map loaded keeps the plain offline banner", async () => {
@@ -724,5 +725,109 @@ describe("FieldCheckMode", () => {
     });
     expect(texts(tree)).toContain("Last checked Nov 12 by Dana");
     expect(texts(tree)).not.toContain("Not checked yet");
+  });
+});
+
+describe("VC53: UI Designer's review of vc52", () => {
+  const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const isView = (node: ReactTestInstance, id: string) => String(node.type) === "View" && node.props.testID === id;
+
+  beforeEach(() => {
+    env.store.clear();
+    env.online = true;
+    env.netListeners = [];
+    env.scrolls = [];
+    env.rpc.mockReset();
+    env.rpc.mockImplementation(async () => ({ ok: true as const, data: null }));
+  });
+
+  async function startMove(extra: Partial<Props> = {}) {
+    const rendered = await render(extra);
+    await act(async () => {
+      rendered.ref.current?.startMove("ocotillo", 1);
+    });
+    return rendered;
+  }
+
+  it("item 1: the spot card is capped at half the screen, scrolls inside, keeps Close pinned and clears the gesture bar", async () => {
+    const onCardOpen = vi.fn();
+    const { tree, ref } = await render({ safeBottom: 20, onCardOpen } as Partial<Props>);
+    await openSheet(tree, ref);
+    const card = tree.root.find((node) => isView(node, "spot-card"));
+    expect(flat(card.props.style).maxHeight).toBe(400);
+    expect(Number(flat(card.props.style).paddingBottom)).toBeGreaterThanOrEqual(20);
+    expect(card.findAll((node) => String(node.type) === "ScrollView")).toHaveLength(1);
+    const scroll = card.find((node) => String(node.type) === "ScrollView");
+    // Close stays outside the scrolling part, so it is always there.
+    expect(scroll.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Close")).toHaveLength(0);
+    expect(card.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Close")).toHaveLength(1);
+    expect(onCardOpen).toHaveBeenLastCalledWith(true);
+    await press(byLabel(tree, "Close")[0]);
+    expect(onCardOpen).toHaveBeenLastCalledWith(false);
+  });
+
+  it("item 2: in the move panel only Cancel and Save are pinned; the title and helper scroll", async () => {
+    const { tree } = await startMove();
+    const scroll = tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "move-scroll");
+    const inScroll = scroll.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join("")).join("\n");
+    expect(inScroll).toContain("Moving: Ocotillo · Spot 1");
+    expect(inScroll).toContain("Drag the map or use the arrows.");
+    expect(scroll.findAll((node) => String(node.type) === "Pressable" && node.props.accessibilityLabel === "Cancel move")).toHaveLength(0);
+    expect(byLabel(tree, "Cancel move")).toHaveLength(1);
+  });
+
+  it("item 4: 'More controls below' is a 48dp button that scrolls to the step sizes, with a 16dp fade, and hides once they show", async () => {
+    const { tree } = await startMove();
+    const scroll = () => tree.root.find((node) => String(node.type) === "ScrollView" && node.props.testID === "move-scroll");
+    const stepRow = tree.root.find((node) => isView(node, "step-row"));
+    await act(async () => {
+      scroll().props.onLayout({ nativeEvent: { layout: { height: 200, width: 400, x: 0, y: 0 } } });
+      scroll().props.onContentSizeChange(400, 520);
+      stepRow.props.onLayout({ nativeEvent: { layout: { height: 100, width: 400, x: 0, y: 400 } } });
+    });
+    const cue = tree.root.find((node) => String(node.type) === "Pressable" && node.props.testID === "more-cue");
+    expect(cue.props.accessibilityRole).toBe("button");
+    expect(Number(flat(cue.props.style).minHeight)).toBeGreaterThanOrEqual(48);
+    const fade = tree.root.find((node) => isView(node, "move-fade"));
+    expect(flat(fade.props.style).height).toBe(16);
+    await press(cue);
+    expect(env.scrolls.at(-1)).toMatchObject({ y: expect.any(Number) });
+    const y = (env.scrolls.at(-1) as { y: number }).y;
+    expect(y + 200).toBeGreaterThanOrEqual(500);
+    // The step sizes are in view: the cue goes, even before the very end.
+    await act(async () => {
+      scroll().props.onScroll({ nativeEvent: { contentOffset: { y: 300, x: 0 }, layoutMeasurement: { height: 200, width: 400 }, contentSize: { height: 560, width: 400 } } });
+    });
+    expect(tree.root.findAll((node) => node.props.testID === "more-cue")).toHaveLength(0);
+  });
+
+  it("item 5 / VC52-01: Android's 1.2999999523 gets the 2x2 arrows and the two-line step row", async () => {
+    const { tree } = await startMove({ fontScale: 1.2999999523 });
+    const row = tree.root.find((node) => isView(node, "arrow-row"));
+    // Two rows of two.
+    expect(row.findAll((node) => String(node.type) === "View" && node !== row && node.findAll((child) => String(child.type) === "Pressable" && /^Move pin /.test(String(child.props.accessibilityLabel))).length === 2)).toHaveLength(2);
+  });
+
+  it("item 6: the selected step chip reads '✓ 5 m' at 2x, with no underline-only state", async () => {
+    const { tree } = await startMove({ fontScale: 2 });
+    const steps = tree.root.find((node) => isView(node, "step-row"));
+    const labels = steps.findAll((node) => String(node.type) === "AppText").map((node) => [node.props.children].flat().join(""));
+    expect(labels).toContain("✓ 5 m");
+    expect(steps.findAll((node) => isView(node, "step-underline"))).toHaveLength(0);
+  });
+
+  it("item 7: 'Was here' is a small hollow ring at the old spot with a bordered label beside it", async () => {
+    const { tree } = await startMove();
+    const up = tree.root.findAll((node) => String(node.type) === "Pressable" && /^Move pin /.test(String(node.props.accessibilityLabel)) && /north|up/i.test(String(node.props.accessibilityLabel)))[0];
+    await press(up);
+    const ring = tree.root.find((node) => isView(node, "was-here-ring"));
+    const ringStyle = flat(ring.props.style);
+    expect(ringStyle.borderWidth).toBe(2);
+    expect(ringStyle.borderColor).toBe("rgba(74, 64, 56, 0.6)");
+    expect(ringStyle.backgroundColor ?? "transparent").toBe("transparent");
+    const label = flat(tree.root.find((node) => isView(node, "was-here")).props.style);
+    expect(label.borderWidth).toBe(1);
+    expect(label.borderRadius).toBe(8);
+    expect(["#FFFFFF", "#F7EFE2"]).toContain(label.backgroundColor);
   });
 });

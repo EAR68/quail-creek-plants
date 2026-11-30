@@ -60,6 +60,30 @@ describe("field check camera padding (VC47-05)", () => {
     expect(pad.top).toBeGreaterThanOrEqual(188);
   });
 
+  it("VC53 item 1: with a spot card open the padding is the stack + 8 on top and the card + 8 below, so the spot shows whole with 8dp clear (u01)", () => {
+    // 2x: stack bottom 222 (toolsTop = 230), card capped at 365 on a 731 screen.
+    const chrome = { ...mapChrome(0), fieldCheck: 1, fieldCard: 1, moveTop: 100, toolsTop: 230, fieldCover: 365, movePanel: 0, zoomTop: 100, zoomButton: 48, fontScale: 2 };
+    const viewport = { width: 411, height: 731 };
+    const pad = fieldClampPadding(mapPadding(chrome as never), viewport, chrome);
+    expect(pad).toEqual({ top: 230, bottom: 373, left: 0, right: 0 });
+    const centerY = pad.top + (viewport.height - pad.top - pad.bottom) / 2;
+    expect(centerY - PIN_RADIUS).toBeGreaterThanOrEqual(222 + 8);
+    expect(centerY + PIN_RADIUS).toBeLessThanOrEqual(viewport.height - 365 - 8);
+  });
+
+  it("VC53 item 1: with the map buttons hidden the top padding is the bar + 8", () => {
+    const pad = mapPadding({ ...mapChrome(0), fieldCheck: 1, fieldCard: 1, moveTop: 100, toolsTop: 0, fieldCover: 365, movePanel: 0 } as never);
+    expect(pad.top).toBe(108);
+    expect(pad.bottom).toBe(373);
+  });
+
+  it("VC53 item 1: the page re-pads when the card opens or the stack changes", () => {
+    const page = readFileSync("src/components/mapHtml.ts", "utf8");
+    expect(page).toContain("(previousStack !== nextStack || previousCard !== nextCard)");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen).toContain("fieldCard: fieldCardOpen ? 1 : 0");
+  });
+
   it("leaves the resident map padding as it was", () => {
     const pad = mapPadding(mapChrome(0));
     expect(pad.right).toBeGreaterThan(0);

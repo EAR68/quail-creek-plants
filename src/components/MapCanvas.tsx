@@ -15,7 +15,8 @@ export type MapCanvasHandle = {
   clearSpotZoom: () => void;
   restoreView: (longitude: number, latitude: number, zoom: number) => void;
   centerSpot: (longitude: number, latitude: number, reduceMotion: boolean) => void;
-  retryTiles: () => void;
+  /** stuck: also drop tiles whose requests hang, so they are asked for again now (VC52-02). */
+  retryTiles: (stuck?: boolean) => void;
   ping: () => void;
   reload: () => void;
   setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
@@ -79,8 +80,8 @@ export const MapCanvas = forwardRef<
         `window.centerSpot && window.centerSpot(${Number(longitude)}, ${Number(latitude)}, ${reduceMotion ? "true" : "false"}); true;`,
       );
     },
-    retryTiles() {
-      webRef.current?.injectJavaScript("window.retryTiles && window.retryTiles(); true;");
+    retryTiles(stuck?: boolean) {
+      webRef.current?.injectJavaScript(`window.retryTiles && window.retryTiles(${stuck ? "true" : "false"}); true;`);
     },
     ping() {
       webRef.current?.injectJavaScript("window.mapHeartbeat && window.mapHeartbeat(); true;");

@@ -77,6 +77,21 @@ export function toolRowLayout(fontScale: number, viewportWidth = 390, zoomWidth 
   };
 }
 
+/**
+ * While a Field check spot card is open, Show list and Filters share one row
+ * under Center on me (VC53 item 1a). At large text their labels are capped at
+ * the biggest scale (1.3x at most) that still fits side by side.
+ */
+export function fieldCardToolRow(fontScale: number, viewportWidth = 390, zoomWidth = 48) {
+  const full = Math.max(1, Number(fontScale) || 1);
+  const tries = [Math.min(full, 1.3), 1.2, 1.1, 1].filter((scale) => scale <= Math.min(full, 1.3));
+  for (const scale of tries) {
+    const layout = toolRowLayout(scale, viewportWidth, zoomWidth);
+    if (!layout.stacked) return { ...layout, centerWidth: toolRowLayout(full, viewportWidth, zoomWidth).centerWidth, labelScale: scale };
+  }
+  return { ...toolRowLayout(full, viewportWidth, zoomWidth), labelScale: full };
+}
+
 /** Right edge of the control column at normal text, in screen pixels. */
 export const NORMAL_CONTROLS_RIGHT = COLUMN_LEFT + toolRowLayout(1, 390).panelWidth;
 

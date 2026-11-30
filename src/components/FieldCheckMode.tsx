@@ -35,6 +35,9 @@ import {
   stepAccessibilityLabel,
   moveArrowLayout,
   moveStripMinHeight,
+  fieldCardMaxHeight,
+  scaleAtLeast,
+  stepChipLabel,
   undoToastVisible,
   wasHereLabelBox,
   wasHereOffset,
@@ -72,6 +75,9 @@ type Step = 1 | 5 | 20;
 
 let rememberedStep: Step = 5;
 
+/** Diameter of the 'Was here' ring (VC53 item 7). */
+const WAS_HERE_RING = 20;
+
 /** How long a save waits for a fresh token before using the current one. */
 const REFRESH_WAIT_MS = 5_000;
 
@@ -93,6 +99,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   onMoveChange?: (moving: boolean) => void;
   onPanelHeight?: (height: number) => void;
   onCoverHeight?: (height: number) => void;
+  /** A spot card is open (VC53 item 1): the map lays its buttons out for it. */
+  onCardOpen?: (open: boolean) => void;
+  /** Bottom safe-area inset: the gesture bar sits over the card's bottom (VC53 item 1). */
+  safeBottom?: number;
   onTopHeight?: (height: number) => void;
   onCheckedToday?: (locationIds: readonly string[]) => void;
   onQueued?: (items: readonly { spotId: string; latitude: number; longitude: number }[]) => void;
@@ -128,9 +138,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const basesLoaded = useRef(false);
   const screen = useWindowDimensions();
   const [topChrome, setTopChrome] = useState(0);
-  const [panelFit, setPanelFit] = useState({ view: 0, content: 0, atEnd: false });
-  /** The move-mode map strip: 40% of the screen when the controls still fit, never under 30% (VC50-07). */
-  const moveStripMin = moveStripMinHeight({ screenHeight: screen.height, topChrome, fontScale: props.fontScale });
+  const [panelFit, setPanelFit] = useState({ view: 0, content: 0, atEnd: false, y: 0 });
+  /** Where the step sizes sit in the move panel's scroll content (VC53 item 4). */
+  const [stepBox, setStepBox] = useState({ y: 0, height: 0 });
+  const moveScrollRef = useRef<ScrollView>(null);
+  const safeBottom = Math.max(0, Math.round(props.safeBottom ?? 0));
+  /** The move-mode map strip: 40% of the screen when the controls still fit, never under 30%; 35% with the bar at 1.5x up (VC50-07, VC53 item 3). */
+  const moveStripMin = moveStripMinHeight({ screenHeight: screen.height, topChrome, fontScale: props.fontScale, safeBottom });
   const [checks, setChecks] = useState<Record<string, { at: string; by: string }>>({});
   const [checksTick, setChecksTick] = useState(0);
   const [gpsLine, setGpsLine] = useState<string | null>(null);
@@ -345,6 +359,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   useEffect(() => {
     if (!moving && !selected) latest.current.onPanelHeight?.(0);
   }, [moving, selected]);
+  const cardOpen = Boolean(selected) && !moving && group.length <= 1;
+  useEffect(() => {
+    latest.current.onCardOpen?.(cardOpen);
+  }, [cardOpen]);
+  useEffect(() => () => latest.current.onCardOpen?.(false), []);
   const moved = origin && draft ? wholeMeters(movedMeters(origin, draft)) : 0;
   const mapZoom = props.mapZoom ?? MOVE_ZOOM;
   const bar = scaleBar(draft?.latitude ?? 0, mapZoom);
@@ -360,6 +379,12 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         fontScale: props.fontScale,
       })
     : { left: 0, top: 0, width: 0, height: 0, text: "Was here" };
+  /** The old position, from the strip's center (VC53 item 7). */
+  const wasHereRing = origin && draft ? wasHereOffset(origin, draft, mapZoom) : { x: 0, y: 0 };
+  const moreBelow = panelFit.content > panelFit.view + 8 && panelFit.view > 0 && !panelFit.atEnd;
+  // The cue goes once the step sizes are in view (VC53 item 4).
+  const stepsInView = stepBox.height > 0 && stepBox.y + stepBox.height <= panelFit.y + panelFit.view + 1;
+  const showMoreCue = moreBelow && !stepsInView;
   const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
 
   function chooseStep(next: Step) {
@@ -728,9 +753,16 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             <View style={styles.movePinDot} />
           </View>
           {showWasHereMarker(movedMeters(origin, draft)) ? (
-            <View testID="was-here" style={[styles.wasHere, { width: wasHereLabel.width, transform: [{ translateX: wasHereLabel.left }, { translateY: wasHereLabel.top }] }]}>
-              <AppText numberOfLines={1}>{wasHereLabel.text}</AppText>
-            </View>
+            <>
+              <View
+                testID="was-here-ring"
+                pointerEvents="none"
+                style={[styles.wasHereRing, { transform: [{ translateX: wasHereRing.x }, { translateY: wasHereRing.y }] }]}
+              />
+              <View testID="was-here" style={[styles.wasHere, { width: wasHereLabel.width, transform: [{ translateX: wasHereLabel.left }, { translateY: wasHereLabel.top }] }]}>
+                <AppText numberOfLines={1}>{wasHereLabel.text}</AppText>
+              </View>
+            </>
           ) : null}
           <View style={styles.scaleRow}>
             <View testID="scale-bar" style={[styles.scaleBar, { width: bar.width }]} />
@@ -754,10 +786,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             if (movedMeters(origin, draft) < 1) props.onCenter(origin.latitude, origin.longitude);
           }}
         >
-        <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
-        {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
-        {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
+        <View style={styles.panelScroll}>
         <ScrollView
+          ref={moveScrollRef}
           testID="move-scroll"
           style={styles.panelScroll}
           contentContainerStyle={styles.panel}
@@ -772,9 +803,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           onScroll={(event) => {
             const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
             const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 8;
-            setPanelFit((fit) => (fit.atEnd === atEnd ? fit : { ...fit, atEnd }));
+            const y = Math.round(contentOffset.y);
+            setPanelFit((fit) => (fit.atEnd === atEnd && fit.y === y ? fit : { ...fit, atEnd, y }));
           }}
         >
+          {/* Only Cancel and Save are pinned; the title and helper scroll (VC53 item 2). */}
+          <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5}>{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
+          {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
+          {gpsWeak ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>GPS is weak here. Check the pin before saving.</AppText> : null}
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
           {moveArrowLayout(props.fontScale) === "row" ? (
             <View testID="arrow-row" style={styles.crossRow}>
@@ -795,9 +831,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               </View>
             </View>
           )}
-          <View testID="step-row" style={props.fontScale >= 1.3 ? styles.cross : styles.stepLine}>
+          <View
+            testID="step-row"
+            style={scaleAtLeast(props.fontScale, 1.3) ? styles.cross : styles.stepLine}
+            onLayout={(event) => {
+              const { y, height } = event.nativeEvent.layout;
+              const next = { y: Math.round(y), height: Math.round(height) };
+              setStepBox((box) => (box.y === next.y && box.height === next.height ? box : next));
+            }}
+          >
           <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={styles.moved}>{`Moved ${moved} m`}</AppText>
-          <View style={[styles.steps, props.fontScale >= 1.3 ? null : styles.stepsFill]}>
+          <View style={[styles.steps, scaleAtLeast(props.fontScale, 1.3) ? null : styles.stepsFill]}>
             {([1, 5, 20] as const).map((size) => (
               <Pressable
                 key={size}
@@ -810,19 +854,33 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               >
                 <View style={styles.stepLabel}>
                   <AppText kind="button" maxFontSizeMultiplier={1.5} color={phase === "saving" ? "#544A42" : step === size ? theme.colors.onColor : theme.colors.ink}>
-                    {props.fontScale < 1.5 && step === size ? `✓ ${size} m` : `${size} m`}
+                    {stepChipLabel(size, step)}
                   </AppText>
-                  {props.fontScale >= 1.5 && step === size && phase !== "saving" ? <View style={styles.stepUnderline} /> : null}
                 </View>
               </Pressable>
             ))}
           </View>
           </View>
         </ScrollView>
-          {panelFit.content > panelFit.view + 8 && panelFit.view > 0 && !panelFit.atEnd ? (
-            <View testID="more-cue" pointerEvents="none" style={styles.moreCue}>
-              <AppText maxFontSizeMultiplier={1.5} style={styles.moreCueText}>More controls below ▾</AppText>
+          {moreBelow ? (
+            <View testID="move-fade" pointerEvents="none" style={styles.fade}>
+              <View style={[styles.fadeBand, { opacity: 0.15 }]} />
+              <View style={[styles.fadeBand, { opacity: 0.35 }]} />
+              <View style={[styles.fadeBand, { opacity: 0.6 }]} />
+              <View style={[styles.fadeBand, { opacity: 0.85 }]} />
             </View>
+          ) : null}
+        </View>
+          {showMoreCue ? (
+            <Pressable
+              testID="more-cue"
+              accessibilityRole="button"
+              accessibilityLabel="More controls below. Scrolls to the step sizes."
+              onPress={() => moveScrollRef.current?.scrollTo({ y: Math.max(0, stepBox.y + stepBox.height - panelFit.view + 8), animated: true })}
+              style={styles.moreCue}
+            >
+              <AppText maxFontSizeMultiplier={1.5} style={styles.moreCueText}>More controls below ▾</AppText>
+            </Pressable>
           ) : null}
           {phase === "error" ? (
             <View accessibilityRole="alert" style={styles.error}>
@@ -830,7 +888,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               <AppText style={styles.errorText}>{error}</AppText>
             </View>
           ) : null}
-          <View style={styles.actions}>
+          <View style={[styles.actions, { paddingBottom: 16 + safeBottom }]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} accessibilityState={{ disabled: phase === "saving" }} onPress={cancelMove} style={[styles.cancel, phase === "saving" && styles.controlOff]}>
               <AppText kind="button" color={phase === "saving" ? "#544A42" : theme.colors.ink}>Cancel</AppText>
             </Pressable>
@@ -883,7 +941,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         </View>
       ) : selected ? (
         <View
-          style={styles.sheetWrap}
+          testID="spot-card"
+          style={[styles.sheetWrap, { maxHeight: fieldCardMaxHeight(screen.height), paddingBottom: 8 + safeBottom }]}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height <= 0) return;
@@ -892,7 +951,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             props.onCenter(selected.latitude, selected.longitude);
           }}
         >
-          <ScrollView contentContainerStyle={styles.sheet}>
+          <ScrollView style={styles.panelScroll} contentContainerStyle={styles.sheet}>
             <AppText kind="title3">{`${selected.name} · Spot ${selected.number}`}</AppText>
             <AppText>{lastCheckedLine(checks[selected.locationId]?.at ?? null, checks[selected.locationId]?.by ?? null)}</AppText>
             {spotWaitingToSave(mine, selected.locationId) ? (
@@ -927,10 +986,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 <AppText kind="button">{undoBusy ? "Undoing…" : "Undo last move"}</AppText>
               </Pressable>
             ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setSelected(null); props.onPanelHeight?.(0); }} style={[styles.sheetButton, styles.sheetClose]}>
-              <AppText kind="button">Close</AppText>
-            </Pressable>
           </ScrollView>
+          {/* Close stays put below the scrolling part (VC53 item 1). */}
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setSelected(null); props.onPanelHeight?.(0); }} style={[styles.sheetButton, styles.sheetClose, styles.sheetPinned]}>
+            <AppText kind="button">Close</AppText>
+          </Pressable>
         </View>
       ) : (
         <ScrollView
@@ -1268,11 +1328,14 @@ const styles = StyleSheet.create({
   arrowFill: { flex: 1, minWidth: 56, minHeight: 56, paddingHorizontal: theme.space.xs },
   stepLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   stepsFill: { flex: 1 },
-  moreCue: { alignItems: "center", paddingVertical: 4, borderTopWidth: 1, borderColor: "#C9B89C", backgroundColor: theme.colors.sand },
+  moreCue: { minHeight: 48, alignItems: "center", justifyContent: "center", paddingVertical: 4, borderTopWidth: 1, borderColor: "#C9B89C", backgroundColor: theme.colors.sand },
+  fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 16 },
+  fadeBand: { flex: 1, backgroundColor: theme.colors.sand },
   moreCueText: { fontWeight: "700", color: theme.colors.ink },
   hud: { flex: 1, alignItems: "center", justifyContent: "center" },
   hudSheet: { minHeight: 180 },
-  sheetWrap: { flexShrink: 1, maxHeight: "70%", backgroundColor: theme.colors.sand, paddingHorizontal: 4 },
+  sheetWrap: { flexShrink: 1, backgroundColor: theme.colors.sand, paddingHorizontal: 4 },
+  sheetPinned: { marginTop: theme.space.sm },
   sheetButton: {
     minHeight: 60,
     borderRadius: theme.radius.md,
@@ -1302,9 +1365,26 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: "50%",
     left: "50%",
-    backgroundColor: theme.colors.sand,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 8,
     paddingHorizontal: 6,
     paddingVertical: 2,
+  },
+  /** A small hollow ring at the old position: 2dp, Sonoran dark brown at 60% (VC53 item 7). */
+  wasHereRing: {
+    position: "absolute",
+    top: "50%",
+    left: "50%",
+    width: WAS_HERE_RING,
+    height: WAS_HERE_RING,
+    marginLeft: -WAS_HERE_RING / 2,
+    marginTop: -WAS_HERE_RING / 2,
+    borderRadius: WAS_HERE_RING / 2,
+    borderWidth: 2,
+    borderColor: "rgba(74, 64, 56, 0.6)",
+    backgroundColor: "transparent",
   },
   scaleRow: { position: "absolute", left: theme.space.md, top: theme.space.sm, flexDirection: "row", alignItems: "center", gap: theme.space.sm },
   scaleBar: { height: 4, backgroundColor: theme.colors.ink },
@@ -1332,10 +1412,9 @@ const styles = StyleSheet.create({
   stepEqual: { flex: 1 },
   stepOn: { backgroundColor: theme.colors.ink },
   stepLabel: { alignItems: "center" },
-  stepUnderline: { height: 3, alignSelf: "stretch", backgroundColor: "#FFFFFF", marginTop: 2 },
   controlOff: { backgroundColor: "#EADBC2" },
   spinner: { width: 24, height: 24, borderRadius: 12, borderWidth: 3, borderColor: "#CDBFA8", borderTopColor: "#544A42" },
-  movingTitle: { fontSize: 18, fontWeight: "700", color: theme.colors.ink, paddingHorizontal: theme.space.md, paddingTop: theme.space.md },
+  movingTitle: { fontSize: 18, fontWeight: "700", color: theme.colors.ink },
   actions: {
     flexDirection: "row",
     gap: theme.space.sm,
@@ -1408,7 +1487,7 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
   },
-  gpsLine: { paddingHorizontal: theme.space.md, color: theme.colors.ink },
+  gpsLine: { color: theme.colors.ink },
   modal: { flex: 1, backgroundColor: "rgba(31,26,23,0.45)", justifyContent: "center", padding: theme.space.lg },
   dialog: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.lg, padding: theme.space.lg, gap: theme.space.md },
   srOnly: { position: "absolute", width: 1, height: 1, overflow: "hidden" },

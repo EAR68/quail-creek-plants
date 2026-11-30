@@ -204,4 +204,50 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
       await page.close();
     }
   }, 120000);
+
+  it("VC52-02: on reconnect retryTiles(true) asks again for tiles still hung, so the banner can clear at once", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await openPage();
+    try {
+      let hang = true;
+      const asked: string[] = [];
+      const hungUrls: string[] = [];
+      await page.route(/\.pbf(\?|$)/, (route) => {
+        asked.push(route.request().url());
+        if (!hang) return route.continue();
+        // Held for good, the way a dropped connection holds them for ~50 s.
+        hungUrls.push(route.request().url());
+        return undefined;
+      });
+      await page.evaluate(() => (window as unknown as Win & { __qcMap: { jumpTo: (c: unknown) => void } }).__qcMap.jumpTo({ center: [-111.30, 32.30], zoom: 14.4 }));
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-incomplete"), undefined, { timeout: TILE_STALL_MS + 8000 });
+      hang = false;
+      await page.evaluate(() => { (window as unknown as Win).__posts = []; });
+      const before = asked.length;
+      // What the app does when the connection comes back.
+      await page.evaluate(() => (window as unknown as { retryTiles: (stuck?: boolean) => void }).retryTiles(true));
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 12000 });
+      const again = asked.slice(before);
+      expect(hungUrls.some((url) => again.includes(url))).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 120000);
+
+  it("VC52-03: going offline on a fully loaded map says nothing about missing tiles", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await openPage();
+    try {
+      await page.evaluate(() => { (window as unknown as Win).__posts = []; });
+      await page.context().setOffline(true);
+      await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+      await page.waitForTimeout(3000);
+      const posts = await page.evaluate(() => (window as unknown as Win).__posts.filter((entry) => entry.type === "tiles-incomplete"));
+      const logs = await page.evaluate(() => (window as unknown as Win).__posts.filter((entry) => entry.type === "log"));
+      expect(posts, JSON.stringify(logs).slice(0, 1500)).toEqual([]);
+    } finally {
+      await page.context().setOffline(false);
+      await page.close();
+    }
+  }, 60000);
 });

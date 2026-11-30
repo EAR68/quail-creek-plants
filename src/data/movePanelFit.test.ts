@@ -24,7 +24,8 @@ describe("VC50-07: the move panel shows every control", () => {
     const room = QA.screenHeight - QA.topChrome - strip;
     // Either it fits, or the component shows the cue (see FieldCheckMode.test.tsx VC50-07).
     expect(typeof (movePanelHeight(2) <= room)).toBe("boolean");
-    expect(strip).toBeGreaterThanOrEqual(Math.ceil(QA.screenHeight * 0.3));
+    // VC53 item 3: at 1.5x and up the bar and strip together keep 35% of the screen.
+    expect(QA.topChrome + strip).toBeGreaterThanOrEqual(Math.ceil(QA.screenHeight * 0.35));
   });
 
   it("a tile banner takes room from the map strip first, not from the controls", () => {

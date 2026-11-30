@@ -17,7 +17,7 @@ type Frame = {
     focusOneSpot?: (longitude: number, latitude: number, reduceMotion: boolean) => void;
     clearSpotZoom?: () => void;
     restoreView?: (longitude: number, latitude: number, zoom: number) => void;
-    retryTiles?: () => void;
+    retryTiles?: (stuck?: boolean) => void;
     mapHeartbeat?: () => void;
     setFieldCheck?: (on: boolean, reduceMotion?: boolean) => void;
     setFieldMarks?: (marks: { id: string; number: number; checked?: boolean; waiting?: boolean }[]) => void;
@@ -33,7 +33,8 @@ export type MapCanvasHandle = {
   focusOneSpot: (longitude: number, latitude: number, reduceMotion: boolean) => void;
   clearSpotZoom: () => void;
   restoreView: (longitude: number, latitude: number, zoom: number) => void;
-  retryTiles: () => void;
+  /** stuck: also drop tiles whose requests hang, so they are asked for again now (VC52-02). */
+  retryTiles: (stuck?: boolean) => void;
   ping: () => void;
   reload: () => void;
   setFieldCheck: (on: boolean, reduceMotion?: boolean) => void;
@@ -79,8 +80,8 @@ export const MapCanvas = forwardRef<
     restoreView(longitude: number, latitude: number, zoom: number) {
       frameRef.current?.contentWindow?.restoreView?.(longitude, latitude, zoom);
     },
-    retryTiles() {
-      frameRef.current?.contentWindow?.retryTiles?.();
+    retryTiles(stuck?: boolean) {
+      frameRef.current?.contentWindow?.retryTiles?.(stuck === true);
     },
     ping() {
       frameRef.current?.contentWindow?.mapHeartbeat?.();

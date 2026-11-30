@@ -174,14 +174,14 @@ describe("PlantMap live pin updates", () => {
     expect(screen).toContain("mapZoom={mapZoom}");
   });
 
-  it("VC48-04: 'Part of the map didn't load' clears when the connection returns and the tiles are retried", async () => {
+  it("VC52-02: on reconnect the failed tiles are asked for at once, and the banner stays until the page says they loaded", async () => {
     const tiles: boolean[] = [];
     await mount([pin("ocotillo")], true, { onTiles: (incomplete: boolean) => tiles.push(incomplete) });
     await act(async () => {
-      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
-      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
-      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
-      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete" }));
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
     });
     expect(tiles.at(-1)).toBe(true);
     canvas.calls = [];
@@ -192,8 +192,32 @@ describe("PlantMap live pin updates", () => {
     await act(async () => {
       canvas.net.forEach((fn) => fn({ isConnected: true, isInternetReachable: true }));
     });
+    // Asked again right away, dropping the hung requests too.
+    const retries = canvas.calls.filter((call) => call.name === "retryTiles");
+    expect(retries.length).toBeGreaterThan(0);
+    expect(retries.at(-1)?.args).toEqual([true]);
+    // Not cleared yet: the tiles have not loaded.
+    expect(tiles.at(-1)).toBe(true);
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-ready" }));
+    });
     expect(tiles.at(-1)).toBe(false);
-    expect(canvas.calls.filter((call) => call.name === "retryTiles").length).toBeGreaterThan(0);
+  });
+
+  it("VC52-03: only tile failures count as 'Part of the map didn't load'; a glyph fetch failing offline does not", async () => {
+    const seen: [boolean, boolean | undefined][] = [];
+    await mount([pin("ocotillo")], true, { onTiles: (incomplete: boolean, failed?: boolean) => seen.push([incomplete, failed]) });
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "glyph" }));
+    });
+    expect(seen.at(-1)).toEqual([true, false]);
+    await act(async () => {
+      canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "tiles" }));
+    });
+    expect(seen.at(-1)).toEqual([true, true]);
+    const { readFileSync } = await import("node:fs");
+    const screen = readFileSync("src/app/(tabs)/map.tsx", "utf8");
+    expect(screen).toContain("tilesMissing={mapAvailable && tilesIncomplete && tilesFailed}");
   });
 
   it("VC49-01: a group list from the page carries each spot, and Field check routes it to its own spot list", async () => {
@@ -303,7 +327,7 @@ describe("PlantMap live pin updates", () => {
     await act(async () => {
       canvas.onMessage?.(JSON.stringify({ type: "tiles-incomplete", reason: "stalled" }));
     });
-    expect(onTiles).toHaveBeenLastCalledWith(true);
+    expect(onTiles).toHaveBeenLastCalledWith(true, true);
     await act(async () => {
       canvas.onMessage?.(JSON.stringify({ type: "webgl-lost" }));
     });

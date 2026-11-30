@@ -374,7 +374,7 @@ export function fieldChromeTop(input: { safeTop: number; fontScale: number; offl
 }
 
 export function moveInstruction(fontScale: number): string {
-  if (fontScale >= 1.5) return "Pin stays in the center.";
+  if (scaleAtLeast(fontScale, 1.5)) return "Pin stays in the center.";
   return "Drag the map or use the arrows. The pin stays in the center.";
 }
 
@@ -546,7 +546,39 @@ export function wasHereLabelBox(input: {
  * Left Right) once the labels grow, so no arrow hides below Cancel/Save (VC50-07).
  */
 export function moveArrowLayout(fontScale: number): "row" | "grid" {
-  return fontScale >= 1.3 ? "grid" : "row";
+  return scaleAtLeast(fontScale, 1.3) ? "grid" : "row";
+}
+
+/** Android reports 1.3x text as 1.2999999523 (VC52-01): compare with a little slack. */
+export const SCALE_EPSILON = 0.01;
+
+export function scaleAtLeast(fontScale: number, threshold: number): boolean {
+  return (Number(fontScale) || 1) >= threshold - SCALE_EPSILON;
+}
+
+/** The selected step chip carries a tick at every text size (VC53 item 6). */
+export function stepChipLabel(size: number, selected: number): string {
+  return size === selected ? `✓ ${size} m` : `${size} m`;
+}
+
+/** The open spot card takes at most half the screen; its contents scroll (VC53 item 1). */
+export const FIELD_CARD_MAX_FRACTION = 0.5;
+/** Less map than this between the button stack and the card: hide the buttons. */
+export const FIELD_CARD_MIN_GAP = 96;
+
+export function fieldCardMaxHeight(screenHeight: number): number {
+  return Math.floor(Math.max(0, Number(screenHeight) || 0) * FIELD_CARD_MAX_FRACTION);
+}
+
+/**
+ * With a spot card open: the map left between the bottom of Center on me /
+ * Show list / Filters and the top of the card. Under 96dp the three buttons
+ * hide until the card closes (VC53 item 1c).
+ */
+export function fieldCardChrome(input: { screenHeight: number; cardHeight: number; stackBottom: number }): { gap: number; hideControls: boolean } {
+  const card = Math.max(0, Math.round(Number(input.cardHeight) || 0));
+  const gap = Math.round(input.screenHeight - card - Math.max(0, Number(input.stackBottom) || 0));
+  return { gap, hideControls: card > 0 && gap < FIELD_CARD_MIN_GAP };
 }
 
 /**
@@ -554,28 +586,32 @@ export function moveArrowLayout(fontScale: number): "row" | "grid" {
  * the tip, the arrows, the step row (with "Moved N m"), Cancel/Save and their
  * padding. Panel text is capped at 1.5x (VC50-07).
  */
-export function movePanelHeight(fontScale: number): number {
+export function movePanelHeight(fontScale: number, safeBottom = 0): number {
   const scale = Math.min(Math.max(fontScale || 1, 1), 1.5);
   const line = Math.ceil(28 * scale);
   const titleLine = Math.ceil(24 * scale);
   const title = 16 + titleLine;
-  const tipLines = fontScale >= 1.5 ? 1 : 2;
+  const tipLines = scaleAtLeast(fontScale, 1.5) ? 1 : 2;
   const tip = tipLines * line;
   const arrows = moveArrowLayout(fontScale) === "row" ? 56 : 56 * 2 + 8;
-  const steps = fontScale >= 1.3 ? line + 8 + 56 : 56;
+  const steps = scaleAtLeast(fontScale, 1.3) ? line + 8 + 56 : 56;
   const panel = 16 + tip + 8 + arrows + 8 + steps + 16;
-  const actions = 56 + 16;
+  const actions = 56 + 16 + Math.max(0, Math.round(Number(safeBottom) || 0));
   return 2 + title + panel + actions;
 }
 
 /**
  * The move-mode map strip: 40% of the screen when the panel still fits under
  * it, never less than 30%. A banner or a tall top bar takes room from the
- * strip first (VC50-07).
+ * strip first (VC50-07). At 1.5x text and up the strip may drop until the top
+ * bar and strip together are 35% of the screen, so the panel fits without
+ * scrolling unless the plant name wraps (VC53 item 3).
  */
-export function moveStripMinHeight(input: { screenHeight: number; topChrome: number; fontScale: number }): number {
+export function moveStripMinHeight(input: { screenHeight: number; topChrome: number; fontScale: number; safeBottom?: number }): number {
   const most = Math.ceil(input.screenHeight * 0.4);
-  const least = Math.ceil(input.screenHeight * 0.3);
-  const left = Math.floor(input.screenHeight - input.topChrome - movePanelHeight(input.fontScale));
+  const least = scaleAtLeast(input.fontScale, 1.5)
+    ? Math.max(0, Math.ceil(input.screenHeight * 0.35) - Math.max(0, Math.round(input.topChrome)))
+    : Math.ceil(input.screenHeight * 0.3);
+  const left = Math.floor(input.screenHeight - input.topChrome - movePanelHeight(input.fontScale, input.safeBottom ?? 0));
   return Math.max(least, Math.min(most, left));
 }

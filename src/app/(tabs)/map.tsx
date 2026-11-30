@@ -37,10 +37,10 @@ import { mapListCardWidth, useListCardTier } from "@/components/useLargeType";
 import { browseFadeDuration, FOCUS_WHEN_CONTROLS_HIDE, FOCUS_WHEN_CONTROLS_RETURN } from "@/components/mapSelection";
 import { CARD_SCROLL_GUTTER, PLANT_CARD_SETTLE_MS, plantCardMaxHeight, plantCardScrollMax, cardHeaderLayout } from "@/components/plantCard";
 import { plantCountPhrase } from "@/components/mapPageScript";
-import { fieldCheckBarHeight, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
+import { fieldCardChrome, fieldCheckBarHeight, fieldChipLabel, fieldChromeTop } from "@/data/fieldCheck";
 import { androidZoomShift, listBottomPad, mapChrome, type MapControlBox } from "@/components/safeInset";
 import { fieldZoomBox, mapZoomButtonBox } from "@/components/mapZoom";
-import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
+import { MAP_TOOL_FACE, NORMAL_CONTROLS_RIGHT, fieldCardToolRow, toolButtonWidth, toolRowLayout } from "@/components/toolRow";
 import { categoryGlyph, categoryThumb, theme } from "@/theme/theme";
 import {
   installPersistentScroll,
@@ -108,6 +108,8 @@ export default function MapScreen() {
   const [fieldMoving, setFieldMoving] = useState(false);
   const [movePanel, setMovePanel] = useState(0);
   const [fieldCover, setFieldCover] = useState(0);
+  /** A Field check spot card is open (VC53 item 1). */
+  const [fieldCardOpen, setFieldCardOpen] = useState(false);
   const [fieldTop, setFieldTop] = useState(0);
   const [checkedToday, setCheckedToday] = useState<ReadonlySet<string>>(new Set());
   // Stable, and keeps the same Set when nothing changed, so the pins memo and
@@ -189,6 +191,8 @@ export default function MapScreen() {
   const [mapAvailable, setMapAvailable] = useState(true);
   const [mapNetwork, setMapNetwork] = useState(false);
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
+  /** Tiles really failed (not just a glyph fetch while offline) (VC52-03). */
+  const [tilesFailed, setTilesFailed] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(0);
   const [attemptPhase, setAttemptPhase] = useState<TryAgainResult>("loaded");
   const manualRetry = useTryAgain(mapAvailable ? "loaded" : attemptPhase, () => {
@@ -197,6 +201,8 @@ export default function MapScreen() {
   });
   const [areaHeight, setAreaHeight] = useState(0);
   const [stackBottom, setStackBottom] = useState(0);
+  /** Whether the tool row was stacked when stackBottom was measured (VC53 item 1c). */
+  const [stackMeasuredStacked, setStackMeasuredStacked] = useState(false);
   const [controlsRight, setControlsRight] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [barHeight, setBarHeight] = useState<number>(theme.size.minTap);
@@ -223,7 +229,21 @@ export default function MapScreen() {
     () => (fieldCheck ? fieldZoomBox() : mapZoomButtonBox(fontScale, windowSize.width)),
     [fieldCheck, fontScale, windowSize.width],
   );
-  const tools = toolRowLayout(fontScale, windowSize.width, zoom.columnWidth);
+  const browseTools = toolRowLayout(fontScale, windowSize.width, zoom.columnWidth);
+  // VC53 item 1a: with a spot card open, Show list and Filters share one row.
+  const cardTools = fieldCheck && fieldCardOpen ? fieldCardToolRow(fontScale, windowSize.width, zoom.columnWidth) : null;
+  const tools = cardTools ?? browseTools;
+  const toolLabelScale = cardTools ? cardTools.labelScale : fontScale;
+  // VC53 item 1c: under 96dp of map between the stack and the card, hide the
+  // three buttons until the card closes. stackBottom is not updated while hidden.
+  // Judge only a measurement of the row as it is now laid out: the stacked
+  // (pre-card) stack is taller and would hide the buttons for good.
+  const hideFieldControls =
+    fieldCheck &&
+    fieldCardOpen &&
+    !fieldMoving &&
+    stackMeasuredStacked === tools.stacked &&
+    fieldCardChrome({ screenHeight: areaHeight > 0 ? areaHeight : windowSize.height, cardHeight: fieldCover, stackBottom }).hideControls;
   const header = cardHeaderLayout(windowSize.width, fontScale);
   const mapHeight = areaHeight || windowSize.height;
   const cardCap = plantCardMaxHeight(mapHeight);
@@ -362,7 +382,7 @@ export default function MapScreen() {
       zoomTop: base.zoomTop,
       sheetHeight: sheetCover,
     });
-    const toolsTop = stackBottom > banner.controlsTop ? stackBottom + 8 : base.toolsTop;
+    const toolsTop = hideFieldControls ? 0 : stackBottom > banner.controlsTop ? stackBottom + 8 : base.toolsTop;
     const spotPad = seeAll ? spotBannerHeight : 0;
     return {
       ...base,
@@ -378,13 +398,14 @@ export default function MapScreen() {
       zoomFont: zoom.fontSize,
       movePanel,
       fieldCover,
+      fieldCard: fieldCardOpen ? 1 : 0,
       fieldCheck: fieldCheck ? 1 : 0,
       moveTop: fieldCheck ? fieldTop || fieldChromeTop({ safeTop, fontScale, offline: fieldOffline, tiles: tilesIncomplete }) : 0,
       controlRects: selectedId || seeAll ? [] : controlBoxes,
     };
     // fontScale is a number. The compiler treats it as a dependency that changes later.
     // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  }, [bannerHeight, controlBoxes, controlsRight, fieldCheck, fieldCover, fieldMoving, fieldOffline, fieldTop, fontScale, movePanel, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
+  }, [bannerHeight, controlBoxes, controlsRight, fieldCardOpen, fieldCheck, fieldCover, hideFieldControls, fieldMoving, fieldOffline, fieldTop, fontScale, movePanel, safeTop, seeAll, selectedId, sheetCover, spotBannerHeight, stackBottom, tilesIncomplete, windowSize.width, zoom]);
   const bannerFrame = tileBannerLayout({
     safeTop,
     viewportWidth: windowSize.width,
@@ -527,7 +548,11 @@ export default function MapScreen() {
 
   function onControlsLayout(event: LayoutChangeEvent) {
     const next = Math.round(event.nativeEvent.layout.y + event.nativeEvent.layout.height);
-    setStackBottom((current) => (current === next ? current : next));
+    // While hidden the stack is empty; keep the last real bottom so the gap check is stable (VC53 item 1c).
+    if (!hideFieldControls) {
+      setStackBottom((current) => (current === next ? current : next));
+      setStackMeasuredStacked(tools.stacked);
+    }
     // Center on me may be wider at large text; its own box is in the control boxes the page avoids.
     const edge = Math.round(event.nativeEvent.layout.x + tools.panelWidth);
     setControlsRight((current) => (current === edge ? current : edge));
@@ -696,7 +721,10 @@ export default function MapScreen() {
           setAttemptPhase(available ? "loaded" : "failed");
           if (!available) setTilesIncomplete(false);
         }}
-        onTiles={setTilesIncomplete}
+        onTiles={(incomplete, failed) => {
+          setTilesIncomplete(incomplete);
+          setTilesFailed(incomplete && failed !== false);
+        }}
         onShowList={() => setShowList(true)}
         onSpotList={() => {
           setSpotPick(null);
@@ -810,7 +838,7 @@ export default function MapScreen() {
         importantForAccessibility={selectedId ? "no-hide-descendants" : "auto"}
         onLayout={onControlsLayout}
       >
-        {browseHidden ? null : (
+        {browseHidden || hideFieldControls ? null : (
         <>
         {team.isAdmin && !fieldCheck ? (
           <Pressable
@@ -857,13 +885,13 @@ export default function MapScreen() {
             style={[
               styles.tool,
               {
-                minWidth: toolButtonWidth(showList ? "Hide list" : "Show list", fontScale),
+                minWidth: toolButtonWidth(showList ? "Hide list" : "Show list", toolLabelScale),
                 flexBasis: tools.stacked ? "100%" : 0,
                 flexShrink: 0,
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel}>
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel} maxFontSizeMultiplier={cardTools ? cardTools.labelScale : undefined}>
               {showList ? "Hide list" : "Show list"}
             </AppText>
           </Pressable>
@@ -876,13 +904,13 @@ export default function MapScreen() {
             style={[
               styles.tool,
               {
-                minWidth: toolButtonWidth(active ? "Filters on" : "Filters", fontScale),
+                minWidth: toolButtonWidth(active ? "Filters on" : "Filters", toolLabelScale),
                 flexBasis: tools.stacked ? "100%" : 0,
                 flexShrink: 0,
               },
             ]}
           >
-            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel}>
+            <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel} maxFontSizeMultiplier={cardTools ? cardTools.labelScale : undefined}>
               {active ? "Filters on" : "Filters"}
             </AppText>
           </Pressable>
@@ -1314,7 +1342,9 @@ export default function MapScreen() {
           mapGesture={mapGesture}
           mapZoom={mapZoom}
           tileBanner={mapAvailable && tilesIncomplete && !fieldOffline ? bannerHeight : 0}
-          tilesMissing={mapAvailable && tilesIncomplete}
+          tilesMissing={mapAvailable && tilesIncomplete && tilesFailed}
+          safeBottom={insets.bottom}
+          onCardOpen={setFieldCardOpen}
           onMoveChange={setFieldMoving}
           onPanelHeight={setMovePanel}
           onCoverHeight={setFieldCover}

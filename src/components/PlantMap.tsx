@@ -83,7 +83,8 @@ export function PlantMap({
   spotSetPaddingTop?: number;
   spotSetPaddingBottom?: number;
   onAvailability?: (available: boolean, detail?: { network: boolean }) => void;
-  onTiles?: (incomplete: boolean) => void;
+  /** failed is false when only a glyph or other non-tile fetch failed (VC52-03). */
+  onTiles?: (incomplete: boolean, failed?: boolean) => void;
   onShowList?: () => void;
   onRetry?: () => void;
   /** The map tab draws its own card. Other screens keep the card here. */
@@ -311,16 +312,14 @@ export function PlantMap({
       mapRef.current?.reload();
     };
     const onState = (state: NetworkSnapshot) => {
-      // Back online with a tile gap: drop "Part of the map didn't load" and
-      // fetch the missing tiles again. A new gap posts tiles-incomplete (VC48-04).
+      // Back online with a tile gap: ask for the missing tiles at once, hung
+      // requests included. "Part of the map didn't load" stays until the page
+      // says they loaded (tiles-ready), not before (VC48-04, VC52-02).
       const wasOffline = previous != null && (previous.isConnected === false || previous.isInternetReachable === false);
       const nowOnline = state.isConnected !== false && state.isInternetReachable !== false;
       if (wasOffline && nowOnline && tilesIncompleteRef.current) {
-        tilesIncompleteRef.current = false;
         tileRetries.current = 0;
-        setTilesIncomplete(false);
-        onTilesRef.current?.(false);
-        mapRef.current?.retryTiles();
+        mapRef.current?.retryTiles(true);
       }
       const plan = planConnectivityRetry({
         previous,
@@ -557,7 +556,8 @@ export function PlantMap({
         if (plan.retry) mapRef.current?.retryTiles();
         tilesIncompleteRef.current = true;
         setTilesIncomplete(true);
-        onTiles?.(true);
+        const reason = (message as { reason?: string }).reason;
+        onTiles?.(true, reason !== "glyph");
       }
       if (message.type === "tiles-ready") {
         tileRetries.current = 0;
