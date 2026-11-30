@@ -2491,8 +2491,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         handleTap(event.point);
       });
       window.setFieldMarks = function (marks) {
-        const source = map.getSource("plants");
-        if (!source || !source.setData || !plantFeatures) return;
+        // Keep the marks first: the app sends them on "ready", which can come before
+        // the plants source exists; install() then builds the features with them.
         const byKey = {};
         (marks || []).forEach(function (mark) {
           byKey[String(mark.id) + ":" + String(mark.number || 1)] = mark;
@@ -2502,6 +2502,8 @@ export function buildMapHtml(pins: readonly MapPinInput[], options?: { label?: s
         applyFieldMarks(labeledFar);
         applyFieldMarks(labeledNearby);
         applyFieldMarks(lastPlantsFar);
+        const source = map.getSource ? map.getSource("plants") : null;
+        if (!source || !source.setData || !plantFeatures) return;
         source.setData({ type: "FeatureCollection", features: lastPlantsFar || plantFeatures });
       };
       // Pins change in the open page. The WebView is never reloaded for a moved

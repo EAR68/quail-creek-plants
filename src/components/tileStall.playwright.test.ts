@@ -261,6 +261,48 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
     }
   }, 60000);
 
+  it("VC53-03 on the phone: marks sent before the plants source exists still draw once it does", async (ctx) => {
+    if (!browser) return ctx.skip();
+    // The app posts the marks as soon as the page says "ready", which can come before
+    // the style is parsed and the plants source added. Those marks must not be lost.
+    const page = await browser.newPage({ viewport: { width: 412, height: 915 } });
+    try {
+      await page.addInitScript(() => {
+        const win = window as unknown as Win & { ReactNativeWebView: { postMessage: (text: string) => void }; setFieldMarks?: (m: unknown[]) => void };
+        win.__posts = [];
+        win.ReactNativeWebView = { postMessage: (text: string) => win.__posts.push(JSON.parse(text) as Posted) };
+        document.addEventListener("DOMContentLoaded", () => {
+          win.setFieldMarks?.([{ id: "ocotillo", number: 1, checked: true, waiting: false }]);
+        });
+      });
+      await page.goto(origin + "/field", { waitUntil: "load" });
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+      await page.evaluate(() => {
+        const win = window as unknown as { setFieldCheck?: (a: boolean, b: boolean) => void; __qcMap: { jumpTo: (c: unknown) => void } };
+        win.setFieldCheck?.(true, true);
+        win.__qcMap.jumpTo({ center: [-110.94371, 31.89349], zoom: 18.2 });
+      });
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        const map = (window as unknown as { __qcMap: { once: (type: string, fn: () => void) => void; triggerRepaint: () => void } }).__qcMap;
+        map.once("idle", () => resolve());
+        map.triggerRepaint();
+      }));
+      // Poll: the pins are drawn a frame or two after idle on a loaded box.
+      const readChecked = () => page.evaluate(() => {
+        const map = (window as unknown as { __qcMap: { queryRenderedFeatures: (o: unknown) => { properties: { id: string; checked: number } }[] } }).__qcMap;
+        return map.queryRenderedFeatures({ layers: ["pin-body"] }).filter((feature) => feature.properties.checked === 1).map((feature) => feature.properties.id);
+      });
+      let checked: string[] = [];
+      for (let attempt = 0; attempt < 20 && checked.length === 0; attempt += 1) {
+        await page.waitForTimeout(250);
+        checked = await readChecked();
+      }
+      expect(checked).toEqual(["ocotillo"]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
   it("VC53-03: zoomed in on spots checked today or waiting to save, every pin stays drawn and no font request 404s", async (ctx) => {
     if (!browser) return ctx.skip();
     const page = await openPage("/field");
