@@ -535,10 +535,16 @@ export function wasHereLabelBox(input: {
 }): { left: number; top: number; width: number; height: number; text: string } {
   // The label text is capped like the rest of the field check chrome, so it fits the strip at 2x.
   const scale = Math.min(WAS_HERE_MAX_SCALE, Math.max(1, Number(input.fontScale) || 1));
-  const blockers = [input.origin, { x: 0, y: 0 }, ...input.pins];
+  const b0 = input.bounds;
+  // Pins under the move panel (outside the strip) are hidden and don't push the label.
+  const shown = b0
+    ? input.pins.filter((pin) => pin.x >= b0.left && pin.x <= b0.left + b0.width && pin.y >= b0.top && pin.y <= b0.top + b0.height)
+    : input.pins;
+  const blockers = [input.origin, { x: 0, y: 0 }, ...shown];
   const r = LABEL_PIN_RADIUS + LABEL_GAP;
-  // About 0.62 em a character for 17 sp text, plus padding and border: never a cut-off "Wa..".
-  const size = (text: string) => ({ width: Math.ceil(text.length * 17 * 0.62 * scale) + 16, height: Math.ceil(24 * scale) + 4 });
+  // About 0.7 em a character for 17 sp text ("W" is wide), plus padding, border and slack:
+  // never a cut-off "Wa.." or "W...".
+  const size = (text: string) => ({ width: Math.ceil(text.length * 17 * 0.7 * scale) + 20, height: Math.ceil(24 * scale) + 4 });
   const outside = (box: { left: number; top: number; width: number; height: number }) => {
     const b = input.bounds;
     if (!b) return 0;

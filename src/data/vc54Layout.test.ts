@@ -112,7 +112,8 @@ describe("VC54 smoke at 2x: the 'Was here' label stays whole and inside the map 
   const zoom = { left: 139.5, top: -23, width: 50, height: 98 };
   const input = {
     origin: { x: 0, y: 19 },
-    pins: [{ x: -91, y: 19 }, { x: -66, y: 19 }, { x: -63, y: 1 }, { x: 103, y: -17 }],
+    // The last two sit under the move panel, out of the strip: they must not push the label.
+    pins: [{ x: -91, y: 19 }, { x: -66, y: 19 }, { x: -63, y: 1 }, { x: 103, y: -17 }, { x: 10, y: 98 }, { x: -40, y: 140 }],
     fontScale: 2,
     avoid: [zoom],
     bounds,
@@ -133,8 +134,9 @@ describe("VC54 smoke at 2x: the 'Was here' label stays whole and inside the map 
   it("is wide enough for its text at the label's capped size (no ellipsis)", () => {
     const box = wasHereLabelBox(input);
     const scale = Math.min(2, WAS_HERE_MAX_SCALE);
-    // 17 sp body text, about 0.6 em a character, 6 dp padding a side, 1 dp border a side.
-    expect(box.width).toBeGreaterThanOrEqual(Math.ceil(box.text.length * 17 * 0.6 * scale) + 14);
+    // 17 sp body text; "Was" at 1.5x was cut to "W..." on the emulator with 0.62 em a
+    // character, so allow 0.68 em, plus 6 dp padding and 1 dp border a side and slack.
+    expect(box.width).toBeGreaterThanOrEqual(Math.ceil(box.text.length * 17 * 0.68 * scale) + 18);
   });
 
   it("caps the label text at 1.5x like the rest of the field check chrome", () => {
