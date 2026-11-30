@@ -93,4 +93,60 @@ describe("VC49-05: a connection that hangs (silent drop) during the first load",
       await page.close();
     }
   }, 90000);
+
+  async function openPage(path = "/") {
+    const page = await browser!.newPage({ viewport: { width: 412, height: 915 } });
+    await page.addInitScript(() => {
+      const win = window as unknown as Win & { ReactNativeWebView: { postMessage: (text: string) => void } };
+      win.__posts = [];
+      win.ReactNativeWebView = { postMessage: (text: string) => win.__posts.push(JSON.parse(text) as Posted) };
+    });
+    await page.goto(origin + path, { waitUntil: "load" });
+    await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+    return page;
+  }
+
+  it("VC50-02 recheck: pin redraws while online (the old loop) don't raise a false banner", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await openPage();
+    try {
+      await page.evaluate(() => {
+        const win = window as unknown as Win & { setFieldCheck?: (a: boolean, b: boolean) => void; setFieldMarks?: (m: unknown[]) => void };
+        win.setFieldCheck?.(true, true);
+        let flip = false;
+        // About 80 redraws a second, as QA traced in vc50.
+        setInterval(() => {
+          flip = !flip;
+          win.setFieldMarks?.([{ id: "ocotillo", number: 1, checked: flip, waiting: false }]);
+        }, 12);
+      });
+      await page.waitForTimeout(TILE_STALL_MS + 4000);
+      expect(await page.evaluate(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-incomplete"))).toBe(false);
+    } finally {
+      await page.close();
+    }
+  }, 90000);
+
+  it("VC49-05 recheck: tiles that hang after a pan to an uncached area raise the banner, and it clears when they load", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page = await openPage();
+    try {
+      let hang = true;
+      const held: (() => Promise<void>)[] = [];
+      await page.route(/\.pbf(\?|$)/, (route) => {
+        if (!hang) return route.continue();
+        held.push(() => route.continue().catch(() => undefined));
+        return undefined;
+      });
+      // Somewhere this page has never loaded, so nothing comes from the cache.
+      await page.evaluate(() => (window as unknown as Win & { __qcMap: { jumpTo: (c: unknown) => void } }).__qcMap.jumpTo({ center: [-110.80, 32.05], zoom: 14.3 }));
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-incomplete"), undefined, { timeout: TILE_STALL_MS + 8000 });
+      hang = false;
+      await page.evaluate(() => { (window as unknown as Win).__posts = []; });
+      await Promise.all(held.map((go) => go()));
+      await page.waitForFunction(() => (window as unknown as Win).__posts.some((entry) => entry.type === "tiles-ready"), undefined, { timeout: 30000 });
+    } finally {
+      await page.close();
+    }
+  }, 120000);
 });
