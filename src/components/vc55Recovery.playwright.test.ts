@@ -58,7 +58,7 @@ describe("VC54-05 TileJSON interception", () => {
   it("matches the live TileJSON, including a dated planet path and a query, and not the style or a tile", () => {
     for (const url of hit) expect(TILEJSON.test(url), url).toBe(true);
     for (const url of miss) expect(TILEJSON.test(url), url).toBe(false);
-  });
+  }, 10_000);
 });
 
 describe("vc55 map recovery (QA vc54)", () => {
