@@ -235,7 +235,9 @@ export default function MapScreen() {
     () => (fieldCheck ? fieldZoomBox() : mapZoomButtonBox(fontScale, windowSize.width)),
     [fieldCheck, fontScale, windowSize.width],
   );
-  const browseTools = toolRowLayout(fontScale, windowSize.width, zoom.columnWidth);
+  const listLabel = showList ? "Hide list" : "Show list";
+  const filterLabel = active ? "Filters on" : "Filters";
+  const browseTools = toolRowLayout(fontScale, windowSize.width, zoom.columnWidth, [listLabel, filterLabel]);
   // VC53 item 1a: with a spot card open, Show list and Filters share one row.
   const cardTools = fieldCheck && fieldCardOpen ? fieldCardToolRow(fontScale, windowSize.width, zoom.columnWidth) : null;
   const tools = cardTools ?? browseTools;
@@ -900,14 +902,14 @@ export default function MapScreen() {
             style={[
               styles.tool,
               {
-                minWidth: toolButtonWidth(showList ? "Hide list" : "Show list", toolLabelScale),
+                minWidth: toolButtonWidth(listLabel, toolLabelScale),
                 flexBasis: tools.stacked ? "100%" : 0,
                 flexShrink: 0,
               },
             ]}
           >
             <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel} maxFontSizeMultiplier={cardTools ? cardTools.labelScale : undefined}>
-              {showList ? "Hide list" : "Show list"}
+              {listLabel}
             </AppText>
           </Pressable>
           <Pressable
@@ -919,14 +921,14 @@ export default function MapScreen() {
             style={[
               styles.tool,
               {
-                minWidth: toolButtonWidth(active ? "Filters on" : "Filters", toolLabelScale),
+                minWidth: toolButtonWidth(filterLabel, toolLabelScale),
                 flexBasis: tools.stacked ? "100%" : 0,
                 flexShrink: 0,
               },
             ]}
           >
             <AppText kind="button" color={theme.colors.saguaro} style={styles.toolLabel} maxFontSizeMultiplier={cardTools ? cardTools.labelScale : undefined}>
-              {active ? "Filters on" : "Filters"}
+              {filterLabel}
             </AppText>
           </Pressable>
         </View>

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { mapZoomButtonBox } from "@/components/mapZoom";
 import { MAP_TOOL_FACE, toolButtonWidth, toolLabelWidth, toolRowLayout } from "@/components/toolRow";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -20,7 +21,7 @@ describe("map tool row", () => {
     expect(toolLabelWidth("Show list", 1)).toBeLessThanOrEqual(toolButtonWidth("Show list", 1) - 8);
     const source = readFileSync(join(here, "../app/(tabs)/map.tsx"), "utf8");
     expect(source).toContain("useWindowDimensions");
-    expect(source).toContain("toolRowLayout(fontScale, windowSize.width, zoom.columnWidth)");
+    expect(source).toContain("toolRowLayout(fontScale, windowSize.width, zoom.columnWidth, [listLabel, filterLabel])");
     expect(source).toContain('alignSelf: "flex-start"');
     expect(source).toContain('flexBasis: tools.stacked ? "100%" : 0');
     expect(source).not.toContain("width: 200");
@@ -85,6 +86,55 @@ describe("outlined buttons", () => {
     expect(filters).not.toContain('textDecorationLine: "underline"');
     expect(nearMe).not.toContain('textDecorationLine: "underline"');
     expect(row).toContain('textDecorationLine: "underline"');
+  });
+});
+
+describe("1.3x: Show list and Filters stay side by side when they fit under Center on me", () => {
+  // The widest pair is Show list + Filters on. At 1.3x that pair is a few dp
+  // past the room, so the old rule stacked the shorter Show list + Filters pair
+  // into two rows, each about half of Center on me.
+  it("keeps Show list and Filters on one row at 1.3x on 411dp and 390dp", () => {
+    for (const width of [411, 390]) {
+      const zoom = mapZoomButtonBox(1.3, width);
+      const row = toolRowLayout(1.3, width, zoom.columnWidth);
+      const shown = toolButtonWidth("Show list", 1.3) + row.gap + toolButtonWidth("Filters", 1.3);
+      expect(shown).toBeLessThanOrEqual(row.room);
+      expect(row.stacked).toBe(false);
+      expect(row.panelWidth).toBe(row.centerWidth);
+      expect(row.panelWidth).toBeGreaterThanOrEqual(shown);
+      expect(row.panelWidth).toBeLessThanOrEqual(row.room);
+    }
+  });
+
+  it("treats Android's 1.2999999523 the same as 1.3x", () => {
+    const zoom = mapZoomButtonBox(1.2999999523, 411);
+    const reported = toolRowLayout(1.2999999523, 411, zoom.columnWidth);
+    const exact = toolRowLayout(1.3, 411, mapZoomButtonBox(1.3, 411).columnWidth);
+    expect(reported.stacked).toBe(false);
+    expect(reported.stacked).toBe(exact.stacked);
+    expect(reported.panelWidth).toBe(exact.panelWidth);
+  });
+
+  it("stacks at 1.3x when the pair on screen does not fit (360dp, or Filters on)", () => {
+    const narrow = mapZoomButtonBox(1.3, 360);
+    expect(toolRowLayout(1.3, 360, narrow.columnWidth).stacked).toBe(true);
+    const zoom = mapZoomButtonBox(1.3, 411);
+    const filtersOn = toolRowLayout(1.3, 411, zoom.columnWidth, ["Show list", "Filters on"]);
+    expect(filtersOn.stacked).toBe(true);
+    expect(toolButtonWidth("Show list", 1.3) + filtersOn.gap + toolButtonWidth("Filters on", 1.3)).toBeGreaterThan(filtersOn.room);
+  });
+
+  it("does not change 1x, 1.5x, or 2x", () => {
+    for (const width of [411, 390, 360]) {
+      const one = toolRowLayout(1, width, mapZoomButtonBox(1, width).columnWidth);
+      expect(one.stacked).toBe(false);
+      expect(one.centerWidth).toBe(one.panelWidth);
+      for (const scale of [1.5, 2]) {
+        const row = toolRowLayout(scale, width, mapZoomButtonBox(scale, width).columnWidth);
+        expect(row.stacked).toBe(true);
+        expect(row.centerWidth).toBeGreaterThan(row.panelWidth);
+      }
+    }
   });
 });
 
