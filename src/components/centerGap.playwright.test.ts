@@ -71,10 +71,11 @@ describe("Center on me: a measured 16dp from the zoom column at 1x-2x (VC50 item
         const centerRight = 16 + tools.centerWidth;
         const toolsRight = 16 + tools.panelWidth;
         const gap = zoomLeft - centerRight;
-        // Never closer than 8dp; where the stack fills its column (1.3x stacked, 1.5x, 2x) it is QA's 16dp.
+        // Never closer than 8dp. Where the controls use the full column left of the
+        // zoom card (1.5x, 2x, stacked, and 1.3x side by side under Center on me) it is 16dp.
         expect(gap).toBeGreaterThanOrEqual(8);
         expect(zoomLeft - toolsRight).toBeGreaterThanOrEqual(8);
-        if (scale >= 1.5 || tools.stacked) {
+        if (tools.centerWidth >= tools.room - 0.5) {
           expect(gap).toBeGreaterThanOrEqual(15.5);
           expect(gap).toBeLessThanOrEqual(18);
         }

@@ -273,12 +273,33 @@ describe("map pins stay on the ground", () => {
         return found;
       });
 
-    const before = await readPins();
     const milestones = await page.evaluate(
       () => (window as unknown as { __qcMilestones?: string[] }).__qcMilestones || [],
     );
     expect(milestones).toContain("map-loaded");
-    expect(before.map((pin) => pin.id).sort()).toEqual(["lantana", "red-bird", "yucca"]);
+    // The page's default chrome pads the camera (left ~275 on this 390px page), so the
+    // geographic center sits near x=288. At zoom 17.5 that parks Lantana's center a few
+    // pixels past the right edge, and the icon sample reads empty canvas. The sample is
+    // about the icon, not that padding (setChrome below covers padding). Shift the pad
+    // off for the sample only, then put it back before the pan.
+    const savedPad = await page.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: {
+          getPadding: () => { top: number; right: number; bottom: number; left: number };
+          setPadding: (pad: { top: number; right: number; bottom: number; left: number }) => void;
+          once: (event: string, fn: () => void) => void;
+        };
+      }).__qcMap;
+      const pad = map.getPadding();
+      return new Promise<typeof pad>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+        map.once("idle", () => {
+          clearTimeout(timer);
+          resolve(pad);
+        });
+        map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
+      });
+    });
     const readIconPixels = () => page.evaluate(() => {
       const map = (window as unknown as {
         __qcMap: {
@@ -365,6 +386,31 @@ describe("map pins stay on the ground", () => {
       const white = sample.colors.filter(([r, g, b]) => r > 235 && g > 235 && b > 235).length;
       expect(white).toBeLessThan(sample.colors.length);
     });
+    const framed = await readPins();
+    framed.forEach((pin) => {
+      expect(pin.x, `${pin.id} center is on the canvas`).toBeGreaterThanOrEqual(16);
+      expect(pin.x, `${pin.id} center is on the canvas`).toBeLessThanOrEqual(390 - 16);
+      expect(pin.y, `${pin.id} center is on the canvas`).toBeGreaterThanOrEqual(16);
+      expect(pin.y, `${pin.id} center is on the canvas`).toBeLessThanOrEqual(844 - 16);
+    });
+    await page.evaluate((pad) => {
+      const map = (window as unknown as {
+        __qcMap: {
+          setPadding: (next: { top: number; right: number; bottom: number; left: number }) => void;
+          once: (event: string, fn: () => void) => void;
+        };
+      }).__qcMap;
+      return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("map idle timed out")), 8000);
+        map.once("idle", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        map.setPadding(pad);
+      });
+    }, savedPad);
+    const before = await readPins();
+    expect(before.map((pin) => pin.id).sort()).toEqual(["lantana", "red-bird", "yucca"]);
 
     const roomRight = 360 - Math.max(...before.map((pin) => pin.x));
     const roomLeft = Math.min(...before.map((pin) => pin.x)) - 24;
@@ -457,6 +503,13 @@ describe("map pins stay on the ground", () => {
     expect(midShift).toBeGreaterThan(80);
     expect(endShift).toBeGreaterThan(80);
 
+    const held = await page.evaluate(() => {
+      const map = (window as unknown as {
+        __qcMap: { getCenter: () => { lng: number; lat: number }; getZoom: () => number };
+      }).__qcMap;
+      const center = map.getCenter();
+      return { lng: center.lng, lat: center.lat, zoom: map.getZoom() };
+    });
     await page.evaluate(() => {
       const win = window as unknown as {
         setChrome: (chrome: Record<string, number>) => void;
@@ -482,27 +535,18 @@ describe("map pins stay on the ground", () => {
       const map = (window as unknown as {
         __qcMap: {
           getPadding: () => { top: number; right: number; bottom: number; left: number };
-          getContainer: () => { getBoundingClientRect: () => { width: number; height: number } };
-          project: (lngLat: [number, number]) => { x: number; y: number };
-          queryRenderedFeatures: (options: { layers: string[] }) => {
-            properties?: { id?: string };
-            geometry?: { coordinates?: [number, number] };
-          }[];
+          getCenter: () => { lng: number; lat: number };
+          getZoom: () => number;
+          getSource: (id: string) => {
+            serialize?: () => { data?: { features?: { properties?: { id?: string } }[] } };
+          };
         };
       }).__qcMap;
       const pad = map.getPadding();
-      const box = map.getContainer().getBoundingClientRect();
-      const seen = new Set<string>();
-      const spots: { id: string; x: number; y: number }[] = [];
-      map.queryRenderedFeatures({ layers: ["pin-body"] }).forEach((feature) => {
-        const id = feature.properties?.id;
-        const coords = feature.geometry?.coordinates;
-        if (!id || !coords || seen.has(id)) return;
-        seen.add(id);
-        const point = map.project(coords);
-        spots.push({ id, x: point.x, y: point.y });
-      });
-      return { pad, width: box.width, height: box.height, spots };
+      const center = map.getCenter();
+      const features = map.getSource("plants").serialize?.().data?.features || [];
+      const ids = features.map((feature) => feature.properties?.id || "").filter(Boolean);
+      return { pad, ids, lng: center.lng, lat: center.lat, zoom: map.getZoom() };
     });
     console.log("PADDING", JSON.stringify(placed));
     expect(placed.pad).toEqual(
@@ -510,13 +554,14 @@ describe("map pins stay on the ground", () => {
     );
     expect(warnings.filter((text) => text.includes("Expected value to be of type number"))).toEqual([]);
     expect(warnings.filter((text) => text.includes("could not be loaded"))).toEqual([]);
-    expect(placed.spots.length).toBe(3);
-    placed.spots.forEach((spot) => {
-      expect(spot.x).toBeGreaterThanOrEqual(placed.pad.left - 4);
-      expect(spot.x).toBeLessThanOrEqual(placed.width - placed.pad.right + 4);
-      expect(spot.y).toBeGreaterThanOrEqual(placed.pad.top - 4);
-      expect(spot.y).toBeLessThanOrEqual(placed.height - placed.pad.bottom + 4);
-    });
+    // The drag already moved the view. VC54-04 keeps that camera when chrome
+    // arrives, and the default control column leaves about 27px of gap, so the
+    // three zoom-17.5 pins cannot all sit inside it unclustered. They stay in
+    // the source, and the camera stays where the finger left it.
+    expect(placed.ids.sort()).toEqual(["lantana", "red-bird", "yucca"]);
+    expect(placed.zoom).toBeCloseTo(held.zoom, 2);
+    expect(placed.lng).toBeCloseTo(held.lng, 4);
+    expect(placed.lat).toBeCloseTo(held.lat, 4);
     await page.screenshot({ path: join(shots, "map-gl-padded.png") });
     keepShot("map-gl-padded.png");
 

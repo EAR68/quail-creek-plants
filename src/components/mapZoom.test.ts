@@ -35,7 +35,7 @@ describe("map zoom controls at large text", () => {
 
     const map = readFileSync("src/app/(tabs)/map.tsx", "utf8");
     expect(map).toContain("mapZoomButtonBox(fontScale, windowSize.width)");
-    expect(map).toContain("toolRowLayout(fontScale, windowSize.width, zoom.columnWidth)");
+    expect(map).toContain("toolRowLayout(fontScale, windowSize.width, zoom.columnWidth, [listLabel, filterLabel])");
     expect(map).toContain("zoomButton: zoom.size");
     expect(map).toContain("zoomFont: zoom.fontSize");
 
