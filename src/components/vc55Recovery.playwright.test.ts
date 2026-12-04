@@ -31,8 +31,35 @@ const pins: MapPinInput[] = [
 
 type Posted = { type: string; name?: string; message?: string; reason?: string; gesture?: boolean };
 type Win = { __posts: Posted[] };
-// The basemap's TileJSON (the openmaptiles source url), not the style or a tile.
-const TILEJSON = /tiles\.openfreemap\.org\/[a-z_]+planet$/;
+// The basemap TileJSON only. The live style requests /planet (optional query).
+// A dated build is /planet/20261122_124456_pt, also with an optional query.
+// Not the style document (…/styles/liberty) and not a tile (…/{z}/{x}/{y}.pbf).
+const TILEJSON = /tiles\.openfreemap\.org\/[a-z_]*planet(?:\/\d{8}_\d{6}_[a-z0-9]+)?(?:\.json)?\/?(?:\?[^#]*)?$/;
+
+describe("VC54-05 TileJSON interception", () => {
+  const hit = [
+    "https://tiles.openfreemap.org/planet",
+    "https://tiles.openfreemap.org/planet/",
+    "https://tiles.openfreemap.org/planet?v=1",
+    "https://tiles.openfreemap.org/openmaptiles_planet",
+    "https://tiles.openfreemap.org/planet/20261122_124456_pt",
+    "https://tiles.openfreemap.org/planet/20261122_124456_pt.json",
+    "https://tiles.openfreemap.org/planet/20261122_124456_pt?cache=1",
+  ];
+  const miss = [
+    "https://tiles.openfreemap.org/styles/liberty",
+    "https://tiles.openfreemap.org/styles/liberty?x=1",
+    "https://tiles.openfreemap.org/planet/20261122_124456_pt/14/3001/4002.pbf",
+    "https://tiles.openfreemap.org/planet/20261122_124456_pt/{z}/{x}/{y}.pbf",
+    "https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf",
+    "https://tiles.openfreemap.org/natural_earth/ne2sr/0/0/0.png",
+  ];
+
+  it("matches the live TileJSON, including a dated planet path and a query, and not the style or a tile", () => {
+    for (const url of hit) expect(TILEJSON.test(url), url).toBe(true);
+    for (const url of miss) expect(TILEJSON.test(url), url).toBe(false);
+  });
+});
 
 describe("vc55 map recovery (QA vc54)", () => {
   let browser: Browser | null = null;
