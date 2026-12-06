@@ -168,7 +168,7 @@ describe("app config", () => {
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
     expect(app.expo.android?.versionCode).toBe(56);
-    expect(app.expo.ios?.buildNumber).toBe("21");
+    expect(app.expo.ios?.buildNumber).toBe("22");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -206,7 +206,7 @@ describe("app config", () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
     expect(app.expo.android?.versionCode).toBe(56);
-    expect(app.expo.ios?.buildNumber).toBe("21");
+    expect(app.expo.ios?.buildNumber).toBe("22");
     const motion =
       "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.";
     expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
@@ -230,7 +230,7 @@ describe("app config", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("21");
+    expect(ios?.buildNumber).toBe("22");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
       "Quail Creek Wonder uses your location to show the plants closest to you.",
