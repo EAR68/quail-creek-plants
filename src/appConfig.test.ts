@@ -78,11 +78,13 @@ type EasConfig = {
     staging?: {
       distribution?: string;
       environment?: string;
+      env?: Record<string, string>;
       android?: { buildType?: string };
     };
     "staging-ios"?: {
       distribution?: string;
       environment?: string;
+      env?: Record<string, string>;
     };
     production: {
       distribution?: string;
@@ -196,15 +198,24 @@ describe("app config", () => {
       },
       android: { buildType: "app-bundle" },
     });
+    const stagingEnv = {
+      EXPO_PUBLIC_CATALOG_SOURCE: "staging",
+      EXPO_PUBLIC_SUPABASE_URL: "https://hygtvkiwgcqxmzxjvpwl.supabase.co",
+    };
     expect(eas.build.staging).toEqual({
       distribution: "internal",
       environment: "preview",
+      env: stagingEnv,
       android: { buildType: "apk" },
     });
     expect(eas.build["staging-ios"]).toEqual({
       distribution: "store",
       environment: "preview",
+      env: stagingEnv,
     });
+    expect(JSON.stringify(eas)).not.toContain("EXPO_PUBLIC_SUPABASE_ANON_KEY");
+    expect(eas.build.production?.env?.EXPO_PUBLIC_SUPABASE_URL).toBeUndefined();
+    expect(eas.build.production?.env?.EXPO_PUBLIC_CATALOG_SOURCE).not.toBe("staging");
     expect(eas.build.production).toEqual({
       distribution: "internal",
       env: { EXPO_PUBLIC_CATALOG_SOURCE: "bundled" },

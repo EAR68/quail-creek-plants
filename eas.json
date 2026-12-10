@@ -7,13 +7,21 @@
     "staging": {
       "distribution": "internal",
       "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_CATALOG_SOURCE": "staging",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://hygtvkiwgcqxmzxjvpwl.supabase.co"
+      },
       "android": {
         "buildType": "apk"
       }
     },
     "staging-ios": {
       "distribution": "store",
-      "environment": "preview"
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_CATALOG_SOURCE": "staging",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://hygtvkiwgcqxmzxjvpwl.supabase.co"
+      }
     },
     "production": {
       "distribution": "internal",

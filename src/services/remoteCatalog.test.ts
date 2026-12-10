@@ -1040,9 +1040,12 @@ describe("staging catalog", () => {
       if (text.includes(secretWord) || /service_role|SUPABASE_SERVICE_ROLE/.test(text)) offenders.push(file);
       const hosts = text.match(/https:\/\/[a-z0-9]+\.supabase\.co/g) ?? [];
       const productionUrl = "https://uagcaktdfuydmthawjig.supabase.co";
+      const stagingUrl = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
       const inSource = file.includes(`${path.sep}src${path.sep}`) || file.includes(`${path.sep}scripts${path.sep}`);
+      const inEas = file.endsWith(`${path.sep}eas.json`);
       for (const host of hosts) {
-        if (inSource || host !== productionUrl) offenders.push(`${file} ${host}`);
+        if (inSource) offenders.push(`${file} ${host}`);
+        else if (host !== productionUrl && !(inEas && host === stagingUrl)) offenders.push(`${file} ${host}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -1055,6 +1058,7 @@ describe("staging catalog", () => {
     const eas = JSON.parse(easText.replace(/^\s*\/\/.*$/gm, "")) as {
       build: {
         staging: { environment?: string; env?: Record<string, string> };
+        "staging-ios"?: { environment?: string; env?: Record<string, string> };
         production?: { env?: Record<string, string> };
         "ios-store"?: { environment?: string; env?: Record<string, string> };
         "play-store"?: {
@@ -1065,13 +1069,34 @@ describe("staging catalog", () => {
         };
       };
     };
+    const stagingProject = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
+    const productionProject = "https://uagcaktdfuydmthawjig.supabase.co";
+    const stagingCatalog = readCatalogEnv({
+      EXPO_PUBLIC_CATALOG_SOURCE: eas.build.staging.env?.EXPO_PUBLIC_CATALOG_SOURCE,
+      EXPO_PUBLIC_SUPABASE_URL: eas.build.staging.env?.EXPO_PUBLIC_SUPABASE_URL,
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: "publishable-from-eas-environment",
+    });
     expect(eas.build.staging.environment).toBe("preview");
-    expect(eas.build.staging.env).toBeUndefined();
+    expect(eas.build.staging.env).toEqual({
+      EXPO_PUBLIC_CATALOG_SOURCE: "staging",
+      EXPO_PUBLIC_SUPABASE_URL: stagingProject,
+    });
+    expect(stagingCatalog).toEqual({
+      remote: true,
+      supabaseUrl: stagingProject,
+      anonKey: "publishable-from-eas-environment",
+    });
+    expect(eas.build["staging-ios"]?.environment).toBe("preview");
+    expect(eas.build["staging-ios"]?.env).toEqual(eas.build.staging.env);
     expect(JSON.stringify(eas)).not.toContain("EXPO_PUBLIC_SUPABASE_ANON_KEY");
+    expect(JSON.stringify(eas.build.production)).not.toContain(stagingProject);
+    expect(JSON.stringify(eas.build["ios-store"])).not.toContain(stagingProject);
+    expect(JSON.stringify(eas.build["play-store"])).not.toContain(stagingProject);
     expect(eas.build.production?.env?.EXPO_PUBLIC_CATALOG_SOURCE).not.toBe("staging");
+    expect(eas.build.production?.env?.EXPO_PUBLIC_SUPABASE_URL).toBeUndefined();
     expect(eas.build["ios-store"]?.environment).toBe("production");
     expect(eas.build["ios-store"]?.env?.EXPO_PUBLIC_CATALOG_SOURCE).toBe("remote");
-    expect(eas.build["ios-store"]?.env?.EXPO_PUBLIC_SUPABASE_URL).toBe("https://uagcaktdfuydmthawjig.supabase.co");
+    expect(eas.build["ios-store"]?.env?.EXPO_PUBLIC_SUPABASE_URL).toBe(productionProject);
     expect(eas.build["play-store"]).toEqual({
       distribution: "store",
       environment: "production",
