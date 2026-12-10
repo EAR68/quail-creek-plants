@@ -19,13 +19,20 @@ const CODES = [
   "request_mismatch",
   "revision_missing",
   "bad_request",
+  "possible_duplicate",
+  "plant_not_found",
+  "bad_location_id",
+  "too_far_from_community",
+  "photo_not_uploaded",
+  "too_many_photos",
+  "not_added_in_field",
 ] as const;
 
 /** A save that has not answered by now is abandoned (VC48-02). */
 export const ADMIN_SAVE_TIMEOUT_MS = 15_000;
 
 export function adminErrorCode(message: string): string {
-  const found = CODES.find((code) => message.includes(code));
+  const found = [...CODES].sort((left, right) => right.length - left.length).find((code) => message.includes(code));
   return found ?? "save_failed";
 }
 
@@ -40,9 +47,31 @@ export function adminErrorCopy(code: string): string {
   if (code === "spot_changed") return "Someone else moved this spot. Your edit was not saved.";
   if (code === "same_plant_overlap") return "That spot already has this plant.";
   if (code === "too_far") return "This move is farther than usual. Save it only if you mean to.";
+  if (code === "too_far_from_community") return "Too far from Quail Creek. This spot is more than 5 km from the clubhouse. Move the pin closer, or use your current location.";
+  if (code === "possible_duplicate") return "This plant already has a spot nearby.";
+  if (code === "plant_not_found") return "That plant isn't in the catalog.";
+  if (code === "not_added_in_field") return "Only a spot added with Add plant here can be removed here.";
+  if (code === "photo_not_uploaded" || code === "too_many_photos") return "Couldn't save the photo. Please try again.";
   if (code === "could_not_save" || code === "timeout") return "Couldn't save. Check your connection.";
   if (code === "session_expired") return "Your team sign-in expired. Sign in again.";
   return "Couldn't save. Please try again.";
+}
+
+/**
+ * admin_add_location answers a nearby pin with HTTP 200 and ok:false, so the
+ * nearby spot id is not lost in an exception.
+ */
+export function softAdminCode(data: unknown): { code: string; nearLocationId: string | null; meters: number | null } | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const record = data as Record<string, unknown>;
+  if (record.ok !== false || typeof record.code !== "string") return null;
+  const near = record.near_location_id;
+  const meters = record.meters;
+  return {
+    code: record.code,
+    nearLocationId: typeof near === "string" ? near : null,
+    meters: typeof meters === "number" ? meters : null,
+  };
 }
 
 /** The same errors, worded for an undo. */

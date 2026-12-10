@@ -162,7 +162,7 @@ async function openSheet(tree: ReactTestRenderer, ref: { current: FieldCheckHand
 }
 
 /** Writes only: the check read (admin_spot_checks, VC50-06) is not an edit. */
-const writeCalls = () => env.rpc.mock.calls.filter(([input]) => input.name !== "admin_spot_checks");
+const writeCalls = () => env.rpc.mock.calls.filter(([input]) => input.name !== "admin_spot_checks" && input.name !== "admin_my_added_locations");
 const confirmCalls = () => env.rpc.mock.calls.filter(([input]) => input.name === "admin_confirm_spot");
 
 describe("FieldCheckMode", () => {

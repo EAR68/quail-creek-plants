@@ -34,6 +34,7 @@ const USED = [
   "android.permission.INTERNET",
   "android.permission.ACCESS_NETWORK_STATE",
   "android.permission.VIBRATE",
+  "android.permission.CAMERA",
 ] as const;
 
 const ABIS = ["armeabi-v7a", "arm64-v8a"] as const;
@@ -51,6 +52,8 @@ type AppConfig = {
       buildNumber?: string;
       infoPlist?: {
         NSLocationWhenInUseUsageDescription?: string;
+        NSCameraUsageDescription?: string;
+        NSPhotoLibraryUsageDescription?: string;
         NSMotionUsageDescription?: string;
         ITSAppUsesNonExemptEncryption?: boolean;
       };
@@ -75,7 +78,13 @@ type EasConfig = {
     staging?: {
       distribution?: string;
       environment?: string;
+      env?: Record<string, string>;
       android?: { buildType?: string };
+    };
+    "staging-ios"?: {
+      distribution?: string;
+      environment?: string;
+      env?: Record<string, string>;
     };
     production: {
       distribution?: string;
@@ -167,8 +176,8 @@ describe("app config", () => {
     expect(app.expo.owner).toBe("ear168");
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(56);
-    expect(app.expo.ios?.buildNumber).toBe("21");
+    expect(app.expo.android?.versionCode).toBe(59);
+    expect(app.expo.ios?.buildNumber).toBe("25");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -189,11 +198,30 @@ describe("app config", () => {
       },
       android: { buildType: "app-bundle" },
     });
+    const stagingUrl = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
+    const stagingEnv = {
+      EXPO_PUBLIC_CATALOG_SOURCE: "staging",
+      EXPO_PUBLIC_SUPABASE_URL: stagingUrl,
+    };
+    const universalApk = "armeabi-v7a,arm64-v8a,x86,x86_64";
     expect(eas.build.staging).toEqual({
       distribution: "internal",
       environment: "preview",
+      env: { ...stagingEnv, ORG_GRADLE_PROJECT_reactNativeArchitectures: universalApk },
       android: { buildType: "apk" },
     });
+    expect(eas.build["staging-ios"]).toEqual({
+      distribution: "store",
+      environment: "preview",
+      env: stagingEnv,
+    });
+    expect(eas.build["staging-ios"]?.env?.ORG_GRADLE_PROJECT_reactNativeArchitectures).toBeUndefined();
+    expect(eas.build.production?.env?.ORG_GRADLE_PROJECT_reactNativeArchitectures).toBeUndefined();
+    expect(JSON.stringify(eas.build["ios-store"])).not.toContain("reactNativeArchitectures");
+    expect(JSON.stringify(eas.build["play-store"])).not.toContain("reactNativeArchitectures");
+    expect(JSON.stringify(eas)).not.toContain("EXPO_PUBLIC_SUPABASE_ANON_KEY");
+    expect(eas.build.production?.env?.EXPO_PUBLIC_SUPABASE_URL).toBeUndefined();
+    expect(eas.build.production?.env?.EXPO_PUBLIC_CATALOG_SOURCE).not.toBe("staging");
     expect(eas.build.production).toEqual({
       distribution: "internal",
       env: { EXPO_PUBLIC_CATALOG_SOURCE: "bundled" },
@@ -205,13 +233,13 @@ describe("app config", () => {
   it("asks iOS only for location while the app is in use", async () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(56);
-    expect(app.expo.ios?.buildNumber).toBe("21");
+    expect(app.expo.android?.versionCode).toBe(59);
+    expect(app.expo.ios?.buildNumber).toBe("25");
     const motion =
-      "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.";
+      "Wendalong does not use motion data. This message is required by a built-in software library.";
     expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
     expect(locationPlugin(app)).toMatchObject({
-      locationWhenInUsePermission: "Quail Creek Wonder uses your location to show the plants closest to you.",
+      locationWhenInUsePermission: "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
       locationAlwaysAndWhenInUsePermission: false,
       locationAlwaysPermission: false,
     });
@@ -221,21 +249,43 @@ describe("app config", () => {
     expect(plist).toContain("<key>NSLocationWhenInUseUsageDescription</key>");
     expect(plist).toContain("<key>NSMotionUsageDescription</key>");
     expect(plist).toContain(motion);
+    const usage = [...plist.matchAll(/<key>(NS\w+UsageDescription)<\/key>\s*<string>([^<]*)<\/string>/g)];
+    expect(usage.map((match) => match[1])).toEqual(expect.arrayContaining(["NSMotionUsageDescription", "NSLocationWhenInUseUsageDescription"]));
+    for (const match of usage) expect(match[2]).not.toContain("Quail Creek Wonder");
+    expect(plist).not.toContain("QuailCreekWonder");
+    expect(plist).not.toContain("<key>NSFaceIDUsageDescription</key>");
     expect(plist).not.toContain("<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>");
     expect(plist).not.toContain("<key>NSLocationAlwaysUsageDescription</key>");
     expect(plist).not.toContain("<key>UIBackgroundModes</key>");
   }, 180000);
 
+  it("does not name Quail Creek Wonder in any iOS permission string", () => {
+    const app = readApp();
+    const info = app.expo.ios?.infoPlist ?? {};
+    const permissions = Object.entries(info).filter(([key]) => key.endsWith("UsageDescription"));
+    expect(permissions.length).toBeGreaterThan(0);
+    for (const [, value] of permissions) expect(String(value)).not.toContain("Quail Creek Wonder");
+    const secure = app.expo.plugins?.find(
+      (entry): entry is [string, { faceIDPermission?: string | false }] =>
+        Array.isArray(entry) && entry[0] === "expo-secure-store",
+    );
+    expect(secure?.[1].faceIDPermission).toBe(false);
+  });
+
   it("identifies the iOS app and explains location in plain words", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("21");
+    expect(ios?.buildNumber).toBe("25");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
-      "Quail Creek Wonder uses your location to show the plants closest to you.",
+      "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
     );
-    expect(app.expo.android?.versionCode).toBe(56);
+    expect(ios?.infoPlist?.NSCameraUsageDescription).toBe("Wendalong uses the camera to photograph a plant.");
+    expect(ios?.infoPlist?.NSPhotoLibraryUsageDescription).toBe(
+      "Wendalong uses your photo library so you can add a photo of a plant.",
+    );
+    expect(app.expo.android?.versionCode).toBe(59);
   });
 
   it("locks the phone build to portrait", () => {
@@ -251,7 +301,7 @@ describe("app config", () => {
     const android = app.expo.android;
     expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(56);
+    expect(android?.versionCode).toBe(59);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);

@@ -57,12 +57,48 @@ import { baseFor, readSpotBases, recordBase, serverPosition, type SpotBases, wri
 import {
   FIELD_QUEUE_KEY,
   enqueueFieldEdit,
+  pendingFieldEdits,
   queueForUser,
   retryFieldEdit,
   undoQueuedEdit,
   type FieldQueueItem,
 } from "@/services/fieldQueue";
-import { applyFlush, flushPending, requeueStaleSaving, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
+import { AddPlantPhotos, AddPlantPicker, AddPlantPinExtras, TooFarBox } from "@/components/AddPlantHere";
+import {
+  duplicateDialogBody,
+  duplicateFromServer,
+  parseOwnYardSpots,
+  yardSpotChip,
+  RECENT_PLANTS_KEY,
+  TOO_FAR_BODY,
+  TOO_FAR_TITLE,
+  addLocationQueue,
+  addedLocationSave,
+  addedToast,
+  beyondCommunity,
+  duplicateCardCopy,
+  duplicatePlaceLabel,
+  fieldLocationId,
+  PHOTO_MAX,
+  fieldPhotoCount,
+  fieldPhotoSlotCopy,
+  remainingFieldPhotoSlots,
+  findDuplicate,
+  photoCaption,
+  photosWithinCap,
+  queuedFieldPhotoCount,
+  planUndoAdded,
+  queuedAddsForPlant,
+  recentPlantIds,
+  rememberRecentPlant,
+  retargetPhotos,
+  type DuplicateHit,
+} from "@/data/addPlantHere";
+import { deleteStoredPhoto, pickFieldPhotos, recoverPendingFieldPhoto } from "@/services/fieldPhotoCapture";
+import { CLUBHOUSE } from "@/data/plantSpots";
+import { callAdminRpc } from "@/services/adminRpc";
+import { readCatalogEnv } from "@/services/remoteCatalog";
+import { applyFlush, flushPending, requeueStaleSaving, saveFailureKind, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
 import { WifiOffIcon } from "@/components/WifiOffIcon";
 import { AppText } from "@/components/ui";
 import { theme } from "@/theme/theme";
@@ -117,6 +153,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   onBarBottom?: (bottom: number) => void;
   onCheckedToday?: (locationIds: readonly string[]) => void;
   onQueued?: (items: readonly { spotId: string; latitude: number; longitude: number }[]) => void;
+  /** Pins created in this visit, including a pending yard the catalog does not show yet. */
+  onAddedPins?: (items: readonly { plantId: string; number: number; name: string; locationId: string; latitude: number; longitude: number; pending: boolean; waiting: boolean; chip?: string }[]) => void;
+  /** Web harness only: open the add-pin step without GPS. */
+  previewAdd?: { privateYard: boolean; ownerOk: boolean; tooFar: boolean };
   onOfflineChange?: (offline: boolean) => void;
   refreshAccessToken: () => Promise<string | null>;
   onClose: () => void;
@@ -133,8 +173,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
   const [askLarge, setAskLarge] = useState(false);
-  const [askLeave, setAskLeave] = useState<"move" | "queue" | null>(null);
-  const [toast, setToast] = useState<{ spot: number; at: number; requestId: string; queued?: boolean } | null>(null);
+  const [askLeave, setAskLeave] = useState<"move" | "queue" | "add" | null>(null);
+  const [toast, setToast] = useState<{ spot: number; at: number; requestId: string; queued?: boolean; message?: string; locationId?: string } | null>(null);
   const [screenReader, setScreenReader] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [queue, setQueue] = useState<FieldQueueItem[]>([]);
@@ -161,6 +201,29 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const [gpsLine, setGpsLine] = useState<string | null>(null);
   const [gpsWeak, setGpsWeak] = useState(false);
   const [online, setOnline] = useState(true);
+  const [addFlow, setAddFlow] = useState<{
+    step: "pick" | "pin" | "photos";
+    plantId: string | null;
+    plantName: string;
+    requestId: string;
+    privateYard: boolean;
+    ownerOk: boolean;
+    photos: { photoId: string; localPath: string; caption: string }[];
+    accuracyM: number | null;
+    finding: boolean;
+    query: string;
+    showAll: boolean;
+    saving: boolean;
+    denied: boolean;
+    allowNearby: boolean;
+  } | null>(null);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [sessionSpots, setSessionSpots] = useState<SpotRef[]>([]);
+  const [addedVisit, setAddedVisit] = useState<Record<string, { name: string; photos: number; pending: boolean; chip?: string }>>({});
+  const [askDuplicate, setAskDuplicate] = useState<(DuplicateHit & { plant: string }) | null>(null);
+  const gpsFix = useRef<{ latitude: number; longitude: number; accuracy: number | null } | null>(null);
+  const addStep = useRef(addFlow?.step ?? null);
+  addStep.current = addFlow?.step ?? null;
   /** The move-mode map strip: 40% of the screen when the controls still fit, never under 30%; 35% with the bar at 1.5x up (VC50-07, VC53 item 3); 35% offline (VC54 b). */
   const moveStripMin = moveStripMinHeight({ screenHeight: screen.height, topChrome, fontScale: props.fontScale, safeBottom, offline: !online });
   const [waiting, setWaiting] = useState(false);
@@ -233,6 +296,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   }, [toast]);
 
   function spotFrom(plantId: string, number: number): SpotRef | null {
+    const session = sessionSpots.find((spot) => spot.plantId === plantId && spot.number === number);
+    if (session) return session;
     const plant = props.plants.find((item) => item.id === plantId);
     if (!plant) return null;
     const spot = visibleSpots(plant.locations)[number - 1];
@@ -353,7 +418,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       gesture: props.mapGesture,
       followMap: phase !== "saving",
     });
-    if (next.draft.latitude !== draft.latitude || next.draft.longitude !== draft.longitude) setDraft(next.draft);
+    if (next.draft.latitude !== draft.latitude || next.draft.longitude !== draft.longitude) {
+      setDraft(next.draft);
+      if (props.mapGesture && addStep.current === "pin") setSource("drag");
+    }
     const key = `${props.mapCenter.latitude},${props.mapCenter.longitude}`;
     if (phase !== "saving" && next.recenter && pulledCenter.current !== key) {
       pulledCenter.current = key;
@@ -363,12 +431,26 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
 
   const mine = props.userId ? queueForUser(queue, props.userId) : [];
   const queuedPins = mine
-    .filter((item) => item.status === "pending" || item.status === "saving")
+    .filter((item) => (item.kind === "move" || item.kind === "confirm" || item.kind === "undo") && (item.status === "pending" || item.status === "saving"))
     .map((item) => ({ spotId: item.spotId, latitude: item.lat, longitude: item.lon }));
   const queuedKey = JSON.stringify(queuedPins);
   useEffect(() => {
     latest.current.onQueued?.(JSON.parse(queuedKey) as typeof queuedPins);
   }, [queuedKey]);
+  const addedKey = JSON.stringify(sessionSpots.map((spot) => ({
+    plantId: spot.plantId,
+    number: spot.number,
+    name: spot.name,
+    locationId: spot.locationId,
+    latitude: spot.latitude,
+    longitude: spot.longitude,
+    pending: addedVisit[spot.locationId]?.pending === true,
+    chip: addedVisit[spot.locationId]?.chip,
+    waiting: mine.some((item) => item.kind === "add_location" && item.spotId === spot.locationId && item.status !== "failed"),
+  })));
+  useEffect(() => {
+    latest.current.onAddedPins?.(JSON.parse(addedKey));
+  }, [addedKey]);
   useEffect(() => {
     if (!moving && !selected) latest.current.onPanelHeight?.(0);
   }, [moving, selected]);
@@ -422,6 +504,28 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   const stepsInView = stepBox.height > 0 && stepBox.y + stepBox.height <= panelFit.y + panelFit.view + 1;
   const showMoreCue = moreBelow && !stepsInView;
   const footerStacked = scaleAtLeast(props.fontScale, 1.5);
+  const placing = addFlow?.step === "pin" && Boolean(draft);
+  const addDuplicate = placing && addFlow?.plantId && draft
+    ? findDuplicate({
+        plantId: addFlow.plantId,
+        latitude: draft.latitude,
+        longitude: draft.longitude,
+        spots: props.plants.flatMap((plant) =>
+          visibleSpots(plant.locations)
+            .filter((spot) => spot.id)
+            .map((spot) => ({
+              id: spot.id ?? "",
+              plantId: plant.id,
+              latitude: spot.latitude,
+              longitude: spot.longitude,
+              pathName: spot.pathName,
+            })),
+        ),
+        queued: queuedAddsForPlant(mine, addFlow.plantId),
+      })
+    : null;
+  const addTooFar = placing && draft ? beyondCommunity(draft) : false;
+  const failedAdd = mine.find((item) => item.kind === "add_location" && item.status === "failed") ?? null;
   const toastOpen = toast ? undoToastVisible({ shownAt: toast.at, now, screenReader, dismissed: false }) : false;
 
   function chooseStep(next: Step) {
@@ -466,7 +570,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   }
 
   async function applyCurrentLocation() {
-    if (!selected) return;
+    if (!selected && addStep.current !== "pin") return;
     const permission = await Location.requestForegroundPermissionsAsync();
     if (permission.status !== "granted") {
       setGpsLine("GPS accuracy unknown");
@@ -480,7 +584,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       accuracy: typeof current.coords.accuracy === "number" ? current.coords.accuracy : null,
     };
     const copy = gpsAccuracyCopy(fix.accuracy);
-    beginMove(selected, { latitude: fix.latitude, longitude: fix.longitude }, "gps", copy.line, copy.weak);
+    gpsFix.current = fix;
+    if (addStep.current === "pin") {
+      setSource("gps");
+      setDraft({ latitude: fix.latitude, longitude: fix.longitude });
+      setGpsLine(copy.line);
+      setGpsWeak(copy.weak);
+      setAddFlow((flow) => flow ? { ...flow, accuracyM: fix.accuracy, finding: false } : flow);
+      props.onCenter(fix.latitude, fix.longitude);
+      return;
+    }
+    if (selected) beginMove(selected, { latitude: fix.latitude, longitude: fix.longitude }, "gps", copy.line, copy.weak);
   }
 
   function persist(next: FieldQueueItem[]) {
@@ -637,7 +751,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   async function flushQueue() {
     if (!props.userId || !onlineRef.current) return;
     const userId = props.userId;
-    const pending = queueRef.current.filter((item) => item.userId === userId && item.status === "pending");
+    const pending = pendingFieldEdits(queueRef.current, userId);
     if (!pending.length) {
       setWaiting(false);
       return;
@@ -673,11 +787,13 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         }
         props.onRefreshCatalog();
       }
-      if (outcome.rejected.length) {
-        setNotice({ message: adminErrorCopy(outcome.rejected[0]?.code ?? "spot_changed"), retry: () => setNotice(null) });
+      const rejectedCode = outcome.rejected[0]?.code ?? "";
+      if (outcome.rejected.length && rejectedCode !== "possible_duplicate" && rejectedCode !== "too_far_from_community" && rejectedCode !== "dropped_with_location") {
+        setNotice({ message: adminErrorCopy(rejectedCode || "spot_changed"), retry: () => setNotice(null) });
       }
       if (outcome.stopped) {
-        setNotice({ message: adminErrorCopy("could_not_save"), retry: () => { setNotice(null); void flushRef.current(); } });
+        const code = outcome.stopped === "session_expired" ? "session_expired" : "could_not_save";
+        setNotice({ message: adminErrorCopy(code), retry: () => { setNotice(null); void flushRef.current(); } });
       }
     });
   }
@@ -701,6 +817,543 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     return () => sub.remove();
   }, []);
 
+  const recoveredPhoto = useRef<{ photoId: string; localPath: string } | null>(null);
+
+  useEffect(() => {
+    if (!props.userId) return;
+    AsyncStorage.getItem(RECENT_PLANTS_KEY).then((text) => {
+      const store = text ? JSON.parse(text) as Record<string, string[]> : null;
+      setRecentIds(recentPlantIds(store, props.userId));
+    }).catch(() => undefined);
+    void recoverPendingFieldPhoto().then((photo) => {
+      if (photo) recoveredPhoto.current = { photoId: photo.photoId, localPath: photo.localPath };
+    });
+  }, [props.userId]);
+
+  useEffect(() => {
+    if (!props.previewAdd) return;
+    const plant = props.plants[0];
+    if (!plant) return;
+    const at = props.previewAdd.tooFar
+      ? { latitude: CLUBHOUSE.latitude + 0.08, longitude: CLUBHOUSE.longitude }
+      : { latitude: CLUBHOUSE.latitude, longitude: CLUBHOUSE.longitude };
+    setAddFlow({
+      step: "pin",
+      plantId: plant.id,
+      plantName: plant.commonName,
+      requestId: "00000000-0000-4000-8000-000000000001",
+      privateYard: props.previewAdd.privateYard,
+      ownerOk: props.previewAdd.ownerOk,
+      photos: [],
+      accuracyM: 6,
+      finding: false,
+      query: "",
+      showAll: false,
+      saving: false,
+      denied: false,
+      allowNearby: false,
+    });
+    setSelected({ plantId: plant.id, number: 0, name: plant.commonName, locationId: "", latitude: at.latitude, longitude: at.longitude });
+    setOrigin(at);
+    setDraft(at);
+    setSource("gps");
+    setGpsLine("GPS accuracy ±6 m");
+    setGpsWeak(false);
+    setMoving(true);
+  }, [props.previewAdd, props.plants]);
+
+  useEffect(() => {
+    if (!props.accessToken || props.previewAdd) return;
+    let cancelled = false;
+    const env = readCatalogEnv({
+      EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+      EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+    });
+    if (!env.supabaseUrl || !env.anonKey) return;
+    void callAdminRpc({
+      origin: env.supabaseUrl,
+      anonKey: env.anonKey,
+      accessToken: props.accessToken,
+      name: "admin_my_added_locations",
+      body: {},
+    }).then((result) => {
+      if (cancelled || !result.ok) return;
+      const spots = parseOwnYardSpots(result.data);
+      if (!spots.length) return;
+      setSessionSpots((current) => {
+        const ids = new Set(current.map((spot) => spot.locationId));
+        const extra = spots.filter((spot) => !ids.has(spot.locationId)).map((spot, index) => ({
+          plantId: spot.plantId,
+          number: 11001 + index,
+          name: props.plants.find((plant) => plant.id === spot.plantId)?.commonName ?? spot.plantId,
+          locationId: spot.locationId,
+          latitude: spot.latitude,
+          longitude: spot.longitude,
+        }));
+        return extra.length ? [...current, ...extra] : current;
+      });
+      setAddedVisit((current) => {
+        const next = { ...current };
+        for (const spot of spots) {
+          if (next[spot.locationId]) continue;
+          const chip = yardSpotChip(spot.status);
+          next[spot.locationId] = {
+            name: props.plants.find((plant) => plant.id === spot.plantId)?.commonName ?? spot.plantId,
+            photos: 0,
+            pending: chip === "Pending",
+            chip,
+          };
+        }
+        return next;
+      });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.accessToken, props.previewAdd, props.plants]);
+
+  async function startAdd() {
+    setSelected(null);
+    setGroup([]);
+    setAddFlow({
+      step: "pick",
+      plantId: null,
+      plantName: "",
+      requestId: newRequestId(),
+      privateYard: false,
+      ownerOk: false,
+      photos: [],
+      accuracyM: null,
+      finding: true,
+      query: "",
+      showAll: false,
+      saving: false,
+      denied: false,
+      allowNearby: false,
+    });
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== "granted") {
+      setAddFlow((flow) => flow ? { ...flow, finding: false } : flow);
+      return;
+    }
+    try {
+      const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const accuracy = typeof current.coords.accuracy === "number" ? current.coords.accuracy : null;
+      gpsFix.current = { latitude: current.coords.latitude, longitude: current.coords.longitude, accuracy };
+      setAddFlow((flow) => flow ? { ...flow, accuracyM: accuracy, finding: false } : flow);
+    } catch {
+      setAddFlow((flow) => flow ? { ...flow, finding: false } : flow);
+    }
+  }
+
+  function openAddPin(plant: { id: string; commonName: string }) {
+    const fix = gpsFix.current;
+    const at = fix ?? props.mapCenter ?? { latitude: CLUBHOUSE.latitude, longitude: CLUBHOUSE.longitude };
+    const copy = gpsAccuracyCopy(fix?.accuracy ?? null);
+    setAddFlow((flow) => flow ? {
+      ...flow,
+      step: "pin",
+      plantId: plant.id,
+      plantName: plant.commonName,
+      accuracyM: fix?.accuracy ?? flow.accuracyM,
+      finding: !fix,
+    } : flow);
+    setSelected({ plantId: plant.id, number: 0, name: plant.commonName, locationId: "", latitude: at.latitude, longitude: at.longitude });
+    setOrigin(at);
+    setDraft(at);
+    setSource(fix ? "gps" : "drag");
+    setGpsLine(fix ? copy.line : null);
+    setGpsWeak(fix ? copy.weak : true);
+    setMoving(true);
+    setPhase("edit");
+    props.onCenter(at.latitude, at.longitude);
+  }
+
+  function goToPhotos() {
+    setMoving(false);
+    setAddFlow((current) => {
+      if (!current) return current;
+      const recovered = recoveredPhoto.current;
+      recoveredPhoto.current = null;
+      const photos = recovered && current.photos.length < 5
+        ? [...current.photos, { photoId: recovered.photoId, localPath: recovered.localPath, caption: photoCaption(current.plantName) }]
+        : current.photos;
+      return { ...current, step: "photos", photos };
+    });
+  }
+
+  async function addPhotos(source: "camera" | "library", replaceId?: string) {
+    const flow = addFlow;
+    if (!flow) return;
+    const remaining = replaceId ? 1 : Math.max(0, PHOTO_MAX - flow.photos.length);
+    if (!remaining) return;
+    const picked = await pickFieldPhotos({ source, remaining });
+    if (picked.denied && source === "camera") {
+      setAddFlow((current) => current ? { ...current, denied: true } : current);
+      return;
+    }
+    setAddFlow((current) => {
+      if (!current) return current;
+      const caption = photoCaption(current.plantName);
+      const next = picked.photos.map((photo) => ({ photoId: photo.photoId, localPath: photo.localPath, caption }));
+      if (replaceId) {
+        const old = current.photos.find((item) => item.photoId === replaceId);
+        void deleteStoredPhoto(old?.localPath);
+        return { ...current, denied: false, photos: current.photos.map((item) => (item.photoId === replaceId ? next[0] ?? item : item)) };
+      }
+      return { ...current, denied: false, photos: [...current.photos, ...next].slice(0, PHOTO_MAX) };
+    });
+  }
+
+  function rememberPlant(plantId: string) {
+    if (!props.userId) return;
+    const userId = props.userId;
+    AsyncStorage.getItem(RECENT_PLANTS_KEY).then((text) => {
+      const store = text ? JSON.parse(text) as Record<string, string[]> : {};
+      const next = rememberRecentPlant(store, userId, plantId);
+      setRecentIds(next[userId] ?? []);
+      return AsyncStorage.setItem(RECENT_PLANTS_KEY, JSON.stringify(next));
+    }).catch(() => undefined);
+  }
+
+  function showSessionPin(input: { locationId: string; plantId: string; name: string; latitude: number; longitude: number; pending: boolean; photos: number; chip?: string }) {
+    setAddedVisit((current) => ({ ...current, [input.locationId]: { name: input.name, photos: input.photos, pending: input.pending, chip: input.chip } }));
+    setSessionSpots((current) => {
+      const without = current.filter((spot) => spot.locationId !== input.locationId);
+      return [...without, {
+        plantId: input.plantId,
+        number: 10001 + without.length,
+        name: input.name,
+        locationId: input.locationId,
+        latitude: input.latitude,
+        longitude: input.longitude,
+      }];
+    });
+  }
+
+  function failedAddCopy(item: FieldQueueItem): string {
+    if (item.failureCode === "too_far_from_community") return `${TOO_FAR_TITLE}. ${TOO_FAR_BODY}`;
+    if (item.failureCode === "possible_duplicate") {
+      const near = props.plants.flatMap((plant) => plant.locations.map((spot) => ({ plant, spot }))).find((row) => row.spot.id === item.nearLocationId);
+      return `⚠ ${duplicatePlaceLabel(near?.plant.commonName ?? item.plantName ?? "This plant", near?.spot.pathName)} was already added nearby.`;
+    }
+    return `⚠ Couldn't save the new ${item.plantName ?? "plant"} spot.`;
+  }
+
+  function retryFailedAdd(item: FieldQueueItem) {
+    persist(queue.map((entry) => {
+      const samePin = entry.requestId === item.requestId || (entry.kind === "add_photo" && (entry.locationId ?? entry.spotId.split("#")[0]) === item.spotId);
+      return samePin ? { ...entry, status: "pending" as const } : entry;
+    }));
+  }
+
+  function discardFailedAdd(item: FieldQueueItem) {
+    const photos = queue.filter((entry) => entry.kind === "add_photo" && (entry.locationId ?? entry.spotId.split("#")[0]) === item.spotId);
+    for (const photo of photos) void deleteStoredPhoto(photo.localPath);
+    persist(queue.filter((entry) => entry.requestId !== item.requestId && !photos.some((photo) => photo.requestId === entry.requestId)));
+    setSessionSpots((current) => current.filter((spot) => spot.locationId !== item.spotId));
+  }
+
+  function reopenFailedAdd(item: FieldQueueItem) {
+    discardFailedAdd(item);
+    const plant = props.plants.find((entry) => entry.id === item.plantId);
+    if (!plant) return;
+    gpsFix.current = { latitude: item.lat, longitude: item.lon, accuracy: item.accuracyM ?? null };
+    setAddFlow({
+      step: "pin",
+      plantId: plant.id,
+      plantName: plant.commonName,
+      requestId: item.requestId,
+      privateYard: item.privateYard === true,
+      ownerOk: item.ownerOk === true,
+      photos: [],
+      accuracyM: item.accuracyM ?? null,
+      finding: false,
+      query: "",
+      showAll: false,
+      saving: false,
+      denied: false,
+      allowNearby: false,
+    });
+    openAddPin(plant);
+  }
+
+  function slotsFor(locationId: string): number {
+    const plant = props.plants.find((item) => item.locations.some((spot) => spot.id === locationId) || item.photos.some((photo) => photo.locationId === locationId));
+    return remainingFieldPhotoSlots(fieldPhotoCount(plant?.photos ?? [], locationId) + queuedFieldPhotoCount(queue, locationId));
+  }
+
+  function retargetFailedAdd(item: FieldQueueItem) {
+    if (!item.nearLocationId || !props.userId) return;
+    const room = slotsFor(item.nearLocationId);
+    if (room <= 0) {
+      setNotice({ message: fieldPhotoSlotCopy(0), retry: () => setNotice(null) });
+      return;
+    }
+    const next = retargetPhotos({ queue, userId: props.userId, locationId: item.spotId, nearLocationId: item.nearLocationId, now: Date.now(), room });
+    for (const path of next.droppedPaths) void deleteStoredPhoto(path);
+    persist(next.queue.map((entry) => entry.kind === "add_photo" ? { ...entry, status: "pending" as const } : entry));
+    setSessionSpots((current) => current.filter((spot) => spot.locationId !== item.spotId));
+    if (next.droppedPaths.length) setNotice({ message: fieldPhotoSlotCopy(0), retry: () => setNotice(null) });
+    void flushQueue();
+  }
+
+  async function saveFailedAsNew(item: FieldQueueItem) {
+    if (!props.userId || !item.plantId) return;
+    const photos = queue.filter((entry) => entry.kind === "add_photo" && (entry.locationId ?? entry.spotId.split("#")[0]) === item.spotId);
+    const requestId = newRequestId();
+    const rebuilt = addLocationQueue({
+      userId: props.userId,
+      plantId: item.plantId,
+      plantName: item.plantName ?? item.plantId,
+      requestId,
+      latitude: item.lat,
+      longitude: item.lon,
+      source: item.source ?? "drag",
+      accuracyM: item.accuracyM ?? null,
+      privateYard: item.privateYard === true,
+      ownerOk: item.ownerOk === true,
+      allowNearby: true,
+      photos: photos.map((photo) => ({ photoId: photo.photoId ?? photo.requestId, localPath: photo.localPath ?? "", caption: photo.caption ?? "" })),
+      now: Date.now(),
+    });
+    const without = queue.filter((entry) => entry.requestId !== item.requestId && !photos.some((photo) => photo.requestId === entry.requestId));
+    persist(rebuilt.reduce((next, entry) => enqueueFieldEdit(next, entry), without));
+  }
+
+  async function saveAddedLocation(allowNearby: boolean, existingId?: string) {
+    const plantId = addFlow?.plantId;
+    if (!plantId || !draft || !props.userId) return;
+    if (!existingId && addDuplicate && !allowNearby) {
+      setAskDuplicate({ ...addDuplicate, plant: addFlow?.plantName ?? "This plant" });
+      return;
+    }
+    const flow = addFlow;
+    if (!flow) return;
+    const userId = props.userId;
+    const point = draft;
+    const saveState = addedLocationSave({ privateYard: flow.privateYard, ownerOk: flow.ownerOk });
+    let drafts = flow.photos;
+    if (existingId) {
+      const plant = props.plants.find((item) => item.id === plantId);
+      const used = fieldPhotoCount(plant?.photos ?? [], existingId) + queuedFieldPhotoCount(queue, existingId);
+      const split = photosWithinCap(flow.photos, used);
+      drafts = split.accepted;
+      for (const photo of split.refused) void deleteStoredPhoto(photo.localPath);
+      if (!drafts.length) {
+        setAddFlow((current) => current ? { ...current, saving: false } : current);
+        setNotice({ message: fieldPhotoSlotCopy(0), retry: () => setNotice(null) });
+        return;
+      }
+    }
+    const items = addLocationQueue({
+      userId,
+      plantId,
+      plantName: flow.plantName,
+      requestId: existingId ? newRequestId() : flow.requestId,
+      latitude: point.latitude,
+      longitude: point.longitude,
+      source,
+      accuracyM: flow.accuracyM,
+      privateYard: flow.privateYard,
+      ownerOk: flow.ownerOk,
+      allowNearby,
+      photos: drafts,
+      now: Date.now(),
+      existingLocationId: existingId,
+    });
+    setAddFlow((current) => current ? { ...current, saving: true } : current);
+    const finishLocal = (queued: boolean) => {
+      rememberPlant(plantId);
+      const locationId = existingId ? "" : fieldLocationId(plantId, flow.requestId);
+      if (locationId) {
+        showSessionPin({
+          locationId,
+          plantId,
+          name: flow.plantName,
+          latitude: point.latitude,
+          longitude: point.longitude,
+          pending: saveState.pending,
+          photos: drafts.length,
+          chip: saveState.privateYard ? (saveState.pending ? "Pending" : "Hidden") : undefined,
+        });
+      }
+      const capped = Boolean(existingId) && drafts.length < flow.photos.length;
+      setToast({
+        spot: 0,
+        at: Date.now(),
+        requestId: items[0]?.requestId ?? flow.requestId,
+        queued,
+        locationId: locationId || undefined,
+        message: capped
+          ? fieldPhotoSlotCopy(0)
+          : existingId
+          ? `Photos added to ${duplicatePlaceLabel(flow.plantName, addDuplicate?.pathName)}.`
+          : addedToast({
+              plant: flow.plantName,
+              photos: drafts.length,
+              pending: saveState.pending,
+              queued,
+              privateYard: saveState.privateYard,
+              ownerOk: saveState.ownerOk,
+            }),
+      });
+      setAddFlow(null);
+      setMoving(false);
+      setDraft(null);
+      setSelected(null);
+      setAskDuplicate(null);
+      props.onRefreshCatalog();
+    };
+    if (!online) {
+      persist(items.reduce((next, item) => enqueueFieldEdit(next, item), queue));
+      finishLocal(true);
+      return;
+    }
+    const token = freshSaveToken(await refreshToken(), props.accessToken);
+    if (!token) {
+      persist(items.reduce((next, item) => enqueueFieldEdit(next, item), queue));
+      finishLocal(true);
+      return;
+    }
+    let photos = items.filter((item) => item.kind === "add_photo");
+    let locationToken = token;
+    if (!existingId) {
+      const location = items[0]!;
+      let result = await send(location, false, locationToken);
+      if (!result.ok && result.code === "session_expired") {
+        const refreshed = await refreshToken();
+        if (refreshed && refreshed !== locationToken) {
+          locationToken = refreshed;
+          result = await send(location, false, locationToken);
+        }
+      }
+      const softNear = result.ok ? null : (result.data as { near_location_id?: string } | undefined)?.near_location_id;
+      if (!result.ok && result.code === "possible_duplicate") {
+        const named = duplicateFromServer({ data: result.data, plants: props.plants });
+        setAddFlow((current) => current ? { ...current, saving: false } : current);
+        setAskDuplicate({ ...named.hit, plant: named.plant });
+        return;
+      }
+      if (!result.ok && result.code === "session_expired") {
+        persist(items.reduce((next, item) => enqueueFieldEdit(next, item), queue));
+        setNotice({ message: adminErrorCopy("session_expired"), retry: () => { setNotice(null); void flushQueue(); } });
+        setAddFlow(null);
+        setMoving(false);
+        setDraft(null);
+        setSelected(null);
+        setAskDuplicate(null);
+        return;
+      }
+      if (!result.ok && (result.code === "could_not_save" || result.code === "timeout" || result.code === "server_error")) {
+        persist(items.reduce((next, item) => enqueueFieldEdit(next, item), queue));
+        finishLocal(true);
+        return;
+      }
+      if (!result.ok) {
+        persist(enqueueFieldEdit(queue, { ...location, status: "failed", failureCode: result.code, nearLocationId: softNear ?? undefined }));
+        setAddFlow(null);
+        setMoving(false);
+        setDraft(null);
+        return;
+      }
+    }
+    let tokenNow = locationToken;
+    const leftover: FieldQueueItem[] = [];
+    for (let index = 0; index < photos.length; index += 1) {
+      const photo = photos[index]!;
+      let result = await send(photo, false, tokenNow);
+      if (!result.ok && result.code === "session_expired") {
+        const refreshed = await refreshToken();
+        if (refreshed && refreshed !== tokenNow) {
+          tokenNow = refreshed;
+          result = await send(photo, false, tokenNow);
+        }
+      }
+      if (result.ok) continue;
+      if (result.code === "session_expired" || saveFailureKind(result.code) === "permanent") {
+        if (result.code === "session_expired") {
+          persist(photos.slice(index).reduce((next, item) => enqueueFieldEdit(next, item), queue));
+        }
+        setNotice({
+          message: result.code === "too_many_photos"
+            ? fieldPhotoSlotCopy(0)
+            : adminErrorCopy(result.code),
+          retry: result.code === "session_expired"
+            ? () => { setNotice(null); void flushQueue(); }
+            : () => setNotice(null),
+        });
+        if (!existingId) {
+          showSessionPin({
+            locationId: fieldLocationId(plantId, flow.requestId),
+            plantId,
+            name: flow.plantName,
+            latitude: point.latitude,
+            longitude: point.longitude,
+            pending: saveState.pending,
+            photos: result.code === "session_expired" ? photos.length : index,
+            chip: saveState.privateYard ? (saveState.pending ? "Pending" : "Hidden") : undefined,
+          });
+        }
+        setAddFlow(null);
+        setMoving(false);
+        setDraft(null);
+        setSelected(null);
+        setAskDuplicate(null);
+        props.onRefreshCatalog();
+        return;
+      }
+      leftover.push(...photos.slice(index));
+      break;
+    }
+    if (leftover.length) persist(leftover.reduce((next, item) => enqueueFieldEdit(next, item), queue));
+    finishLocal(leftover.length > 0);
+  }
+
+  async function removeAddedSpot(spot: SpotRef) {
+    if (!props.userId) return;
+    const plan = planUndoAdded({
+      queue,
+      userId: props.userId,
+      locationId: spot.locationId,
+      now: Date.now(),
+      requestId: newRequestId(),
+    });
+    for (const path of plan.localPaths) void deleteStoredPhoto(path);
+    const removal = plan.queue.find((item) => item.kind === "remove_added");
+    if (!plan.sendRemove || !removal) {
+      persist(plan.queue);
+    } else if (!online) {
+      persist(plan.queue);
+    } else {
+      const token = freshSaveToken(await refreshToken(), props.accessToken);
+      if (!token) {
+        persist(plan.queue);
+      } else {
+        const result = await send(removal, false, token);
+        const files = result.ok && result.data && typeof result.data === "object" && Array.isArray((result.data as { files?: unknown }).files)
+          ? (result.data as { files: string[] }).files
+          : [];
+        if (!result.ok) {
+          persist(plan.queue);
+        } else {
+          const deleter: FieldQueueItem = { ...removal, kind: "delete_files", files, requestId: newRequestId(), spotId: `files:${spot.locationId}` };
+          const deleted = await send(deleter, false, token);
+          persist(deleted.ok ? plan.queue.filter((item) => item !== removal) : enqueueFieldEdit(plan.queue.filter((item) => item !== removal), deleter));
+        }
+      }
+    }
+    setSessionSpots((current) => current.filter((item) => item.locationId !== spot.locationId));
+    setAddedVisit((current) => {
+      const next = { ...current };
+      delete next[spot.locationId];
+      return next;
+    });
+    setSelected(null);
+    setToast({ spot: 0, at: Date.now(), requestId: "removed", message: "New spot removed." });
+  }
+
   function cancelMove() {
     setMoving(false);
     setPhase("edit");
@@ -709,6 +1362,10 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   }
 
   function requestClose() {
+    if (addFlow) {
+      setAskLeave("add");
+      return;
+    }
     const queued = mine.filter((item) => item.status === "pending" || item.status === "saving").length;
     const reason = fieldCheckLeave({ moving, movedMeters: moved, queued });
     if (reason) {
@@ -804,7 +1461,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           <View testID="move-pin" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.movePin}>
             <View style={styles.movePinDot} />
           </View>
-          {showWasHereMarker(movedMeters(origin, draft)) ? (
+          {!placing && showWasHereMarker(movedMeters(origin, draft)) ? (
             <>
               {/* Over the 40% ghost of the old pin: 3dp trail red with a 2dp white halo (VC54 a). */}
               <View
@@ -833,7 +1490,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       {moving && draft && origin ? (
         <View
           testID="move-panel"
-          style={styles.panelWrap}
+          style={[styles.panelWrap, placing && styles.addPanel]}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height <= 0) return;
@@ -866,7 +1523,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           {/* Only the footer is pinned; the title and helper scroll (VC53 item 2). */}
           {/* vc56 item 1: the title (two lines at most), then the arrows, then the helper lines, so Up/Down
               are above the fade on the first render at every text size, online and offline. */}
-          <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5} numberOfLines={2} ellipsizeMode="tail">{`Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
+          <AppText style={styles.movingTitle} maxFontSizeMultiplier={1.5} numberOfLines={2} ellipsizeMode="tail">{placing ? `New spot: ${addFlow?.plantName ?? "plant"}` : `Moving: ${selected?.name ?? "plant"} · Spot ${selected?.number ?? ""}`}</AppText>
           {moveArrowLayout(props.fontScale) === "row" ? (
             <View testID="arrow-row" style={styles.crossRow}>
               {arrowButton("left")}
@@ -888,7 +1545,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           )}
           <AppText maxFontSizeMultiplier={1.5}>{moveInstruction(props.fontScale)}</AppText>
           {/* The label didn't fit on the strip: say what the red ring is here instead (VC55 item 1). */}
-          {showWasHereMarker(movedMeters(origin, draft)) && !wasHereLabel ? (
+          {!placing && showWasHereMarker(movedMeters(origin, draft)) && !wasHereLabel ? (
             <AppText testID="was-here-key" maxFontSizeMultiplier={1.5}>{WAS_HERE_KEY}</AppText>
           ) : null}
           {gpsLine ? <AppText style={styles.gpsLine} maxFontSizeMultiplier={1.5}>{gpsLine}</AppText> : null}
@@ -928,6 +1585,26 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
             ))}
           </View>
           </View>
+          {placing && addFlow ? (
+            <AddPlantPinExtras
+              fontScale={props.fontScale}
+              duplicateCopy={addDuplicate ? duplicateCardCopy(addFlow.plantName, addDuplicate) : null}
+              privateYard={addFlow.privateYard}
+              ownerOk={addFlow.ownerOk}
+              onToggleYard={(value) => setAddFlow((current) => current ? { ...current, privateYard: value, ownerOk: value ? current.ownerOk : false } : current)}
+              onToggleOwner={(value) => setAddFlow((current) => current ? { ...current, ownerOk: value } : current)}
+              onUseLocation={() => void applyCurrentLocation()}
+              onSeeDuplicate={() => {
+                if (!addDuplicate) return;
+                const spot = props.plants.flatMap((plant) => plant.locations).find((item) => item.id === addDuplicate.id);
+                if (spot) props.onCenter(spot.latitude, spot.longitude);
+              }}
+            />
+          ) : null}
+          {placing && addFlow?.finding ? (
+            <AppText maxFontSizeMultiplier={1.5}>Finding you… Drag the map to put the pin on the plant.</AppText>
+          ) : null}
+          {placing && addTooFar ? <TooFarBox onUseLocation={() => void applyCurrentLocation()} /> : null}
         </ScrollView>
           {moreBelow ? (
             <View testID="move-fade" pointerEvents="none" style={styles.fade}>
@@ -941,7 +1618,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           {/* Pinned footer line: the live "Moved" value, and the cue right-aligned when needed (VC54 c). */}
           {/* From 1.5x the footer stacks: "Moved" on its own line, then the cue as a full-width button (VC55 item 3). */}
           <View testID="move-footer" style={[styles.moveFooter, footerStacked && styles.moveFooterStacked]}>
-            <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={[styles.moved, footerStacked && styles.movedStacked]} numberOfLines={online ? 1 : 2}>{moveStatusLabel(moved, !online)}</AppText>
+            {placing ? (
+              <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={[styles.moved, footerStacked && styles.movedStacked]} numberOfLines={online ? 1 : 2}>{gpsLine ? `Pin here · ${gpsLine}` : "Pin here · GPS accuracy unknown"}</AppText>
+            ) : (
+              <AppText maxFontSizeMultiplier={1.5} accessibilityLiveRegion="polite" style={[styles.moved, footerStacked && styles.movedStacked]} numberOfLines={online ? 1 : 2}>{moveStatusLabel(moved, !online)}</AppText>
+            )}
             {showMoreCue ? (
               <Pressable
                 testID="more-cue"
@@ -957,30 +1638,89 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               </Pressable>
             ) : null}
           </View>
-          {phase === "error" ? (
+          {phase === "error" && !placing ? (
             <View accessibilityRole="alert" style={styles.error}>
               <AppText style={styles.warnIcon}>⚠</AppText>
               <AppText style={styles.errorText}>{error}</AppText>
             </View>
           ) : null}
           <View style={[styles.actions, { paddingBottom: 16 + safeBottom }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} accessibilityState={{ disabled: phase === "saving" }} onPress={cancelMove} style={[styles.cancel, phase === "saving" && styles.controlOff]}>
-              <AppText kind="button" color={phase === "saving" ? "#544A42" : theme.colors.ink}>Cancel</AppText>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={waiting ? "Waiting to save" : phase === "error" ? "Try again" : phase === "saving" ? "Saving" : "Save"}
-              disabled={phase === "saving" || waiting || moved === 0}
-              onPress={() => (phase === "error" ? tryAgain() : void save(false))}
-              style={[styles.save, (waiting || (moved === 0 && phase !== "error")) && styles.saveOff, phase === "saving" && styles.saving, phase === "error" && styles.tryAgain]}
-            >
-              {phase === "saving" ? <View style={styles.spinner} /> : null}
-              <AppText kind="button" color={phase === "saving" || waiting || (moved === 0 && phase !== "error") ? "#544A42" : theme.colors.onColor}>
-                {waiting ? "Waiting to save" : phase === "saving" ? "Saving…" : phase === "error" ? (errorCode === "not_admin" ? "Sign in" : "Try again") : "Save"}
-              </AppText>
-            </Pressable>
+            {placing ? (
+              <>
+                <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => setAskLeave("add")} style={styles.cancel}>
+                  <AppText kind="button">Cancel</AppText>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Next: photos"
+                  disabled={addTooFar}
+                  onPress={goToPhotos}
+                  style={[styles.save, addTooFar && styles.saveOff]}
+                >
+                  <AppText kind="button" color={addTooFar ? "#544A42" : theme.colors.onColor}>Next: photos</AppText>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Pressable accessibilityRole="button" accessibilityLabel="Cancel move" disabled={phase === "saving"} accessibilityState={{ disabled: phase === "saving" }} onPress={cancelMove} style={[styles.cancel, phase === "saving" && styles.controlOff]}>
+                  <AppText kind="button" color={phase === "saving" ? "#544A42" : theme.colors.ink}>Cancel</AppText>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={waiting ? "Waiting to save" : phase === "error" ? "Try again" : phase === "saving" ? "Saving" : "Save"}
+                  disabled={phase === "saving" || waiting || moved === 0}
+                  onPress={() => (phase === "error" ? tryAgain() : void save(false))}
+                  style={[styles.save, (waiting || (moved === 0 && phase !== "error")) && styles.saveOff, phase === "saving" && styles.saving, phase === "error" && styles.tryAgain]}
+                >
+                  {phase === "saving" ? <View style={styles.spinner} /> : null}
+                  <AppText kind="button" color={phase === "saving" || waiting || (moved === 0 && phase !== "error") ? "#544A42" : theme.colors.onColor}>
+                    {waiting ? "Waiting to save" : phase === "saving" ? "Saving…" : phase === "error" ? (errorCode === "not_admin" ? "Sign in" : "Try again") : "Save"}
+                  </AppText>
+                </Pressable>
+              </>
+            )}
           </View>
         </View>
+      ) : addFlow?.step === "pick" ? (
+        <ScrollView style={styles.idleScroll} contentContainerStyle={styles.idle}>
+          <AddPlantPicker
+            plants={props.plants}
+            recentIds={recentIds}
+            showAll={addFlow.showAll}
+            query={addFlow.query}
+            fontScale={props.fontScale}
+            onQuery={(value) => setAddFlow((current) => current ? { ...current, query: value } : current)}
+            onShowAll={() => setAddFlow((current) => current ? { ...current, showAll: true } : current)}
+            onPick={(plant) => openAddPin(plant)}
+            onCancel={() => setAskLeave("add")}
+          />
+        </ScrollView>
+      ) : addFlow?.step === "photos" ? (
+        <ScrollView style={styles.idleScroll} contentContainerStyle={styles.idle}>
+          <AddPlantPhotos
+            plantName={addFlow.plantName}
+            count={addFlow.photos.length}
+            remaining={Math.max(0, PHOTO_MAX - addFlow.photos.length)}
+            privateYard={addFlow.privateYard}
+            fontScale={props.fontScale}
+            saving={addFlow.saving}
+            denied={addFlow.denied}
+            photos={addFlow.photos}
+            onTake={() => void addPhotos("camera")}
+            onLibrary={() => void addPhotos("library")}
+            onRemove={(photoId) => {
+              const photo = addFlow.photos.find((item) => item.photoId === photoId);
+              void deleteStoredPhoto(photo?.localPath);
+              setAddFlow((current) => current ? { ...current, photos: current.photos.filter((item) => item.photoId !== photoId) } : current);
+            }}
+            onRetake={(photoId) => void addPhotos("camera", photoId)}
+            onBack={() => {
+              setAddFlow((current) => current ? { ...current, step: "pin" } : current);
+              setMoving(true);
+            }}
+            onSave={() => void saveAddedLocation(false)}
+          />
+        </ScrollView>
       ) : group.length > 1 ? (
         <View
           testID="group-list"
@@ -1056,6 +1796,11 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               <AppText style={styles.sheetIcon} maxFontSizeMultiplier={1}>◎</AppText>
               <AppText kind="button" color={theme.colors.sky}>Use my current location</AppText>
             </Pressable>
+            {addedVisit[selected.locationId] ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove this new spot" onPress={() => void removeAddedSpot(selected)} style={[styles.sheetButton, styles.sheetPlain]}>
+                <AppText kind="button">Remove this new spot</AppText>
+              </Pressable>
+            ) : null}
             {toast && toast.spot === selected.number ? (
               <Pressable accessibilityRole="button" accessibilityLabel={undoBusy ? "Undoing" : "Undo last move"} disabled={undoBusy} accessibilityState={{ disabled: undoBusy, busy: undoBusy }} onPress={() => void undoLast()} style={[styles.sheetButton, styles.sheetPlain]}>
                 <AppText kind="button">{undoBusy ? "Undoing…" : "Undo last move"}</AppText>
@@ -1074,6 +1819,54 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           contentContainerStyle={styles.idle}
           onLayout={(event) => props.onCoverHeight?.(Math.round(event.nativeEvent.layout.height))}
         >
+          <Pressable accessibilityRole="button" accessibilityLabel="Add plant here" onPress={() => void startAdd()} style={styles.addPlant}>
+            <AppText kind="button" color={theme.colors.sky} maxFontSizeMultiplier={1.5}>＋ Add plant here</AppText>
+          </Pressable>
+          {failedAdd ? (
+            <View accessibilityRole="alert" style={[styles.error, styles.noticeBox]}>
+              <AppText style={styles.warnIcon}>⚠</AppText>
+              <AppText style={styles.errorText}>{failedAddCopy(failedAdd)}</AppText>
+              {failedAdd.failureCode === "too_far_from_community" ? (
+                <>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Move pin" onPress={() => reopenFailedAdd(failedAdd)} style={styles.cancel}>
+                    <AppText kind="button">Move pin</AppText>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Delete" onPress={() => discardFailedAdd(failedAdd)} style={styles.cancel}>
+                    <AppText kind="button">Delete</AppText>
+                  </Pressable>
+                </>
+              ) : failedAdd.failureCode === "possible_duplicate" ? (
+                <>
+                  <AppText>{fieldPhotoSlotCopy(failedAdd.nearLocationId ? slotsFor(failedAdd.nearLocationId) : 0)}</AppText>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Add photos to that spot"
+                    disabled={!failedAdd.nearLocationId || slotsFor(failedAdd.nearLocationId) <= 0}
+                    accessibilityState={{ disabled: !failedAdd.nearLocationId || slotsFor(failedAdd.nearLocationId) <= 0 }}
+                    onPress={() => retargetFailedAdd(failedAdd)}
+                    style={[styles.save, failedAdd.nearLocationId && slotsFor(failedAdd.nearLocationId) <= 0 && styles.controlOff]}
+                  >
+                    <AppText kind="button" color={theme.colors.onColor}>Add photos to that spot</AppText>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Save as new anyway" onPress={() => void saveFailedAsNew(failedAdd)} style={styles.cancel}>
+                    <AppText kind="button">Save as new anyway</AppText>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Discard" onPress={() => discardFailedAdd(failedAdd)} style={styles.cancel}>
+                    <AppText kind="button">Discard</AppText>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Try again" onPress={() => retryFailedAdd(failedAdd)} style={styles.cancel}>
+                    <AppText kind="button">Try again</AppText>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Discard" onPress={() => discardFailedAdd(failedAdd)} style={styles.cancel}>
+                    <AppText kind="button">Discard</AppText>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          ) : null}
           <AppText maxFontSizeMultiplier={1.5}>Tap a pin to check it or move it.</AppText>
           {/* Always shown. The panel scrolls when space is tight (UI Designer, vc48). */}
           <AppText maxFontSizeMultiplier={1.5}>{HOLD_HINT}</AppText>
@@ -1122,9 +1915,16 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       </View>
       {toastOpen && toast ? (
         <View style={styles.toast}>
-          <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>{toast.queued ? queuedSaveToast(toast.spot) : `Spot ${toast.spot} moved.`}</AppText>
+          <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>{toast.message ? toast.message : toast.queued ? queuedSaveToast(toast.spot) : `Spot ${toast.spot} moved.`}</AppText>
           <AppText color={theme.colors.onColor} maxFontSizeMultiplier={1.5}>Undo for 10 sec</AppText>
-          <Pressable accessibilityRole="button" accessibilityLabel={undoBusy ? "Undoing" : "Undo"} disabled={undoBusy} accessibilityState={{ disabled: undoBusy, busy: undoBusy }} onPress={() => void undoLast()} style={styles.toastUndo}>
+          <Pressable accessibilityRole="button" accessibilityLabel={undoBusy ? "Undoing" : "Undo"} disabled={undoBusy || Boolean(toast.message && !toast.locationId)} accessibilityState={{ disabled: undoBusy }} onPress={() => {
+            if (toast.locationId) {
+              const spot = sessionSpots.find((item) => item.locationId === toast.locationId);
+              if (spot) void removeAddedSpot(spot);
+              return;
+            }
+            if (!toast.message) void undoLast();
+          }} style={styles.toastUndo}>
             <AppText kind="button" maxFontSizeMultiplier={1.5}>{undoBusy ? "Undoing…" : "Undo"}</AppText>
           </Pressable>
         </View>
@@ -1176,7 +1976,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       <Modal visible={askLeave != null} transparent animationType="fade" onRequestClose={() => setAskLeave(null)}>
         <View style={styles.modal}>
           <View style={styles.dialog}>
-            <AppText kind="title3">{askLeave === "queue" ? "A change is waiting to save. Leave field check?" : "Leave without saving the move?"}</AppText>
+            <AppText kind="title3">{askLeave === "queue" ? "A change is waiting to save. Leave field check?" : askLeave === "add" ? "Discard this new location?" : "Leave without saving the move?"}</AppText>
             <Pressable accessibilityRole="button" accessibilityLabel={askLeave === "queue" ? "Stay" : "Keep editing"} onPress={() => setAskLeave(null)} style={styles.arrow}>
               <AppText kind="button" color={theme.colors.onColor}>{askLeave === "queue" ? "Stay" : "Keep editing"}</AppText>
             </Pressable>
@@ -1184,13 +1984,52 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               accessibilityRole="button"
               accessibilityLabel={askLeave === "queue" ? "Leave" : "Discard"}
               onPress={() => {
+                const leaving = askLeave;
                 setAskLeave(null);
+                if (leaving === "add") {
+                  for (const photo of addFlow?.photos ?? []) void deleteStoredPhoto(photo.localPath);
+                  setAddFlow(null);
+                  setMoving(false);
+                  setDraft(null);
+                  return;
+                }
                 setMoving(false);
                 props.onClose();
               }}
               style={styles.cancel}
             >
               <AppText kind="button">{askLeave === "queue" ? "Leave" : "Discard"}</AppText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={askDuplicate != null} transparent animationType="fade" onRequestClose={() => setAskDuplicate(null)}>
+        <View style={styles.modal}>
+          <View style={styles.dialog}>
+            <AppText kind="title3">⚠ Possible duplicate</AppText>
+            <AppText>{askDuplicate ? duplicateDialogBody(askDuplicate.plant, askDuplicate) : ""}</AppText>
+            <AppText>{fieldPhotoSlotCopy(askDuplicate ? slotsFor(askDuplicate.id) : 0)}</AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add photos to that spot"
+              disabled={!askDuplicate || slotsFor(askDuplicate.id) <= 0}
+              accessibilityState={{ disabled: !askDuplicate || slotsFor(askDuplicate.id) <= 0 }}
+              onPress={() => void saveAddedLocation(false, askDuplicate?.id)}
+              style={[styles.arrow, askDuplicate && slotsFor(askDuplicate.id) <= 0 && styles.controlOff]}
+            >
+              <AppText kind="button" color={theme.colors.onColor}>Add photos to that spot</AppText>
+            </Pressable>
+            {askDuplicate?.exact ? null : (
+              <Pressable accessibilityRole="button" accessibilityLabel="It's a separate plant. Save new" onPress={() => void saveAddedLocation(true)} style={styles.cancel}>
+                <AppText kind="button">It's a separate plant. Save new</AppText>
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" accessibilityLabel="Go back and move the pin" onPress={() => {
+              setAskDuplicate(null);
+              setAddFlow((current) => current ? { ...current, step: "pin", saving: false } : current);
+              setMoving(true);
+            }} style={styles.cancel}>
+              <AppText kind="button">Go back and move the pin</AppText>
             </Pressable>
           </View>
         </View>
@@ -1383,6 +2222,16 @@ const styles = StyleSheet.create({
     gap: theme.space.sm,
   },
   idleScroll: { flexGrow: 0, flexShrink: 1, maxHeight: "45%", backgroundColor: theme.colors.sand },
+  addPlant: {
+    minHeight: 56,
+    borderWidth: 2,
+    borderColor: theme.colors.sky,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.space.md,
+  },
   idle: {
     backgroundColor: theme.colors.sand,
     padding: theme.space.md,
@@ -1395,6 +2244,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 2,
     borderColor: theme.colors.ink,
   },
+  addPanel: { maxHeight: "68%", minHeight: 0 },
   panelScroll: { flexGrow: 0, flexShrink: 1 },
   pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
   cross: { gap: theme.space.sm },

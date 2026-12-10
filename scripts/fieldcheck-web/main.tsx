@@ -21,6 +21,9 @@ const plants = [{
 }] as unknown as PlantView[];
 const ref = createRef<FieldCheckHandle>();
 (window as unknown as { __fc: typeof ref }).__fc = ref;
+const previewAdd = q.get("flow") === "add"
+  ? { privateYard: q.get("yard") === "1", ownerOk: q.get("owner") === "1", tooFar: q.get("far") === "1" }
+  : undefined;
 
 function App() {
   return (
@@ -28,7 +31,7 @@ function App() {
       <FieldCheckMode
         ref={ref}
         {...({
-          plants, userId: "u1", accessToken: "token", fontScale: fs, safeTop: 0, mapCenter: null, mapGesture: false,
+          plants, userId: "u1", accessToken: "token", fontScale: fs, safeTop: 0, mapCenter: null, mapGesture: false, previewAdd,
           onCenter() {}, refreshAccessToken: () => Promise.resolve("token"), onClose() {}, onRefreshCatalog() {}, checkerName: "Eric",
         } as never)}
       />

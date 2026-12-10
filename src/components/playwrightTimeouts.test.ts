@@ -70,8 +70,9 @@ function cases(file: string) {
 }
 
 describe("Playwright files can't hang", () => {
-  it("covers all ten Playwright files", () => {
+  it("covers every Playwright file", () => {
     expect(files.sort()).toEqual([
+      "addPlantPin.real.playwright.test.ts",
       "centerGap.playwright.test.ts",
       "fieldMoveLayout.playwright.test.ts",
       "mapPan.playwright.test.ts",

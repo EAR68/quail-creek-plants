@@ -124,6 +124,7 @@ export default function MapScreen() {
     });
   }, []);
   const [queuedPins, setQueuedPins] = useState<Record<string, { latitude: number; longitude: number }>>({});
+  const [addedPins, setAddedPins] = useState<readonly { plantId: string; number: number; name: string; locationId: string; latitude: number; longitude: number; pending: boolean; waiting: boolean; chip?: string }[]>([]);
   const [fieldOffline, setFieldOffline] = useState(false);
   const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
   /** The spot Field check last asked to centre, so it can be centred again when the stack moves (VC53 item 1). */
@@ -481,6 +482,26 @@ export default function MapScreen() {
         chipShift: 0,
       })),
     );
+    for (const extra of addedPins) {
+      const already = drawn.some((pin) => pin.id === extra.plantId && Math.abs(pin.latitude - extra.latitude) < 0.00001 && Math.abs(pin.longitude - extra.longitude) < 0.00001);
+      if (already) continue;
+      drawn.push({
+        id: extra.plantId,
+        name: extra.name,
+        number: extra.number,
+        latitude: extra.latitude,
+        longitude: extra.longitude,
+        color: theme.colors.saguaro,
+        glyph: "🌿",
+        opacity: 1,
+        numbered: false,
+        accessLabel: extra.chip ? `${extra.name}, ${extra.chip}` : extra.name,
+        checked: false,
+        chip: extra.chip ? `${extra.name} · ${extra.chip}` : extra.name,
+        waiting: extra.waiting,
+        chipShift: 0,
+      });
+    }
     const seen = new Map<string, number>();
     for (const pin of drawn) {
       const key = `${pin.latitude.toFixed(5)},${pin.longitude.toFixed(5)}`;
@@ -517,7 +538,7 @@ export default function MapScreen() {
       });
     }
     return drawn;
-  }, [checkedToday, fieldMovingSpot, filtered, fixtureOn, focusPlant, plants, queuedPins, seeAll, seeAllSpots, spotPick]);
+  }, [addedPins, checkedToday, fieldMovingSpot, filtered, fixtureOn, focusPlant, plants, queuedPins, seeAll, seeAllSpots, spotPick]);
   const clusterPlants = clusterIds
     .map((id) => plants.find((plant) => plant.id === id))
     .filter((plant): plant is (typeof plants)[number] => Boolean(plant));
@@ -1370,6 +1391,7 @@ export default function MapScreen() {
           onTopHeight={setFieldTop}
           onBarBottom={setFieldBarBottom}
           onCheckedToday={onCheckedToday}
+          onAddedPins={setAddedPins}
           onQueued={(items) => {
             setQueuedPins((current) => {
               const next: Record<string, { latitude: number; longitude: number }> = {};
