@@ -34,6 +34,7 @@ const USED = [
   "android.permission.INTERNET",
   "android.permission.ACCESS_NETWORK_STATE",
   "android.permission.VIBRATE",
+  "android.permission.CAMERA",
 ] as const;
 
 const ABIS = ["armeabi-v7a", "arm64-v8a"] as const;
@@ -51,6 +52,8 @@ type AppConfig = {
       buildNumber?: string;
       infoPlist?: {
         NSLocationWhenInUseUsageDescription?: string;
+        NSCameraUsageDescription?: string;
+        NSPhotoLibraryUsageDescription?: string;
         NSMotionUsageDescription?: string;
         ITSAppUsesNonExemptEncryption?: boolean;
       };
@@ -76,6 +79,10 @@ type EasConfig = {
       distribution?: string;
       environment?: string;
       android?: { buildType?: string };
+    };
+    "staging-ios"?: {
+      distribution?: string;
+      environment?: string;
     };
     production: {
       distribution?: string;
@@ -167,8 +174,8 @@ describe("app config", () => {
     expect(app.expo.owner).toBe("ear168");
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(56);
-    expect(app.expo.ios?.buildNumber).toBe("22");
+    expect(app.expo.android?.versionCode).toBe(57);
+    expect(app.expo.ios?.buildNumber).toBe("23");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -194,6 +201,10 @@ describe("app config", () => {
       environment: "preview",
       android: { buildType: "apk" },
     });
+    expect(eas.build["staging-ios"]).toEqual({
+      distribution: "store",
+      environment: "preview",
+    });
     expect(eas.build.production).toEqual({
       distribution: "internal",
       env: { EXPO_PUBLIC_CATALOG_SOURCE: "bundled" },
@@ -205,13 +216,13 @@ describe("app config", () => {
   it("asks iOS only for location while the app is in use", async () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(56);
-    expect(app.expo.ios?.buildNumber).toBe("22");
+    expect(app.expo.android?.versionCode).toBe(57);
+    expect(app.expo.ios?.buildNumber).toBe("23");
     const motion =
       "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.";
     expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
     expect(locationPlugin(app)).toMatchObject({
-      locationWhenInUsePermission: "Quail Creek Wonder uses your location to show the plants closest to you.",
+      locationWhenInUsePermission: "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
       locationAlwaysAndWhenInUsePermission: false,
       locationAlwaysPermission: false,
     });
@@ -230,12 +241,16 @@ describe("app config", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("22");
+    expect(ios?.buildNumber).toBe("23");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
-      "Quail Creek Wonder uses your location to show the plants closest to you.",
+      "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
     );
-    expect(app.expo.android?.versionCode).toBe(56);
+    expect(ios?.infoPlist?.NSCameraUsageDescription).toBe("Wendalong uses the camera to photograph a plant.");
+    expect(ios?.infoPlist?.NSPhotoLibraryUsageDescription).toBe(
+      "Wendalong uses your photo library so you can add a photo of a plant.",
+    );
+    expect(app.expo.android?.versionCode).toBe(57);
   });
 
   it("locks the phone build to portrait", () => {
@@ -251,7 +266,7 @@ describe("app config", () => {
     const android = app.expo.android;
     expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(56);
+    expect(android?.versionCode).toBe(57);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);

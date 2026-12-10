@@ -1,11 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { callAdminRpc } from "@/services/adminRpc";
-import { FIELD_QUEUE_KEY, type FieldQueueItem } from "@/services/fieldQueue";
+import { callAdminRpc, softAdminCode } from "@/services/adminRpc";
+import { deleteFieldPhoto, uploadFieldPhoto } from "@/services/fieldPhotos";
+import { FIELD_QUEUE_KEY, pendingFieldEdits, type FieldQueueItem } from "@/services/fieldQueue";
 import { readCatalogEnv } from "@/services/remoteCatalog";
 import { readSpotBases, recordBase, writeSpotBases } from "@/services/spotBases";
 
-export type FieldSendResult = { ok: true; data?: unknown } | { ok: false; code: string };
+export type FieldSendResult = { ok: true; data?: unknown } | { ok: false; code: string; data?: unknown };
 
 /**
  * Codes that stop the flush: the connection, the session, or the server
@@ -62,29 +63,88 @@ export async function sendFieldEdit(item: FieldQueueItem, allowFar: boolean, tok
     EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
   });
   if (!env.supabaseUrl || !env.anonKey || !token) return { ok: false, code: "could_not_save" };
-  const name = item.kind === "confirm" ? "admin_confirm_spot" : item.kind === "undo" ? "admin_undo_spot" : "admin_move_spot";
-  const body = item.kind === "undo"
-    ? { location_id: item.spotId, request_id: item.requestId, undo_of: item.undoOf }
-    : item.kind === "confirm"
-      ? { location_id: item.spotId, base_lat: item.baseLat, base_lon: item.baseLon, request_id: item.requestId }
-      : {
-          location_id: item.spotId,
-          lat: item.lat,
-          lon: item.lon,
-          base_lat: item.baseLat,
-          base_lon: item.baseLon,
-          request_id: item.requestId,
-          source: item.source,
-          allow_far: allowFar,
-        };
   if (timeoutMs !== undefined && timeoutMs <= 0) return { ok: false, code: "timeout" };
+  if (item.kind === "delete_files") {
+    for (const path of item.files ?? []) {
+      const removed = await deleteFieldPhoto({ origin: env.supabaseUrl, anonKey: env.anonKey, accessToken: token, path });
+      if (!removed.ok) return removed;
+    }
+    return { ok: true };
+  }
+  if (item.kind === "add_photo") {
+    const plantId = item.plantId ?? "";
+    const photoId = item.photoId ?? "";
+    const path = `${plantId}/field_${photoId}.jpg`;
+    const bytes = item.localPath ? await readLocalPhoto(item.localPath) : null;
+    if (!bytes) return { ok: false, code: "could_not_save" };
+    const uploaded = await uploadFieldPhoto({ origin: env.supabaseUrl, anonKey: env.anonKey, accessToken: token, path, bytes });
+    if (!uploaded.ok) return uploaded;
+  }
+  const name = rpcName(item.kind);
+  const body = rpcBody(item, allowFar);
   const result = await callAdminRpc({ origin: env.supabaseUrl, anonKey: env.anonKey, accessToken: token, name, body, timeoutMs });
-  return result.ok ? { ok: true, data: result.data } : { ok: false, code: result.code };
+  if (!result.ok) return { ok: false, code: result.code };
+  const soft = softAdminCode(result.data);
+  if (soft) return { ok: false, code: soft.code, data: result.data };
+  return { ok: true, data: result.data };
+}
+
+function rpcName(kind: FieldQueueItem["kind"]): string {
+  if (kind === "confirm") return "admin_confirm_spot";
+  if (kind === "undo") return "admin_undo_spot";
+  if (kind === "add_location") return "admin_add_location";
+  if (kind === "add_photo") return "admin_add_location_photo";
+  if (kind === "remove_added") return "admin_remove_added_location";
+  return "admin_move_spot";
+}
+
+function rpcBody(item: FieldQueueItem, allowFar: boolean): Record<string, unknown> {
+  if (item.kind === "undo") return { location_id: item.spotId, request_id: item.requestId, undo_of: item.undoOf };
+  if (item.kind === "confirm") return { location_id: item.spotId, base_lat: item.baseLat, base_lon: item.baseLon, request_id: item.requestId };
+  if (item.kind === "add_location") {
+    return {
+      request_id: item.requestId,
+      location_id: item.spotId,
+      plant_id: item.plantId,
+      lat: item.lat,
+      lon: item.lon,
+      accuracy_m: item.accuracyM ?? null,
+      source: item.source,
+      allow_nearby: item.allowNearby === true,
+      private_yard: item.privateYard === true,
+      owner_ok: item.ownerOk === true,
+    };
+  }
+  if (item.kind === "add_photo") {
+    return {
+      request_id: item.requestId,
+      location_id: item.locationId ?? item.spotId.split("#")[0],
+      photo_id: item.photoId,
+      file: `field_${item.photoId}.jpg`,
+      caption: item.caption ?? "",
+    };
+  }
+  if (item.kind === "remove_added") return { request_id: item.requestId, location_id: item.spotId };
+  return {
+    location_id: item.spotId,
+    lat: item.lat,
+    lon: item.lon,
+    base_lat: item.baseLat,
+    base_lon: item.baseLon,
+    request_id: item.requestId,
+    source: item.source,
+    allow_far: allowFar,
+  };
+}
+
+async function readLocalPhoto(path: string): Promise<Uint8Array | null> {
+  const { readStoredPhoto } = await import("@/services/fieldPhotoCapture");
+  return readStoredPhoto(path);
 }
 
 export type FlushOutcome = {
   sent: string[];
-  rejected: { requestId: string; code: string }[];
+  rejected: { requestId: string; code: string; nearLocationId?: string | null }[];
   /** Code of the connection or session failure that stopped the flush. Later edits wait, still in order. */
   stopped: string | null;
   /** The server's answers for sent edits, by request id (new lat/lon/revision). Present only when there are any. */
@@ -100,7 +160,15 @@ export async function flushPending(input: {
 }): Promise<FlushOutcome> {
   let token = input.token;
   const outcome: FlushOutcome = { sent: [], rejected: [], stopped: null };
+  const failedAdds = new Set<string>();
   for (const item of input.items) {
+    if (item.kind === "add_photo") {
+      const locationId = item.locationId ?? item.spotId.split("#")[0] ?? "";
+      if (failedAdds.has(locationId)) {
+        outcome.rejected.push({ requestId: item.requestId, code: "dropped_with_location" });
+        continue;
+      }
+    }
     let result = await input.send(item, token);
     if (!result.ok && result.code === "request_mismatch") {
       token = (await input.refresh()) || token;
@@ -112,7 +180,13 @@ export async function flushPending(input: {
       continue;
     }
     if (saveFailureKind(result.code) === "permanent") {
-      outcome.rejected.push({ requestId: item.requestId, code: result.code });
+      const soft = softAdminCode(result.data);
+      outcome.rejected.push({
+        requestId: item.requestId,
+        code: result.code,
+        ...(soft?.nearLocationId ? { nearLocationId: soft.nearLocationId } : {}),
+      });
+      if (item.kind === "add_location" && result.code !== "possible_duplicate") failedAdds.add(item.spotId);
       continue;
     }
     outcome.stopped = result.code;
@@ -122,10 +196,29 @@ export async function flushPending(input: {
 }
 
 export function applyFlush(queue: readonly FieldQueueItem[], outcome: FlushOutcome): FieldQueueItem[] {
-  const rejected = new Set(outcome.rejected.map((entry) => entry.requestId));
+  const rejected = new Map(outcome.rejected.map((entry) => [entry.requestId, entry]));
+  const failedLocations = new Set(
+    queue
+      .filter((item) => item.kind === "add_location" && rejected.get(item.requestId)?.code !== "possible_duplicate" && rejected.has(item.requestId))
+      .map((item) => item.spotId),
+  );
   return queue
     .filter((entry) => !outcome.sent.includes(entry.requestId))
-    .map((entry) => (rejected.has(entry.requestId) ? { ...entry, status: "failed" as const } : entry));
+    .filter((entry) => {
+      if (entry.kind !== "add_photo") return true;
+      const locationId = entry.locationId ?? entry.spotId.split("#")[0] ?? "";
+      return !failedLocations.has(locationId);
+    })
+    .map((entry) => {
+      const failure = rejected.get(entry.requestId);
+      if (!failure) return entry;
+      return {
+        ...entry,
+        status: "failed" as const,
+        failureCode: failure.code,
+        ...(failure.nearLocationId ? { nearLocationId: failure.nearLocationId } : {}),
+      };
+    });
 }
 
 async function readQueue(): Promise<FieldQueueItem[]> {
@@ -149,7 +242,7 @@ export async function runFieldQueueFlush(input: {
 }): Promise<FlushOutcome | null> {
   if (fieldCheckIsOpen()) return null;
   return withFlushLock(async () => {
-    const pending = (await readQueue()).filter((item) => item.userId === input.userId && item.status === "pending");
+    const pending = pendingFieldEdits(await readQueue(), input.userId);
     if (!pending.length) return null;
     const token = (await input.refresh()) || input.accessToken;
     if (!token || fieldCheckIsOpen()) return null;

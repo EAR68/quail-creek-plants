@@ -11,6 +11,10 @@
         "buildType": "apk"
       }
     },
+    "staging-ios": {
+      "distribution": "store",
+      "environment": "preview"
+    },
     "production": {
       "distribution": "internal",
       "env": {

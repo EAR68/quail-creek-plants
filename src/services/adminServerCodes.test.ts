@@ -29,7 +29,14 @@ function serverCodes(): string[] {
     }
   }
   const seen = new Set<string>();
-  const todo = ["public.admin_confirm_spot", "public.admin_move_spot", "public.admin_undo_spot"];
+  const todo = [
+    "public.admin_confirm_spot",
+    "public.admin_move_spot",
+    "public.admin_undo_spot",
+    "public.admin_add_location",
+    "public.admin_add_location_photo",
+    "public.admin_remove_added_location",
+  ];
   while (todo.length) {
     const name = todo.pop()!;
     if (seen.has(name)) continue;

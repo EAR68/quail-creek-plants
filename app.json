@@ -11,24 +11,27 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ear68.quailcreekwonder",
-      "buildNumber": "22",
+      "buildNumber": "23",
       "infoPlist": {
         "CFBundleDisplayName": "Wendalong",
-        "NSLocationWhenInUseUsageDescription": "Quail Creek Wonder uses your location to show the plants closest to you.",
+        "NSLocationWhenInUseUsageDescription": "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
+        "NSCameraUsageDescription": "Wendalong uses the camera to photograph a plant.",
+        "NSPhotoLibraryUsageDescription": "Wendalong uses your photo library so you can add a photo of a plant.",
         "NSMotionUsageDescription": "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 56,
+      "versionCode": 57,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
-        "android.permission.VIBRATE"
+        "android.permission.VIBRATE",
+        "android.permission.CAMERA"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -63,7 +66,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Quail Creek Wonder uses your location to show the plants closest to you.",
+          "locationWhenInUsePermission": "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false
         }
@@ -84,6 +87,14 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Wendalong uses your photo library so you can add a photo of a plant.",
+          "cameraPermission": "Wendalong uses the camera to photograph a plant.",
+          "microphonePermission": false
+        }
+      ],
       "./plugins/withLauncherLabel.js"
     ],
     "experiments": {
