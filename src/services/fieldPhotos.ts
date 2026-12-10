@@ -34,6 +34,24 @@ export async function processFieldPhoto(input: {
 
 export type StorageFetch = (url: string, init: RequestInit) => Promise<Response>;
 
+/**
+ * Staging Storage answers HTTP 400 with the real code in the JSON body
+ * (`statusCode` "409" or "404"). A real HTTP 409/404 is the same outcome.
+ */
+export function storageStatusCode(httpStatus: number, body: unknown): number {
+  const record = body && typeof body === "object" ? (body as { statusCode?: unknown }) : null;
+  const raw = record?.statusCode;
+  const parsed = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+  if (parsed === 409 || parsed === 404) return parsed;
+  return httpStatus;
+}
+
+function storageFailure(code: number): { ok: false; code: string } {
+  if (code === 401) return { ok: false, code: "session_expired" };
+  if (code >= 500 || code === 408 || code === 429) return { ok: false, code: "server_error" };
+  return { ok: false, code: "save_failed" };
+}
+
 /** Upload one JPEG. A 409 means the object is already there, which is success. */
 export async function uploadFieldPhoto(input: {
   origin: string;
@@ -69,10 +87,10 @@ export async function uploadFieldPhoto(input: {
         signal: controller?.signal,
       });
       if (response.ok) return { ok: true, already: false };
-      if (response.status === 409) return { ok: true, already: true };
-      if (response.status === 401) return { ok: false, code: "session_expired" };
-      if (response.status >= 500 || response.status === 408 || response.status === 429) return { ok: false, code: "server_error" };
-      return { ok: false, code: "could_not_save" };
+      const payload: unknown = await response.json().catch(() => null);
+      const code = storageStatusCode(response.status, payload);
+      if (code === 409) return { ok: true, already: true };
+      return storageFailure(code);
     } catch {
       return "network";
     }
@@ -100,9 +118,11 @@ export async function deleteFieldPhoto(input: {
         Authorization: `Bearer ${input.accessToken}`,
       },
     });
-    if (response.ok || response.status === 404) return { ok: true };
-    if (response.status === 401) return { ok: false, code: "session_expired" };
-    return { ok: false, code: "could_not_save" };
+    if (response.ok) return { ok: true };
+    const payload: unknown = await response.json().catch(() => null);
+    const code = storageStatusCode(response.status, payload);
+    if (code === 404) return { ok: true };
+    return storageFailure(code);
   } catch {
     return { ok: false, code: "could_not_save" };
   }

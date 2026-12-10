@@ -28,6 +28,16 @@ import catalog from "../../catalog/plants.json";
 
 const publishableKey = "publishable-test-key";
 const projectUrl = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
+const productionProjectUrl = "https://uagcaktdfuydmthawjig.supabase.co";
+
+/** Relative to the checkout, so a root like /home/dev/src/app does not look like source. */
+export function catalogHostAllowed(root: string, file: string, host: string): boolean {
+  const relative = path.relative(root, file).split(path.sep).join("/");
+  const inSource = relative === "src" || relative.startsWith("src/") || relative === "scripts" || relative.startsWith("scripts/");
+  if (inSource) return false;
+  if (host === productionProjectUrl) return true;
+  return relative === "eas.json" && host === projectUrl;
+}
 
 const bundled = [
   {
@@ -1028,6 +1038,17 @@ describe("staging catalog", () => {
     );
   });
 
+  it("allows the public staging URL in eas.json even when the checkout path contains /src/", () => {
+    const root = "/home/dev/src/quail-creek-plants";
+    const easFile = path.join(root, "eas.json");
+    expect(easFile.includes(`${path.sep}src${path.sep}`)).toBe(true);
+    expect(catalogHostAllowed(root, easFile, projectUrl)).toBe(true);
+    expect(catalogHostAllowed(root, easFile, productionProjectUrl)).toBe(true);
+    expect(catalogHostAllowed(root, path.join(root, "src", "app.json"), projectUrl)).toBe(false);
+    expect(catalogHostAllowed(root, path.join(root, "scripts", "seed.sql"), productionProjectUrl)).toBe(false);
+    expect(catalogHostAllowed(root, path.join(root, "package.json"), projectUrl)).toBe(false);
+  });
+
   it("keeps service keys and production projects out of the app", () => {
     const roots = ["src", "scripts", "app.json", "eas.json", "package.json"].map((name) =>
       path.join(process.cwd(), name),
@@ -1039,13 +1060,8 @@ describe("staging catalog", () => {
       const secretWord = ["sb", "_", "sec", "ret"].join("");
       if (text.includes(secretWord) || /service_role|SUPABASE_SERVICE_ROLE/.test(text)) offenders.push(file);
       const hosts = text.match(/https:\/\/[a-z0-9]+\.supabase\.co/g) ?? [];
-      const productionUrl = "https://uagcaktdfuydmthawjig.supabase.co";
-      const stagingUrl = "https://hygtvkiwgcqxmzxjvpwl.supabase.co";
-      const inSource = file.includes(`${path.sep}src${path.sep}`) || file.includes(`${path.sep}scripts${path.sep}`);
-      const inEas = file.endsWith(`${path.sep}eas.json`);
       for (const host of hosts) {
-        if (inSource) offenders.push(`${file} ${host}`);
-        else if (host !== productionUrl && !(inEas && host === stagingUrl)) offenders.push(`${file} ${host}`);
+        if (!catalogHostAllowed(process.cwd(), file, host)) offenders.push(`${file} ${host}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -1080,14 +1096,19 @@ describe("staging catalog", () => {
     expect(eas.build.staging.env).toEqual({
       EXPO_PUBLIC_CATALOG_SOURCE: "staging",
       EXPO_PUBLIC_SUPABASE_URL: stagingProject,
+      ORG_GRADLE_PROJECT_reactNativeArchitectures: "armeabi-v7a,arm64-v8a,x86,x86_64",
     });
+    expect(eas.build["staging-ios"]?.env?.ORG_GRADLE_PROJECT_reactNativeArchitectures).toBeUndefined();
     expect(stagingCatalog).toEqual({
       remote: true,
       supabaseUrl: stagingProject,
       anonKey: "publishable-from-eas-environment",
     });
     expect(eas.build["staging-ios"]?.environment).toBe("preview");
-    expect(eas.build["staging-ios"]?.env).toEqual(eas.build.staging.env);
+    expect(eas.build["staging-ios"]?.env).toEqual({
+      EXPO_PUBLIC_CATALOG_SOURCE: "staging",
+      EXPO_PUBLIC_SUPABASE_URL: stagingProject,
+    });
     expect(JSON.stringify(eas)).not.toContain("EXPO_PUBLIC_SUPABASE_ANON_KEY");
     expect(JSON.stringify(eas.build.production)).not.toContain(stagingProject);
     expect(JSON.stringify(eas.build["ios-store"])).not.toContain(stagingProject);

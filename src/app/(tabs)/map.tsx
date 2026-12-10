@@ -124,7 +124,7 @@ export default function MapScreen() {
     });
   }, []);
   const [queuedPins, setQueuedPins] = useState<Record<string, { latitude: number; longitude: number }>>({});
-  const [addedPins, setAddedPins] = useState<readonly { plantId: string; number: number; name: string; locationId: string; latitude: number; longitude: number; pending: boolean; waiting: boolean }[]>([]);
+  const [addedPins, setAddedPins] = useState<readonly { plantId: string; number: number; name: string; locationId: string; latitude: number; longitude: number; pending: boolean; waiting: boolean; chip?: string }[]>([]);
   const [fieldOffline, setFieldOffline] = useState(false);
   const [centerRequest, setCenterRequest] = useState<{ latitude: number; longitude: number; token: number } | null>(null);
   /** The spot Field check last asked to centre, so it can be centred again when the stack moves (VC53 item 1). */
@@ -495,9 +495,9 @@ export default function MapScreen() {
         glyph: "🌿",
         opacity: 1,
         numbered: false,
-        accessLabel: extra.pending ? `${extra.name}, pending` : extra.name,
+        accessLabel: extra.chip ? `${extra.name}, ${extra.chip}` : extra.name,
         checked: false,
-        chip: extra.pending ? `${extra.name} · Pending` : extra.name,
+        chip: extra.chip ? `${extra.name} · ${extra.chip}` : extra.name,
         waiting: extra.waiting,
         chipShift: 0,
       });

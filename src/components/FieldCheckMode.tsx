@@ -66,6 +66,9 @@ import {
 import { AddPlantPhotos, AddPlantPicker, AddPlantPinExtras, TooFarBox } from "@/components/AddPlantHere";
 import {
   duplicateDialogBody,
+  duplicateFromServer,
+  parseOwnYardSpots,
+  yardSpotChip,
   RECENT_PLANTS_KEY,
   TOO_FAR_BODY,
   TOO_FAR_TITLE,
@@ -87,6 +90,8 @@ import {
 } from "@/data/addPlantHere";
 import { deleteStoredPhoto, pickFieldPhotos, recoverPendingFieldPhoto } from "@/services/fieldPhotoCapture";
 import { CLUBHOUSE } from "@/data/plantSpots";
+import { callAdminRpc } from "@/services/adminRpc";
+import { readCatalogEnv } from "@/services/remoteCatalog";
 import { applyFlush, flushPending, requeueStaleSaving, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
 import { WifiOffIcon } from "@/components/WifiOffIcon";
 import { AppText } from "@/components/ui";
@@ -143,7 +148,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   onCheckedToday?: (locationIds: readonly string[]) => void;
   onQueued?: (items: readonly { spotId: string; latitude: number; longitude: number }[]) => void;
   /** Pins created in this visit, including a pending yard the catalog does not show yet. */
-  onAddedPins?: (items: readonly { plantId: string; number: number; name: string; locationId: string; latitude: number; longitude: number; pending: boolean; waiting: boolean }[]) => void;
+  onAddedPins?: (items: readonly { plantId: string; number: number; name: string; locationId: string; latitude: number; longitude: number; pending: boolean; waiting: boolean; chip?: string }[]) => void;
+  /** Web harness only: open the add-pin step without GPS. */
+  previewAdd?: { privateYard: boolean; ownerOk: boolean; tooFar: boolean };
   onOfflineChange?: (offline: boolean) => void;
   refreshAccessToken: () => Promise<string | null>;
   onClose: () => void;
@@ -206,8 +213,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   } | null>(null);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [sessionSpots, setSessionSpots] = useState<SpotRef[]>([]);
-  const [addedVisit, setAddedVisit] = useState<Record<string, { name: string; photos: number; pending: boolean }>>({});
-  const [askDuplicate, setAskDuplicate] = useState<DuplicateHit | null>(null);
+  const [addedVisit, setAddedVisit] = useState<Record<string, { name: string; photos: number; pending: boolean; chip?: string }>>({});
+  const [askDuplicate, setAskDuplicate] = useState<(DuplicateHit & { plant: string }) | null>(null);
   const gpsFix = useRef<{ latitude: number; longitude: number; accuracy: number | null } | null>(null);
   const addStep = useRef(addFlow?.step ?? null);
   addStep.current = addFlow?.step ?? null;
@@ -432,6 +439,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     latitude: spot.latitude,
     longitude: spot.longitude,
     pending: addedVisit[spot.locationId]?.pending === true,
+    chip: addedVisit[spot.locationId]?.chip,
     waiting: mine.some((item) => item.kind === "add_location" && item.spotId === spot.locationId && item.status !== "failed"),
   })));
   useEffect(() => {
@@ -815,6 +823,89 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     });
   }, [props.userId]);
 
+  useEffect(() => {
+    if (!props.previewAdd) return;
+    const plant = props.plants[0];
+    if (!plant) return;
+    const at = props.previewAdd.tooFar
+      ? { latitude: CLUBHOUSE.latitude + 0.08, longitude: CLUBHOUSE.longitude }
+      : { latitude: CLUBHOUSE.latitude, longitude: CLUBHOUSE.longitude };
+    setAddFlow({
+      step: "pin",
+      plantId: plant.id,
+      plantName: plant.commonName,
+      requestId: "00000000-0000-4000-8000-000000000001",
+      privateYard: props.previewAdd.privateYard,
+      ownerOk: props.previewAdd.ownerOk,
+      photos: [],
+      accuracyM: 6,
+      finding: false,
+      query: "",
+      showAll: false,
+      saving: false,
+      denied: false,
+      allowNearby: false,
+    });
+    setSelected({ plantId: plant.id, number: 0, name: plant.commonName, locationId: "", latitude: at.latitude, longitude: at.longitude });
+    setOrigin(at);
+    setDraft(at);
+    setSource("gps");
+    setGpsLine("GPS accuracy ±6 m");
+    setGpsWeak(false);
+    setMoving(true);
+  }, [props.previewAdd, props.plants]);
+
+  useEffect(() => {
+    if (!props.accessToken || props.previewAdd) return;
+    let cancelled = false;
+    const env = readCatalogEnv({
+      EXPO_PUBLIC_CATALOG_SOURCE: process.env.EXPO_PUBLIC_CATALOG_SOURCE,
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+      EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+    });
+    if (!env.supabaseUrl || !env.anonKey) return;
+    void callAdminRpc({
+      origin: env.supabaseUrl,
+      anonKey: env.anonKey,
+      accessToken: props.accessToken,
+      name: "admin_my_added_locations",
+      body: {},
+    }).then((result) => {
+      if (cancelled || !result.ok) return;
+      const spots = parseOwnYardSpots(result.data);
+      if (!spots.length) return;
+      setSessionSpots((current) => {
+        const ids = new Set(current.map((spot) => spot.locationId));
+        const extra = spots.filter((spot) => !ids.has(spot.locationId)).map((spot, index) => ({
+          plantId: spot.plantId,
+          number: 11001 + index,
+          name: props.plants.find((plant) => plant.id === spot.plantId)?.commonName ?? spot.plantId,
+          locationId: spot.locationId,
+          latitude: spot.latitude,
+          longitude: spot.longitude,
+        }));
+        return extra.length ? [...current, ...extra] : current;
+      });
+      setAddedVisit((current) => {
+        const next = { ...current };
+        for (const spot of spots) {
+          if (next[spot.locationId]) continue;
+          const chip = yardSpotChip(spot.status);
+          next[spot.locationId] = {
+            name: props.plants.find((plant) => plant.id === spot.plantId)?.commonName ?? spot.plantId,
+            photos: 0,
+            pending: chip === "Pending",
+            chip,
+          };
+        }
+        return next;
+      });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.accessToken, props.previewAdd, props.plants]);
+
   async function startAdd() {
     setSelected(null);
     setGroup([]);
@@ -919,8 +1010,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     }).catch(() => undefined);
   }
 
-  function showSessionPin(input: { locationId: string; plantId: string; name: string; latitude: number; longitude: number; pending: boolean; photos: number }) {
-    setAddedVisit((current) => ({ ...current, [input.locationId]: { name: input.name, photos: input.photos, pending: input.pending } }));
+  function showSessionPin(input: { locationId: string; plantId: string; name: string; latitude: number; longitude: number; pending: boolean; photos: number; chip?: string }) {
+    setAddedVisit((current) => ({ ...current, [input.locationId]: { name: input.name, photos: input.photos, pending: input.pending, chip: input.chip } }));
     setSessionSpots((current) => {
       const without = current.filter((spot) => spot.locationId !== input.locationId);
       return [...without, {
@@ -1016,7 +1107,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const plantId = addFlow?.plantId;
     if (!plantId || !draft || !props.userId) return;
     if (!existingId && addDuplicate && !allowNearby) {
-      setAskDuplicate(addDuplicate);
+      setAskDuplicate({ ...addDuplicate, plant: addFlow?.plantName ?? "This plant" });
       return;
     }
     const flow = addFlow;
@@ -1053,6 +1144,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           longitude: point.longitude,
           pending: saveState.pending,
           photos: flow.photos.length,
+          chip: saveState.privateYard ? (saveState.pending ? "Pending" : "Hidden") : undefined,
         });
       }
       setToast({
@@ -1063,7 +1155,14 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         locationId: locationId || undefined,
         message: existingId
           ? `Photos added to ${duplicatePlaceLabel(flow.plantName, addDuplicate?.pathName)}.`
-          : addedToast({ plant: flow.plantName, photos: flow.photos.length, pending: saveState.pending, queued }),
+          : addedToast({
+              plant: flow.plantName,
+              photos: flow.photos.length,
+              pending: saveState.pending,
+              queued,
+              privateYard: saveState.privateYard,
+              ownerOk: saveState.ownerOk,
+            }),
       });
       setAddFlow(null);
       setMoving(false);
@@ -1089,8 +1188,9 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       const result = await send(location, false, token);
       const softNear = result.ok ? null : (result.data as { near_location_id?: string } | undefined)?.near_location_id;
       if (!result.ok && result.code === "possible_duplicate") {
+        const named = duplicateFromServer({ data: result.data, plants: props.plants });
         setAddFlow((current) => current ? { ...current, saving: false } : current);
-        setAskDuplicate({ id: softNear ?? "", meters: 0, pathName: null, exact: false });
+        setAskDuplicate({ ...named.hit, plant: named.plant });
         return;
       }
       if (!result.ok && (result.code === "could_not_save" || result.code === "timeout" || result.code === "server_error" || result.code === "session_expired")) {
@@ -1297,7 +1397,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       {moving && draft && origin ? (
         <View
           testID="move-panel"
-          style={styles.panelWrap}
+          style={[styles.panelWrap, placing && styles.addPanel]}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height <= 0) return;
@@ -1411,6 +1511,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           {placing && addFlow?.finding ? (
             <AppText maxFontSizeMultiplier={1.5}>Finding you… Drag the map to put the pin on the plant.</AppText>
           ) : null}
+          {placing && addTooFar ? <TooFarBox onUseLocation={() => void applyCurrentLocation()} /> : null}
         </ScrollView>
           {moreBelow ? (
             <View testID="move-fade" pointerEvents="none" style={styles.fade}>
@@ -1450,7 +1551,6 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
               <AppText style={styles.errorText}>{error}</AppText>
             </View>
           ) : null}
-          {placing && addTooFar ? <TooFarBox onUseLocation={() => void applyCurrentLocation()} /> : null}
           <View style={[styles.actions, { paddingBottom: 16 + safeBottom }]}>
             {placing ? (
               <>
@@ -1805,7 +1905,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         <View style={styles.modal}>
           <View style={styles.dialog}>
             <AppText kind="title3">⚠ Possible duplicate</AppText>
-            <AppText>{askDuplicate ? duplicateDialogBody(addFlow?.plantName ?? "This plant", askDuplicate) : ""}</AppText>
+            <AppText>{askDuplicate ? duplicateDialogBody(askDuplicate.plant, askDuplicate) : ""}</AppText>
             <Pressable accessibilityRole="button" accessibilityLabel="Add photos to that spot" onPress={() => void saveAddedLocation(false, askDuplicate?.id)} style={styles.arrow}>
               <AppText kind="button" color={theme.colors.onColor}>Add photos to that spot</AppText>
             </Pressable>
@@ -2034,6 +2134,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 2,
     borderColor: theme.colors.ink,
   },
+  addPanel: { maxHeight: "68%", minHeight: 0 },
   panelScroll: { flexGrow: 0, flexShrink: 1 },
   pad: { flexDirection: "row", flexWrap: "nowrap", gap: theme.space.sm },
   cross: { gap: theme.space.sm },

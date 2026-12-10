@@ -10,6 +10,8 @@ import {
   beyondCommunity,
   canSavePhotos,
   duplicateCardCopy,
+  duplicateDialogBody,
+  duplicateFromServer,
   duplicatePlaceLabel,
   fieldLocationId,
   findDuplicate,
@@ -137,8 +139,11 @@ describe("private yard save state", () => {
     expect(pending).toMatchObject({ status: "pending", privateYard: true, ownerOk: false, publicNote: SIDEWALK_YARD_LABEL, pending: true });
     const approved = addedLocationSave({ privateYard: true, ownerOk: true });
     expect(approved).toMatchObject({ status: "approved", privateYard: true, ownerOk: true, publicNote: SIDEWALK_YARD_LABEL, pending: false });
-    expect(addedToast({ plant: "Ocotillo", photos: 2, pending: true, queued: false })).toBe(
-      "Saved as pending. It stays hidden until it's approved.",
+    expect(addedToast({ plant: "Ocotillo", photos: 2, pending: true, queued: false, privateYard: true, ownerOk: false })).toBe(
+      "Saved as pending. Hidden until the owner says OK.",
+    );
+    expect(addedToast({ plant: "Ocotillo", photos: 2, pending: false, queued: false, privateYard: true, ownerOk: true })).toBe(
+      "Saved. Hidden from residents until yard spots are turned on.",
     );
     expect(addedToast({ plant: "Ocotillo", photos: 2, pending: false, queued: false })).toBe(
       "New Ocotillo spot added with 2 photos.",
@@ -232,6 +237,30 @@ describe("undo and offline retry", () => {
     expect(moved.queue.map((item) => item.kind)).toEqual(["add_photo"]);
     expect(moved.queue[0]?.locationId).toBe("ocotillo-2");
     expect(moved.queue[0]?.requestId).toBe(PHOTO);
+  });
+});
+
+describe("server duplicate dialog", () => {
+  it("uses the server's meters and the catalog road, not Spot N", () => {
+    const named = duplicateFromServer({
+      data: { ok: false, code: "possible_duplicate", near_location_id: "ocotillo-2", meters: "8.0" },
+      plants: [{
+        id: "ocotillo",
+        commonName: "Ocotillo",
+        locations: [{ id: "ocotillo-2", pathName: "Desert Bell" }],
+      }],
+    });
+    expect(duplicateDialogBody(named.plant, named.hit)).toBe(
+      "Ocotillo on Desert Bell already has a spot about 8 m from this pin.",
+    );
+    expect(duplicateDialogBody(named.plant, named.hit)).not.toMatch(/Spot \d/);
+    const unnamed = duplicateFromServer({
+      data: { near_location_id: "ocotillo-1", meters: 8 },
+      plants: [{ id: "ocotillo", commonName: "Ocotillo", locations: [{ id: "ocotillo-1" }] }],
+    });
+    expect(duplicateDialogBody(unnamed.plant, unnamed.hit)).toBe(
+      "Ocotillo already has a spot about 8 m from this pin.",
+    );
   });
 });
 

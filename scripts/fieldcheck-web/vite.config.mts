@@ -29,6 +29,6 @@ export default defineConfig({
   },
   esbuild: { jsx: "automatic" },
   optimizeDeps: { esbuildOptions: { resolveExtensions: [".web.js", ".js", ".ts", ".tsx"], loader: { ".js": "jsx" } } },
-  build: { outDir: "/tmp/fieldcheck-web-out", emptyOutDir: true, minify: false },
+  build: { outDir: process.env.FIELDCHECK_OUT || "/tmp/fieldcheck-web-out", emptyOutDir: true, minify: false },
   logLevel: "warn",
 });

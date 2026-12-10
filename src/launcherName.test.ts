@@ -46,9 +46,9 @@ describe("launcher name", () => {
     expect(exp.version).toBe("1.0.1");
     expect(exp.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(exp.ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(exp.ios?.buildNumber).toBe("23");
+    expect(exp.ios?.buildNumber).toBe("24");
     expect(exp.android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(exp.android?.versionCode).toBe(57);
+    expect(exp.android?.versionCode).toBe(58);
     expect(exp.ios?.infoPlist?.CFBundleDisplayName).toBe(HOME_LABEL);
     expect(exp.ios?.infoPlist?.CFBundleDisplayName).not.toBe(SHORT_MARK);
     expect(exp.ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toContain("Wendalong");

@@ -11,19 +11,19 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ear68.quailcreekwonder",
-      "buildNumber": "23",
+      "buildNumber": "24",
       "infoPlist": {
         "CFBundleDisplayName": "Wendalong",
         "NSLocationWhenInUseUsageDescription": "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
         "NSCameraUsageDescription": "Wendalong uses the camera to photograph a plant.",
         "NSPhotoLibraryUsageDescription": "Wendalong uses your photo library so you can add a photo of a plant.",
-        "NSMotionUsageDescription": "Quail Creek Wonder does not use motion data. This message is required by a built-in software library.",
+        "NSMotionUsageDescription": "Wendalong does not use motion data. This message is required by a built-in software library.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 57,
+      "versionCode": 58,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
@@ -86,7 +86,12 @@
           }
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       [
         "expo-image-picker",
         {

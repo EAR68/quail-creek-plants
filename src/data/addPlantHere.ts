@@ -22,7 +22,9 @@ export const SIDEWALK_YARD_LABEL = "View from sidewalk—private property";
 export const TOO_FAR_TITLE = "Too far from Quail Creek";
 export const TOO_FAR_BODY =
   "This spot is more than 5 km from the clubhouse. Move the pin closer, or use your current location.";
-export const PENDING_SAVE_TOAST = "Saved as pending. It stays hidden until it's approved.";
+export const PENDING_SAVE_TOAST = "Saved as pending. Hidden until the owner says OK.";
+export const YARD_SAVED_TOAST = "Saved. Hidden from residents until yard spots are turned on.";
+export const YARD_PENDING_TOAST = PENDING_SAVE_TOAST;
 export const OWNER_OK_HINT = "Without the owner's OK, this spot saves as pending and stays hidden until it's approved.";
 export const YARD_PHOTO_REMINDER = "Photograph only the plant. No people or house numbers.";
 export const PUBLIC_PHOTO_REMINDER = "Keep people, house numbers and license plates out of the photo.";
@@ -177,12 +179,85 @@ export function addedLocationSave(input: { privateYard: boolean; ownerOk: boolea
   };
 }
 
-export function addedToast(input: { plant: string; photos: number; pending: boolean; queued: boolean }): string {
-  if (input.pending && !input.queued) return PENDING_SAVE_TOAST;
+export function addedToast(input: {
+  plant: string;
+  photos: number;
+  pending: boolean;
+  queued: boolean;
+  privateYard?: boolean;
+  ownerOk?: boolean;
+}): string {
   const name = input.plant.trim() || "plant";
   if (input.queued) return `New ${name} spot will save when you're online.`;
+  if (input.privateYard && input.ownerOk) return YARD_SAVED_TOAST;
+  if (input.privateYard || input.pending) return YARD_PENDING_TOAST;
   const word = input.photos === 1 ? "photo" : "photos";
   return `New ${name} spot added with ${input.photos} ${word}.`;
+}
+
+export type CatalogSpotRef = { id?: string; pathName?: string | null };
+
+/** The server's soft duplicate, named from the catalog the phone already has. */
+export function duplicateFromServer(input: {
+  data: unknown;
+  plants: readonly { id: string; commonName: string; locations: readonly CatalogSpotRef[] }[];
+}): { plant: string; hit: DuplicateHit } {
+  const record = input.data && typeof input.data === "object" ? (input.data as Record<string, unknown>) : {};
+  const id = typeof record.near_location_id === "string" ? record.near_location_id : "";
+  const raw = record.meters;
+  const meters = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+  let plant = "";
+  let pathName: string | null = null;
+  for (const item of input.plants) {
+    const spot = item.locations.find((location) => location.id === id);
+    if (!spot) continue;
+    plant = item.commonName;
+    pathName = spot.pathName?.trim() || null;
+    break;
+  }
+  return {
+    plant: plant || "This plant",
+    hit: { id, meters: Number.isFinite(meters) ? meters : 0, pathName, exact: false },
+  };
+}
+
+export type OwnYardSpot = {
+  locationId: string;
+  plantId: string;
+  latitude: number;
+  longitude: number;
+  status: string;
+  pathName: string | null;
+};
+
+/** Rows from admin_my_added_locations. Pending and owner-OK yards only. */
+export function parseOwnYardSpots(data: unknown): OwnYardSpot[] {
+  const rows = Array.isArray(data) ? data : [];
+  const spots: OwnYardSpot[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as Record<string, unknown>;
+    const locationId = typeof record.location_id === "string" ? record.location_id : "";
+    const plantId = typeof record.plant_id === "string" ? record.plant_id : "";
+    const latitude = typeof record.lat === "number" ? record.lat : Number(record.lat);
+    const longitude = typeof record.lon === "number" ? record.lon : Number(record.lon);
+    if (!locationId || !plantId || !Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+    if (record.private_yard !== true) continue;
+    const path = typeof record.path_name === "string" ? record.path_name.trim() : "";
+    spots.push({
+      locationId,
+      plantId,
+      latitude,
+      longitude,
+      status: record.status === "pending" ? "pending" : "approved",
+      pathName: path || null,
+    });
+  }
+  return spots;
+}
+
+export function yardSpotChip(status: string): "Pending" | "Hidden" {
+  return status === "pending" ? "Pending" : "Hidden";
 }
 
 export function tooFarQueueCopy(): string {

@@ -183,6 +183,7 @@ describe("add plant here database", () => {
       grant select, insert, update, delete on storage.objects to authenticated;
     `);
     await applyFile("supabase/migrations/20261210180100_admin_add_location_storage.sql");
+    await applyFile("supabase/migrations/20261210220000_admin_add_location_followup.sql");
   });
 
   afterAll(async () => {
@@ -338,5 +339,58 @@ describe("add plant here database", () => {
       `delete from storage.objects where name = '${okName}' returning name`,
     );
     expect(deleted).toHaveLength(1);
+  });
+
+  it("stops at five photos, lists only this admin's yard spots, and will not remove someone else's add", async () => {
+    const other = "33333333-3333-4333-8333-333333333333";
+    await db.exec(`
+      insert into auth.users (id, email) values ('${other}', 'other-admin@example.com')
+      on conflict (id) do nothing;
+      insert into field_admin.admins (user_id, display_name) values ('${other}', 'Sam')
+      on conflict (user_id) do nothing;
+    `);
+    const request = "9f9a12bc-9999-4999-8999-999999999999";
+    const id = locationId(request);
+    await asRole(
+      "authenticated",
+      ADMIN,
+      `select public.admin_add_location('${request}', '${id}', 'ocotillo', 31.894200, -110.943000, 5, 'gps', false, true, false)`,
+    );
+    for (let index = 1; index <= 5; index += 1) {
+      const photo = `bbbb000${index}-1111-4111-8111-bbbbbbbbbbb${index}`;
+      const file = `field_${photo}.jpg`;
+      await db.exec(`insert into storage.objects (bucket_id, name, owner) values ('plant-photos', 'ocotillo/${file}', '${ADMIN}')`);
+      await asRole(
+        "authenticated",
+        ADMIN,
+        `select public.admin_add_location_photo('${photo}', '${id}', '${photo}', '${file}', 'Ocotillo photo ${index}')`,
+      );
+    }
+    const sixth = "bbbb0006-1111-4111-8111-bbbbbbbbbbb6";
+    await db.exec(`insert into storage.objects (bucket_id, name, owner) values ('plant-photos', 'ocotillo/field_${sixth}.jpg', '${ADMIN}')`);
+    await expect(
+      asRole(
+        "authenticated",
+        ADMIN,
+        `select public.admin_add_location_photo('${sixth}', '${id}', '${sixth}', 'field_${sixth}.jpg', 'too many')`,
+      ),
+    ).rejects.toThrow(/too_many_photos/);
+    const mine = await asRole<{ admin_my_added_locations: { location_id: string; status: string; private_yard: boolean }[] }>(
+      "authenticated",
+      ADMIN,
+      "select public.admin_my_added_locations() as admin_my_added_locations",
+    );
+    const rows = mine[0]?.admin_my_added_locations ?? [];
+    expect(rows.some((row) => row.location_id === id && row.status === "pending" && row.private_yard === true)).toBe(true);
+    const theirs = await asRole<{ admin_my_added_locations: unknown[] }>(
+      "authenticated",
+      other,
+      "select public.admin_my_added_locations() as admin_my_added_locations",
+    );
+    expect(theirs[0]?.admin_my_added_locations).toEqual([]);
+    await expect(
+      asRole("authenticated", other, `select public.admin_remove_added_location('eeee5555-5555-4555-8555-eeeeeeeeeeee', '${id}')`),
+    ).rejects.toThrow(/not_added_in_field/);
+    await expect(asRole("authenticated", NEIGHBOR, "select public.admin_my_added_locations()")).rejects.toThrow(/not_admin/);
   });
 });
