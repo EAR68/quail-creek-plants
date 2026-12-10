@@ -176,8 +176,8 @@ describe("app config", () => {
     expect(app.expo.owner).toBe("ear168");
     expect(app.expo.extra?.eas?.projectId).toBe("f2dc480b-0b75-4f05-9f5b-11c7431af404");
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(58);
-    expect(app.expo.ios?.buildNumber).toBe("24");
+    expect(app.expo.android?.versionCode).toBe(59);
+    expect(app.expo.ios?.buildNumber).toBe("25");
 
     const eas = readEas();
     expect(eas.cli.appVersionSource).toBe("local");
@@ -233,8 +233,8 @@ describe("app config", () => {
   it("asks iOS only for location while the app is in use", async () => {
     const app = readApp();
     expect(app.expo.version).toBe("1.0.1");
-    expect(app.expo.android?.versionCode).toBe(58);
-    expect(app.expo.ios?.buildNumber).toBe("24");
+    expect(app.expo.android?.versionCode).toBe(59);
+    expect(app.expo.ios?.buildNumber).toBe("25");
     const motion =
       "Wendalong does not use motion data. This message is required by a built-in software library.";
     expect(app.expo.ios?.infoPlist?.NSMotionUsageDescription).toBe(motion);
@@ -276,7 +276,7 @@ describe("app config", () => {
     const app = readApp();
     const ios = app.expo.ios;
     expect(ios?.bundleIdentifier).toBe("com.ear68.quailcreekwonder");
-    expect(ios?.buildNumber).toBe("24");
+    expect(ios?.buildNumber).toBe("25");
     expect(ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(ios?.infoPlist?.NSLocationWhenInUseUsageDescription).toBe(
       "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
@@ -285,7 +285,7 @@ describe("app config", () => {
     expect(ios?.infoPlist?.NSPhotoLibraryUsageDescription).toBe(
       "Wendalong uses your photo library so you can add a photo of a plant.",
     );
-    expect(app.expo.android?.versionCode).toBe(58);
+    expect(app.expo.android?.versionCode).toBe(59);
   });
 
   it("locks the phone build to portrait", () => {
@@ -301,7 +301,7 @@ describe("app config", () => {
     const android = app.expo.android;
     expect(app.expo.version).toBe("1.0.1");
     expect(android?.package).toBe("com.ear68.quailcreekwonder");
-    expect(android?.versionCode).toBe(58);
+    expect(android?.versionCode).toBe(59);
     expect(android?.allowBackup).toBe(false);
     expect(android?.blockedPermissions).toEqual([...BLOCKED]);
     expect(android?.permissions).toEqual([...USED]);

@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ear68.quailcreekwonder",
-      "buildNumber": "24",
+      "buildNumber": "25",
       "infoPlist": {
         "CFBundleDisplayName": "Wendalong",
         "NSLocationWhenInUseUsageDescription": "Wendalong uses your location to show the plants closest to you and to place a plant you add.",
@@ -23,7 +23,7 @@
     },
     "android": {
       "package": "com.ear68.quailcreekwonder",
-      "versionCode": 58,
+      "versionCode": 59,
       "allowBackup": false,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",

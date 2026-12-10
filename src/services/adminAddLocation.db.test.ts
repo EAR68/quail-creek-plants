@@ -184,6 +184,7 @@ describe("add plant here database", () => {
     `);
     await applyFile("supabase/migrations/20261210180100_admin_add_location_storage.sql");
     await applyFile("supabase/migrations/20261210220000_admin_add_location_followup.sql");
+    await applyFile("supabase/migrations/20261210233000_admin_field_photo_cap.sql");
   });
 
   afterAll(async () => {
@@ -392,5 +393,29 @@ describe("add plant here database", () => {
       asRole("authenticated", other, `select public.admin_remove_added_location('eeee5555-5555-4555-8555-eeeeeeeeeeee', '${id}')`),
     ).rejects.toThrow(/not_added_in_field/);
     await expect(asRole("authenticated", NEIGHBOR, "select public.admin_my_added_locations()")).rejects.toThrow(/not_admin/);
+  });
+
+  it("does not count catalog photos toward the five field-photo cap", async () => {
+    const request = "8f9a12bc-6666-4666-8666-666666666666";
+    const id = locationId(request);
+    await asRole(
+      "authenticated",
+      ADMIN,
+      `select public.admin_add_location('${request}', '${id}', 'ocotillo', 31.895000, -110.944000, 5, 'gps', false, false, false)`,
+    );
+    for (let index = 1; index <= 6; index += 1) {
+      const photoId = `cccc000${index}-1111-4111-8111-ccccccccccc${index}`;
+      await db.exec(
+        `insert into public.photos (id, plant_id, file, caption, sort_order, location_id) values ('${photoId}', 'ocotillo', 'ocotillo_${index}_base.jpg', 'catalog', ${index}, '${id}')`,
+      );
+    }
+    const field = "dddd0001-1111-4111-8111-ddddddddddd1";
+    await db.exec(`insert into storage.objects (bucket_id, name, owner) values ('plant-photos', 'ocotillo/field_${field}.jpg', '${ADMIN}')`);
+    const added = await asRole<{ admin_add_location_photo: { ok: boolean } }>(
+      "authenticated",
+      ADMIN,
+      `select public.admin_add_location_photo('${field}', '${id}', '${field}', 'field_${field}.jpg', 'from the sidewalk') as admin_add_location_photo`,
+    );
+    expect(added[0]?.admin_add_location_photo.ok).toBe(true);
   });
 });

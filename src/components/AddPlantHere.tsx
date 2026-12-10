@@ -4,7 +4,7 @@ import { AppText } from "@/components/ui";
 import {
   OWNER_OK_HINT,
   OWNER_OK_LABEL,
-  PHOTO_MAX,
+  fieldPhotoSlotCopy,
   TOO_FAR_BODY,
   TOO_FAR_TITLE,
   YARD_PHOTO_REMINDER,
@@ -209,6 +209,7 @@ export function TooFarBox({ onUseLocation }: { onUseLocation: () => void }) {
 export function AddPlantPhotos({
   plantName,
   count,
+  remaining,
   privateYard,
   fontScale,
   saving,
@@ -223,6 +224,8 @@ export function AddPlantPhotos({
 }: {
   plantName: string;
   count: number;
+  /** Slots left for photos this feature can still add. */
+  remaining: number;
   privateYard: boolean;
   fontScale: number;
   saving: boolean;
@@ -237,7 +240,7 @@ export function AddPlantPhotos({
 }) {
   const stacked = scaleAtLeast(fontScale, 1.3);
   const narrow = scaleAtLeast(fontScale, 1.5);
-  const full = count >= PHOTO_MAX;
+  const full = remaining <= 0;
   const ready = count >= 1 && !saving;
   return (
     <View testID="add-plant-photos" style={styles.sheet}>
@@ -246,7 +249,7 @@ export function AddPlantPhotos({
       {privateYard ? <AppText>{`ⓘ ${YARD_PHOTO_REMINDER}`}</AppText> : (
         <AppText>Keep people, house numbers and license plates out of the photo.</AppText>
       )}
-      {denied ? (
+      {denied && !full ? (
         <View accessibilityRole="alert" style={styles.error}>
           <AppText>⚠ Camera access is off. Turn it on in Settings, or choose from library.</AppText>
           <Pressable accessibilityRole="button" accessibilityLabel="Choose from library" onPress={onLibrary} style={styles.locationButton}>
@@ -255,14 +258,14 @@ export function AddPlantPhotos({
         </View>
       ) : null}
       <View style={stacked ? styles.stack : styles.rowButtons}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Take photo" disabled={full || saving} onPress={onTake} style={[styles.primary, (full || saving) && styles.disabled]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Take photo" disabled={full || saving} accessibilityState={{ disabled: full || saving }} onPress={onTake} style={[styles.primary, (full || saving) && styles.disabled]}>
           <AppText kind="button" color={full || saving ? DISABLED : theme.colors.onColor}>📷 Take photo</AppText>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Choose from library" disabled={full || saving} onPress={onLibrary} style={[styles.outline, (full || saving) && styles.disabled]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose from library" disabled={full || saving} accessibilityState={{ disabled: full || saving }} onPress={onLibrary} style={[styles.outline, (full || saving) && styles.disabled]}>
           <AppText kind="button" color={full || saving ? DISABLED : theme.colors.sky}>🖼 Choose from library</AppText>
         </Pressable>
       </View>
-      <AppText>{full ? `${PHOTO_MAX} of ${PHOTO_MAX} photos. Remove one to add another.` : `${count} of ${PHOTO_MAX} photos`}</AppText>
+      <AppText>{fieldPhotoSlotCopy(remaining)}</AppText>
       <View style={styles.grid}>
         {photos.map((photo) => (
           <View key={photo.photoId} style={[styles.tile, narrow && styles.tileNarrow]}>

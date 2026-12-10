@@ -79,8 +79,14 @@ import {
   duplicateCardCopy,
   duplicatePlaceLabel,
   fieldLocationId,
+  PHOTO_MAX,
+  fieldPhotoCount,
+  fieldPhotoSlotCopy,
+  remainingFieldPhotoSlots,
   findDuplicate,
   photoCaption,
+  photosWithinCap,
+  queuedFieldPhotoCount,
   planUndoAdded,
   queuedAddsForPlant,
   recentPlantIds,
@@ -92,7 +98,7 @@ import { deleteStoredPhoto, pickFieldPhotos, recoverPendingFieldPhoto } from "@/
 import { CLUBHOUSE } from "@/data/plantSpots";
 import { callAdminRpc } from "@/services/adminRpc";
 import { readCatalogEnv } from "@/services/remoteCatalog";
-import { applyFlush, flushPending, requeueStaleSaving, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
+import { applyFlush, flushPending, requeueStaleSaving, saveFailureKind, sendFieldEdit, setFieldCheckOpen, withFlushLock } from "@/services/fieldQueueFlush";
 import { WifiOffIcon } from "@/components/WifiOffIcon";
 import { AppText } from "@/components/ui";
 import { theme } from "@/theme/theme";
@@ -786,7 +792,8 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         setNotice({ message: adminErrorCopy(rejectedCode || "spot_changed"), retry: () => setNotice(null) });
       }
       if (outcome.stopped) {
-        setNotice({ message: adminErrorCopy("could_not_save"), retry: () => { setNotice(null); void flushRef.current(); } });
+        const code = outcome.stopped === "session_expired" ? "session_expired" : "could_not_save";
+        setNotice({ message: adminErrorCopy(code), retry: () => { setNotice(null); void flushRef.current(); } });
       }
     });
   }
@@ -979,7 +986,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
   async function addPhotos(source: "camera" | "library", replaceId?: string) {
     const flow = addFlow;
     if (!flow) return;
-    const remaining = replaceId ? 1 : Math.max(0, 5 - flow.photos.length);
+    const remaining = replaceId ? 1 : Math.max(0, PHOTO_MAX - flow.photos.length);
     if (!remaining) return;
     const picked = await pickFieldPhotos({ source, remaining });
     if (picked.denied && source === "camera") {
@@ -995,7 +1002,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         void deleteStoredPhoto(old?.localPath);
         return { ...current, denied: false, photos: current.photos.map((item) => (item.photoId === replaceId ? next[0] ?? item : item)) };
       }
-      return { ...current, denied: false, photos: [...current.photos, ...next].slice(0, 5) };
+      return { ...current, denied: false, photos: [...current.photos, ...next].slice(0, PHOTO_MAX) };
     });
   }
 
@@ -1072,11 +1079,23 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     openAddPin(plant);
   }
 
+  function slotsFor(locationId: string): number {
+    const plant = props.plants.find((item) => item.locations.some((spot) => spot.id === locationId) || item.photos.some((photo) => photo.locationId === locationId));
+    return remainingFieldPhotoSlots(fieldPhotoCount(plant?.photos ?? [], locationId) + queuedFieldPhotoCount(queue, locationId));
+  }
+
   function retargetFailedAdd(item: FieldQueueItem) {
     if (!item.nearLocationId || !props.userId) return;
-    const next = retargetPhotos({ queue, userId: props.userId, locationId: item.spotId, nearLocationId: item.nearLocationId, now: Date.now() });
+    const room = slotsFor(item.nearLocationId);
+    if (room <= 0) {
+      setNotice({ message: fieldPhotoSlotCopy(0), retry: () => setNotice(null) });
+      return;
+    }
+    const next = retargetPhotos({ queue, userId: props.userId, locationId: item.spotId, nearLocationId: item.nearLocationId, now: Date.now(), room });
+    for (const path of next.droppedPaths) void deleteStoredPhoto(path);
     persist(next.queue.map((entry) => entry.kind === "add_photo" ? { ...entry, status: "pending" as const } : entry));
     setSessionSpots((current) => current.filter((spot) => spot.locationId !== item.spotId));
+    if (next.droppedPaths.length) setNotice({ message: fieldPhotoSlotCopy(0), retry: () => setNotice(null) });
     void flushQueue();
   }
 
@@ -1115,6 +1134,19 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
     const userId = props.userId;
     const point = draft;
     const saveState = addedLocationSave({ privateYard: flow.privateYard, ownerOk: flow.ownerOk });
+    let drafts = flow.photos;
+    if (existingId) {
+      const plant = props.plants.find((item) => item.id === plantId);
+      const used = fieldPhotoCount(plant?.photos ?? [], existingId) + queuedFieldPhotoCount(queue, existingId);
+      const split = photosWithinCap(flow.photos, used);
+      drafts = split.accepted;
+      for (const photo of split.refused) void deleteStoredPhoto(photo.localPath);
+      if (!drafts.length) {
+        setAddFlow((current) => current ? { ...current, saving: false } : current);
+        setNotice({ message: fieldPhotoSlotCopy(0), retry: () => setNotice(null) });
+        return;
+      }
+    }
     const items = addLocationQueue({
       userId,
       plantId,
@@ -1127,7 +1159,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       privateYard: flow.privateYard,
       ownerOk: flow.ownerOk,
       allowNearby,
-      photos: flow.photos,
+      photos: drafts,
       now: Date.now(),
       existingLocationId: existingId,
     });
@@ -1143,21 +1175,24 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           latitude: point.latitude,
           longitude: point.longitude,
           pending: saveState.pending,
-          photos: flow.photos.length,
+          photos: drafts.length,
           chip: saveState.privateYard ? (saveState.pending ? "Pending" : "Hidden") : undefined,
         });
       }
+      const capped = Boolean(existingId) && drafts.length < flow.photos.length;
       setToast({
         spot: 0,
         at: Date.now(),
         requestId: items[0]?.requestId ?? flow.requestId,
         queued,
         locationId: locationId || undefined,
-        message: existingId
+        message: capped
+          ? fieldPhotoSlotCopy(0)
+          : existingId
           ? `Photos added to ${duplicatePlaceLabel(flow.plantName, addDuplicate?.pathName)}.`
           : addedToast({
               plant: flow.plantName,
-              photos: flow.photos.length,
+              photos: drafts.length,
               pending: saveState.pending,
               queued,
               privateYard: saveState.privateYard,
@@ -1183,9 +1218,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
       return;
     }
     let photos = items.filter((item) => item.kind === "add_photo");
+    let locationToken = token;
     if (!existingId) {
       const location = items[0]!;
-      const result = await send(location, false, token);
+      let result = await send(location, false, locationToken);
+      if (!result.ok && result.code === "session_expired") {
+        const refreshed = await refreshToken();
+        if (refreshed && refreshed !== locationToken) {
+          locationToken = refreshed;
+          result = await send(location, false, locationToken);
+        }
+      }
       const softNear = result.ok ? null : (result.data as { near_location_id?: string } | undefined)?.near_location_id;
       if (!result.ok && result.code === "possible_duplicate") {
         const named = duplicateFromServer({ data: result.data, plants: props.plants });
@@ -1193,7 +1236,17 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         setAskDuplicate({ ...named.hit, plant: named.plant });
         return;
       }
-      if (!result.ok && (result.code === "could_not_save" || result.code === "timeout" || result.code === "server_error" || result.code === "session_expired")) {
+      if (!result.ok && result.code === "session_expired") {
+        persist(items.reduce((next, item) => enqueueFieldEdit(next, item), queue));
+        setNotice({ message: adminErrorCopy("session_expired"), retry: () => { setNotice(null); void flushQueue(); } });
+        setAddFlow(null);
+        setMoving(false);
+        setDraft(null);
+        setSelected(null);
+        setAskDuplicate(null);
+        return;
+      }
+      if (!result.ok && (result.code === "could_not_save" || result.code === "timeout" || result.code === "server_error")) {
         persist(items.reduce((next, item) => enqueueFieldEdit(next, item), queue));
         finishLocal(true);
         return;
@@ -1206,12 +1259,52 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
         return;
       }
     }
+    let tokenNow = locationToken;
     const leftover: FieldQueueItem[] = [];
     for (let index = 0; index < photos.length; index += 1) {
       const photo = photos[index]!;
-      const result = await send(photo, false, token);
+      let result = await send(photo, false, tokenNow);
+      if (!result.ok && result.code === "session_expired") {
+        const refreshed = await refreshToken();
+        if (refreshed && refreshed !== tokenNow) {
+          tokenNow = refreshed;
+          result = await send(photo, false, tokenNow);
+        }
+      }
       if (result.ok) continue;
-      leftover.push(photo, ...photos.slice(index + 1));
+      if (result.code === "session_expired" || saveFailureKind(result.code) === "permanent") {
+        if (result.code === "session_expired") {
+          persist(photos.slice(index).reduce((next, item) => enqueueFieldEdit(next, item), queue));
+        }
+        setNotice({
+          message: result.code === "too_many_photos"
+            ? fieldPhotoSlotCopy(0)
+            : adminErrorCopy(result.code),
+          retry: result.code === "session_expired"
+            ? () => { setNotice(null); void flushQueue(); }
+            : () => setNotice(null),
+        });
+        if (!existingId) {
+          showSessionPin({
+            locationId: fieldLocationId(plantId, flow.requestId),
+            plantId,
+            name: flow.plantName,
+            latitude: point.latitude,
+            longitude: point.longitude,
+            pending: saveState.pending,
+            photos: result.code === "session_expired" ? photos.length : index,
+            chip: saveState.privateYard ? (saveState.pending ? "Pending" : "Hidden") : undefined,
+          });
+        }
+        setAddFlow(null);
+        setMoving(false);
+        setDraft(null);
+        setSelected(null);
+        setAskDuplicate(null);
+        props.onRefreshCatalog();
+        return;
+      }
+      leftover.push(...photos.slice(index));
       break;
     }
     if (leftover.length) persist(leftover.reduce((next, item) => enqueueFieldEdit(next, item), queue));
@@ -1607,6 +1700,7 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           <AddPlantPhotos
             plantName={addFlow.plantName}
             count={addFlow.photos.length}
+            remaining={Math.max(0, PHOTO_MAX - addFlow.photos.length)}
             privateYard={addFlow.privateYard}
             fontScale={props.fontScale}
             saving={addFlow.saving}
@@ -1743,7 +1837,15 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
                 </>
               ) : failedAdd.failureCode === "possible_duplicate" ? (
                 <>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Add photos to that spot" onPress={() => retargetFailedAdd(failedAdd)} style={styles.save}>
+                  <AppText>{fieldPhotoSlotCopy(failedAdd.nearLocationId ? slotsFor(failedAdd.nearLocationId) : 0)}</AppText>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Add photos to that spot"
+                    disabled={!failedAdd.nearLocationId || slotsFor(failedAdd.nearLocationId) <= 0}
+                    accessibilityState={{ disabled: !failedAdd.nearLocationId || slotsFor(failedAdd.nearLocationId) <= 0 }}
+                    onPress={() => retargetFailedAdd(failedAdd)}
+                    style={[styles.save, failedAdd.nearLocationId && slotsFor(failedAdd.nearLocationId) <= 0 && styles.controlOff]}
+                  >
                     <AppText kind="button" color={theme.colors.onColor}>Add photos to that spot</AppText>
                   </Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel="Save as new anyway" onPress={() => void saveFailedAsNew(failedAdd)} style={styles.cancel}>
@@ -1906,7 +2008,15 @@ export const FieldCheckMode = forwardRef<FieldCheckHandle, {
           <View style={styles.dialog}>
             <AppText kind="title3">⚠ Possible duplicate</AppText>
             <AppText>{askDuplicate ? duplicateDialogBody(askDuplicate.plant, askDuplicate) : ""}</AppText>
-            <Pressable accessibilityRole="button" accessibilityLabel="Add photos to that spot" onPress={() => void saveAddedLocation(false, askDuplicate?.id)} style={styles.arrow}>
+            <AppText>{fieldPhotoSlotCopy(askDuplicate ? slotsFor(askDuplicate.id) : 0)}</AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add photos to that spot"
+              disabled={!askDuplicate || slotsFor(askDuplicate.id) <= 0}
+              accessibilityState={{ disabled: !askDuplicate || slotsFor(askDuplicate.id) <= 0 }}
+              onPress={() => void saveAddedLocation(false, askDuplicate?.id)}
+              style={[styles.arrow, askDuplicate && slotsFor(askDuplicate.id) <= 0 && styles.controlOff]}
+            >
               <AppText kind="button" color={theme.colors.onColor}>Add photos to that spot</AppText>
             </Pressable>
             {askDuplicate?.exact ? null : (

@@ -52,6 +52,24 @@ describe("staging storage status codes", () => {
     expect(result).toEqual({ ok: true });
   });
 
+  it("treats HTTP 400 with statusCode 403 as an expired sign-in, not a permanent failure", async () => {
+    const stringBody = await uploadFieldPhoto({
+      ...input,
+      fetcher: async () => new Response(JSON.stringify({ statusCode: "403", error: "Unauthorized", message: "Invalid JWT" }), { status: 400 }),
+    });
+    const numericBody = await uploadFieldPhoto({
+      ...input,
+      fetcher: async () => new Response(JSON.stringify({ statusCode: 403, message: "Invalid JWT" }), { status: 400 }),
+    });
+    const http = await uploadFieldPhoto({
+      ...input,
+      fetcher: async () => new Response("{}", { status: 403 }),
+    });
+    expect(stringBody).toEqual({ ok: false, code: "session_expired" });
+    expect(numericBody).toEqual({ ok: false, code: "session_expired" });
+    expect(http).toEqual({ ok: false, code: "session_expired" });
+  });
+
   it("marks any other storage 400 as a permanent failure, not a connection stop", async () => {
     const result = await uploadFieldPhoto({
       ...input,

@@ -63,6 +63,33 @@ describe("flushPending", () => {
     expect(tokens).toEqual(["old", "new"]);
     expect(result.sent).toEqual(["a"]);
   });
+
+  it("refreshes once on an expired token and retries, and leaves the edit pending when refresh fails", async () => {
+    const tokens: string[] = [];
+    const refreshed = await flushPending({
+      items: [item("a", "s1")],
+      token: "old",
+      refresh: async () => "new",
+      send: async (_entry, token) => {
+        tokens.push(token);
+        return token === "old" ? { ok: false, code: "session_expired" } : { ok: true };
+      },
+    });
+    expect(tokens).toEqual(["old", "new"]);
+    expect(refreshed.sent).toEqual(["a"]);
+    expect(refreshed.rejected).toEqual([]);
+    expect(refreshed.stopped).toBeNull();
+
+    const stalled = await flushPending({
+      items: [item("a", "s1")],
+      token: "old",
+      refresh: async () => null,
+      send: async () => ({ ok: false, code: "session_expired" }),
+    });
+    expect(stalled.sent).toEqual([]);
+    expect(stalled.rejected).toEqual([]);
+    expect(stalled.stopped).toBe("session_expired");
+  });
 });
 
 describe("runFieldQueueFlush (app start / foreground)", () => {

@@ -79,6 +79,25 @@ export async function sendFieldEdit(item: FieldQueueItem, allowFar: boolean, tok
     if (!bytes) return { ok: false, code: "could_not_save" };
     const uploaded = await uploadFieldPhoto({ origin: env.supabaseUrl, anonKey: env.anonKey, accessToken: token, path, bytes });
     if (!uploaded.ok) return uploaded;
+    const registered = await callAdminRpc({
+      origin: env.supabaseUrl,
+      anonKey: env.anonKey,
+      accessToken: token,
+      name: "admin_add_location_photo",
+      body: rpcBody(item, allowFar),
+      timeoutMs,
+    });
+    if (!registered.ok) {
+      // The file is already public. A refused row must not leave it behind.
+      // A dropped connection may have inserted the row, so that file stays for the retry.
+      if (registered.code !== "could_not_save" && registered.code !== "timeout" && registered.code !== "server_error" && registered.code !== "revision_missing") {
+        await deleteFieldPhoto({ origin: env.supabaseUrl, anonKey: env.anonKey, accessToken: token, path });
+      }
+      return { ok: false, code: registered.code };
+    }
+    const softPhoto = softAdminCode(registered.data);
+    if (softPhoto) return { ok: false, code: softPhoto.code, data: registered.data };
+    return { ok: true, data: registered.data };
   }
   const name = rpcName(item.kind);
   const body = rpcBody(item, allowFar);
@@ -173,6 +192,12 @@ export async function flushPending(input: {
     if (!result.ok && result.code === "request_mismatch") {
       token = (await input.refresh()) || token;
       result = await input.send(item, token);
+    } else if (!result.ok && result.code === "session_expired") {
+      const next = await input.refresh();
+      if (next && next !== token) {
+        token = next;
+        result = await input.send(item, token);
+      }
     }
     if (result.ok) {
       outcome.sent.push(item.requestId);

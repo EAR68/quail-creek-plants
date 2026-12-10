@@ -442,8 +442,11 @@ export function retargetPhotos(input: {
   locationId: string;
   nearLocationId: string;
   now: number;
-}): { queue: FieldQueueItem[]; localPaths: string[] } {
+  /** How many of the queued photos the existing spot can still take. */
+  room?: number;
+}): { queue: FieldQueueItem[]; localPaths: string[]; droppedPaths: string[] } {
   const localPaths: string[] = [];
+  const droppedPaths: string[] = [];
   const photos: FieldQueueItem[] = [];
   const rest = input.queue.filter((item) => {
     if (item.userId !== input.userId) return true;
@@ -457,7 +460,11 @@ export function retargetPhotos(input: {
     }
     return true;
   });
-  const moved = photos.map((item, index) => photoQueueItem({
+  const kept = input.room == null ? photos : photos.slice(0, Math.max(0, input.room));
+  for (const item of photos.slice(kept.length)) {
+    if (item.localPath) droppedPaths.push(item.localPath);
+  }
+  const moved = kept.map((item, index) => photoQueueItem({
     userId: input.userId,
     plantId: item.plantId ?? "",
     locationId: input.nearLocationId,
@@ -469,7 +476,7 @@ export function retargetPhotos(input: {
     now: input.now + index,
     requestId: item.requestId,
   }));
-  return { queue: [...rest, ...moved], localPaths };
+  return { queue: [...rest, ...moved], localPaths, droppedPaths };
 }
 
 export function queuedAddsForPlant(items: readonly FieldQueueItem[], plantId: string): NearbySpot[] {
@@ -491,4 +498,37 @@ export function spotCountLabel(count: number): string {
 
 export function canSavePhotos(count: number): boolean {
   return count >= PHOTO_MIN && count <= PHOTO_MAX;
+}
+
+/** Photos this feature already attached. Catalog files do not count. */
+export function fieldPhotoCount(
+  photos: readonly { file?: string; locationId?: string }[],
+  locationId: string,
+): number {
+  return photos.filter((photo) => photo.locationId === locationId && (photo.file ?? "").startsWith("field_")).length;
+}
+
+export function queuedFieldPhotoCount(items: readonly { kind: string; locationId?: string; spotId: string; status: string }[], locationId: string): number {
+  return items.filter((item) => {
+    if (item.kind !== "add_photo" || item.status === "failed") return false;
+    const id = item.locationId ?? item.spotId.split("#")[0];
+    return id === locationId;
+  }).length;
+}
+
+export function remainingFieldPhotoSlots(used: number): number {
+  return Math.max(0, PHOTO_MAX - used);
+}
+
+/** "3 more photos allowed", or "No more photos allowed." when the spot is full. */
+export function fieldPhotoSlotCopy(remaining: number): string {
+  if (remaining <= 0) return "No more photos allowed.";
+  if (remaining === 1) return "1 more photo allowed.";
+  return `${remaining} more photos allowed.`;
+}
+
+/** Keeps only as many new photos as the spot can still take. */
+export function photosWithinCap<T>(photos: readonly T[], used: number): { accepted: T[]; refused: T[] } {
+  const room = remainingFieldPhotoSlots(used);
+  return { accepted: photos.slice(0, room), refused: photos.slice(room) };
 }

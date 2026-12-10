@@ -14,7 +14,12 @@ import {
   duplicateFromServer,
   duplicatePlaceLabel,
   fieldLocationId,
+  fieldPhotoCount,
+  fieldPhotoSlotCopy,
   findDuplicate,
+  photosWithinCap,
+  queuedFieldPhotoCount,
+  remainingFieldPhotoSlots,
   fittedPhotoSize,
   photoEncodePlan,
   planUndoAdded,
@@ -237,6 +242,45 @@ describe("undo and offline retry", () => {
     expect(moved.queue.map((item) => item.kind)).toEqual(["add_photo"]);
     expect(moved.queue[0]?.locationId).toBe("ocotillo-2");
     expect(moved.queue[0]?.requestId).toBe(PHOTO);
+    expect(moved.droppedPaths).toEqual([]);
+  });
+
+  it("keeps only as many photos as the nearby spot can still take", () => {
+    const moved = retargetPhotos({
+      queue: location,
+      userId: "admin",
+      locationId: location[0]!.spotId,
+      nearLocationId: "ocotillo-2",
+      now: 50,
+      room: 0,
+    });
+    expect(moved.queue.map((item) => item.kind)).toEqual([]);
+    expect(moved.droppedPaths).toEqual(["file://field-photos/a.jpg"]);
+  });
+});
+
+describe("feature photo slots", () => {
+  it("counts field photos only and says how many more are allowed", () => {
+    const photos = [
+      { file: "ocotillo_1_base.jpg", locationId: "live-oak-1" },
+      { file: "ocotillo_2_base.jpg", locationId: "live-oak-1" },
+      { file: "field_aaaa.jpg", locationId: "live-oak-1" },
+      { file: "field_bbbb.jpg", locationId: "other" },
+    ];
+    expect(fieldPhotoCount(photos, "live-oak-1")).toBe(1);
+    expect(queuedFieldPhotoCount([
+      { kind: "add_photo", spotId: "live-oak-1#p", locationId: "live-oak-1", status: "pending" },
+      { kind: "add_photo", spotId: "live-oak-1#q", status: "failed" },
+      { kind: "move", spotId: "live-oak-1", status: "pending" },
+    ], "live-oak-1")).toBe(1);
+    expect(remainingFieldPhotoSlots(2)).toBe(3);
+    expect(fieldPhotoSlotCopy(3)).toBe("3 more photos allowed.");
+    expect(fieldPhotoSlotCopy(1)).toBe("1 more photo allowed.");
+    expect(fieldPhotoSlotCopy(0)).toBe("No more photos allowed.");
+    const split = photosWithinCap(["a", "b", "c"], 4);
+    expect(split.accepted).toEqual(["a"]);
+    expect(split.refused).toEqual(["b", "c"]);
+    expect(photosWithinCap(["a"], 5).accepted).toEqual([]);
   });
 });
 

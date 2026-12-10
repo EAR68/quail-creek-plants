@@ -42,12 +42,12 @@ export function storageStatusCode(httpStatus: number, body: unknown): number {
   const record = body && typeof body === "object" ? (body as { statusCode?: unknown }) : null;
   const raw = record?.statusCode;
   const parsed = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
-  if (parsed === 409 || parsed === 404) return parsed;
+  if (parsed === 409 || parsed === 404 || parsed === 403) return parsed;
   return httpStatus;
 }
 
 function storageFailure(code: number): { ok: false; code: string } {
-  if (code === 401) return { ok: false, code: "session_expired" };
+  if (code === 401 || code === 403) return { ok: false, code: "session_expired" };
   if (code >= 500 || code === 408 || code === 429) return { ok: false, code: "server_error" };
   return { ok: false, code: "save_failed" };
 }
